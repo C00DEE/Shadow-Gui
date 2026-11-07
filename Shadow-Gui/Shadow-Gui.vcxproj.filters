@@ -69,7 +69,9 @@
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp">
       <Filter>Shadow-Gui\external\CppSDK\SDK</Filter>
     </ClCompile>
-    <ClCompile Include="dllmain_DX11.cpp" />
+    <ClCompile Include="dllmain_DX11.cpp">
+      <Filter>Shadow-Gui</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="external\AOBScan\AOBScan.hpp">
@@ -111,17 +113,11 @@
     <ClInclude Include="external\CppSDK\UtfN.hpp">
       <Filter>Shadow-Gui\external\CppSDK</Filter>
     </ClInclude>
-    <ClInclude Include="src\Shadow.h">
-      <Filter>Shadow-Gui\src</Filter>
-    </ClInclude>
     <ClInclude Include="examples\Example.h">
       <Filter>Shadow-Gui\examples</Filter>
     </ClInclude>
     <ClInclude Include="examples\Example_Nav.h">
       <Filter>Shadow-Gui\examples</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Shadow_Texture.h">
-      <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
     <ClInclude Include="misc\textures\Shadow_Titlebar.h">
       <Filter>Shadow-Gui\misc\textures</Filter>
@@ -129,10 +125,28 @@
     <ClInclude Include="misc\fonts\CangErShuYuanTi_W03.h">
       <Filter>Shadow-Gui\misc\fonts</Filter>
     </ClInclude>
-    <ClInclude Include="src\Shadow_Nav.h">
+    <ClInclude Include="src\Backend_Dumper7.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Backend_DX9.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Backend_DX11.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Backend_Native.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shadow.h">
       <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
     <ClInclude Include="src\Shadow_Demo.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shadow_Nav.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Shadow_Texture.h">
       <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
   </ItemGroup>
