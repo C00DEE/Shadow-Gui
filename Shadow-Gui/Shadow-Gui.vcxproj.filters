@@ -69,7 +69,7 @@
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp">
       <Filter>Shadow-Gui\external\CppSDK\SDK</Filter>
     </ClCompile>
-    <ClCompile Include="dllmain_DX11.cpp">
+    <ClCompile Include="dllmain_DX12.cpp">
       <Filter>Shadow-Gui</Filter>
     </ClCompile>
   </ItemGroup>
@@ -147,6 +147,9 @@
       <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
     <ClInclude Include="src\Shadow_Texture.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Backend_DX12.h">
       <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
   </ItemGroup>

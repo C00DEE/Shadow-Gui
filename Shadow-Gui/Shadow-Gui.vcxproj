@@ -19,7 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="dllmain_DX11.cpp" />
+    <ClCompile Include="dllmain_DX12.cpp" />
     <ClCompile Include="external\CppSDK\SDK\Basic.cpp" />
     <ClCompile Include="external\CppSDK\SDK\CoreUObject_functions.cpp" />
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp" />
@@ -49,6 +49,7 @@
     <ClInclude Include="misc\textures\Shadow_Titlebar.h" />
     <ClInclude Include="src\Backend_Dumper7.h" />
     <ClInclude Include="src\Backend_DX11.h" />
+    <ClInclude Include="src\Backend_DX12.h" />
     <ClInclude Include="src\Backend_DX9.h" />
     <ClInclude Include="src\Backend_Native.h" />
     <ClInclude Include="src\Shadow.h" />
