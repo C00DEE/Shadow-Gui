@@ -27,7 +27,9 @@
 
 * [ocornut/imgui](https://github.com/ocornut/imgui)
 * [Encryqed/Dumper-7](https://github.com/Encryqed/Dumper-7)
+* [nothings/stb](https://github.com/nothings/stb)
 * [Google AI Studio](https://aistudio.google.com/)
+* [仓耳字体](https://tsanger.cn/)
 
 ---
 
