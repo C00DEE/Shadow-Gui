@@ -3,6 +3,25 @@
 基于 **C++23** 开发，适用于 **多种图形后端** 的 **IMGUI**
 
 ## 效果展示
+<details open>
+<summary>❄️DX9 图形后端</summary>
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/c23ce0f0-25b0-47ff-9297-256d6fc1a5aa" />
+</details>
+
+<details open>
+<summary>❄️DX11 图形后端</summary>
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/0163376a-41c0-4c97-8880-b154124710bd" />
+</details>
+
+<details open>
+<summary>❄️DX12 图形后端</summary>
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/bb4c4634-6e3b-4ad2-8c48-93fbde2b12ba" />
+</details>
+
+<details open>
+<summary>❄️UCanvas 图形后端</summary>
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/fda09ffa-b4c0-4bff-a8fc-045b6e14d2e5" />
+</details>
 
 ---
 
@@ -34,7 +53,7 @@
 * **DX12 后端 (`Backend_DX12.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX12.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX12.cpp) 
 ---
 
-## 快速开始 / Quick Start
+## 快速开始
 
 ### 包含文件
 * `#include "src/Shadow.h"`
@@ -52,7 +71,7 @@
 
 ---
 
-## 绑定热键 / Bind Hotkeys
+## 绑定热键
 
 <details>
 <summary>Show code</summary>
@@ -69,7 +88,7 @@ Shadow::HotKey("TestKey", &g_Config::kTestKey, &g_Config::bTestKey, &g_Config::e
 
 ---
 
-## 输入处理 / Input Processing (WndProc Hook)
+## 输入处理
 
 <details>
 <summary>Show code</summary>
@@ -133,7 +152,7 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
 ---
 
-### 注意事项 / Notes
+### 注意事项
 
 > [!IMPORTANT]
 > 与 Dear ImGui 不同，Shadow GUI 的所有压栈操作都必须在作用域之外出栈。
@@ -208,7 +227,7 @@ void DrawLogoFromBuffer()
 
 ---
 
-### 示例 / Example
+### 示例
 
 #### 画一个简单的窗口 / Draw simple window
 
@@ -244,7 +263,7 @@ Shadow::End();
 
 ---
 
-#### 画一个列表窗口 / Draw listbox
+#### 画一个列表窗口
 
 <details>
 <summary>Show code</summary>
@@ -313,7 +332,7 @@ Shadow::End();
 
 ---
 
-#### 加载自定义字体 / Load Custom Font
+#### 加载自定义字体
 
 <details>
 <summary>Show code</summary>
