@@ -1,21 +1,12 @@
 # ✨ Shadow Gui
 
-欢迎大家 PR 各种好看的主题配色和控件样式，或者提交你们的使用示例代码！
+基于 **C++23** 开发，适用于 **多种图形后端** 的 **IMGUI**
 
-## 效果展示 / Showcase
-
-### ShowDemoWindow
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/c4df028e-20f0-43d0-a1f6-d53f3280d3be" />
-
-### Nav UI
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/02977324-df2d-4411-85c8-49345f318120" />
-
-### AddCircleFilled
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/64b51ead-a162-4144-bece-4a8f42fef637" />
+## 效果展示
 
 ---
 
-### ☕ 赞助 / Buy me a coffee
+### ☕ 赞助
 
 * 您可以通过赞助支持我们的开发，感谢大家的支持！
 * If this project helps you, feel free to support my work!
@@ -33,9 +24,9 @@
 
 ---
 
-## 使用方法 / Usage
+## 使用方法
 
-从 `v1.9.0` 开始，Shadow Gui 变更为 **后端无关** 的工作模式：
+从 `v1.9.0` 开始，Shadow GUI 变更为 **后端无关** 的工作模式：
 * **UE 原生工程后端 (`Backend_Native.h`)**：直接编译打包进虚幻引擎项目，适用于游戏开发。集成方法请参考[ZClientViewport.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.cpp)、[ZClientViewport.h](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.h)  
 * **Dumper-7 后端 (`Backend_Dumper7.h`)**：搭配 `Dumper-7` 生成的 `CppSDK` 使用，适用于 DLL 注入、Mod 开发等场景。集成方法请参考[dllmain_Dumper7.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_Dumper7.cpp.cpp) 
 * **DX9 后端 (`Backend_DX9.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX9.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX9.cpp) 
@@ -152,23 +143,18 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 <summary>Show code</summary>
 
 ```cpp
-// -> BeginTabBar
-if (Shadow::BeginTabBar("TEST_BeginTabBar")) {
-    // -> BeginTabItem
-    if (Shadow::BeginTabItem("TEST_BeginTabItem")) {
-        // -> TreeNode
-        if (Shadow::TreeNode("TEST_TreeNode")) {
-
-        }
-        // -> TreePop
-        Shadow::TreePop();
-    }
-    // -> EndTabItem
-    Shadow::EndTabItem();
+// 正确
+if (Shadow::TreeNode("TEST_TreeNode")) {
+    Shadow::Text("Yes");
 }
-// -> EndTabBar
-Shadow::EndTabBar();
+Shadow::TreePop(); // 正确
 
+// 错误
+if (Shadow::TreeNode("TEST_TreeNode")) {
+    Shadow::Text("No");
+    Shadow::TreePop(); // 错误
+}
+// Missing TreePop();
 ```
 
 </details>
@@ -176,7 +162,8 @@ Shadow::EndTabBar();
 ---
 
 > [!IMPORTANT]
-> LoadTextureFromBuffer、LoadTextureFromFile、LoadFontFromBuffer、LoadFontFromFile 必须每帧调用
+已过时：仅限 `UCanvas 后端` 且即将发生改变
+~~> LoadTextureFromBuffer、LoadTextureFromFile、LoadFontFromBuffer、LoadFontFromFile 必须每帧调用~~
 
 示例：
 <details>
