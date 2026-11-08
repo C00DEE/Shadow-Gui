@@ -229,7 +229,27 @@ void DrawLogoFromBuffer()
 
 ### 示例
 
-#### 画一个简单的窗口 / Draw simple window
+#### 画一个性能统计窗口
+
+<details>
+<summary>Show code</summary>
+
+```cpp
+if (Shadow::Begin("stat", Shadow::ShadowWindowFlags_NoScrollbar)) {
+    Shadow::Text(std::format("fps: {:.0f}", 1.f / dt));
+    Shadow::Text(std::format("Delta Time: {:.3f} ms", dt));
+    Shadow::Text(std::format("Frame Time: {:.1f} ms", dt * 1000.0f));
+}
+Shadow::End();
+```
+
+</details>
+
+<img width="406" height="231" alt="image" src="https://github.com/user-attachments/assets/84019cc9-e48f-41af-b876-db996180e4ec" />
+
+---
+
+#### 画一个简单的窗口
 
 <details>
 <summary>Show code</summary>
