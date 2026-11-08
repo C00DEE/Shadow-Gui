@@ -34,215 +34,32 @@
 ## 使用方法 / Usage
 
 从 `v1.9.0` 开始，Shadow Gui 变更为 **后端无关** 的工作模式：
-* **UE 原生工程后端 (`Backend_Native.h`)**：直接编译打包进虚幻引擎项目，适用于游戏开发。
-* **Dumper-7 后端 (`Backend_Dumper7.h`)**：搭配 `Dumper-7` 生成的 `CppSDK` 使用，适用于 DLL 注入、Mod 开发等场景。
-
+* **UE 原生工程后端 (`Backend_Native.h`)**：直接编译打包进虚幻引擎项目，适用于游戏开发。集成方法请参考[ZClientViewport.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.cpp)、[ZClientViewport.h](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.h)  
+* **Dumper-7 后端 (`Backend_Dumper7.h`)**：搭配 `Dumper-7` 生成的 `CppSDK` 使用，适用于 DLL 注入、Mod 开发等场景。集成方法请参考[dllmain_Dumper7.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_Dumper7.cpp.cpp) 
+* **DX9 后端 (`Backend_DX9.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX9.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX9.cpp) 
+* **DX11 后端 (`Backend_DX11.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX11.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX11.cpp) 
+* **DX12 后端 (`Backend_DX12.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX12.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX12.cpp) 
 ---
 
-### 方案一：UE 原生工程集成 / UE Native Integration
+## 快速开始 / Quick Start
 
-在你的 UE 项目中的 `UGameViewportClient` 子类引入 `Backend_Native.h` 即可直接使用。
-
-#### 完整集成示例 (`ZClientViewport.cpp`)
-
-<details open>
-<summary>Show code</summary>
-
-```cpp
-#include "ZClientViewport.h"
-#include "Engine/Canvas.h"
-#include "Engine/Engine.h"
-#include "Engine/Font.h"
-#include "RHI.h"
-#include "GameFramework/PlayerController.h"
-
-// 引入 Shadow Gui Native 后端与字体文件
-#include "Shadow-Gui/src/Backend_Native.h"
-#include "Shadow-Gui/misc/fonts/CangErShuYuanTi_W03.h"
-
-// 常量配置
-namespace ViewportConfig {
-    static const FKey MENU_TOGGLE_KEY = EKeys::F1;
-    constexpr float FPS_UPDATE_INTERVAL = 1.0f;
-    constexpr float DELTA_UPDATE_INTERVAL = 0.05f;
-    constexpr float STATS_POS_X = 25.0f;
-    constexpr float STATS_POS_Y = 25.0f;
-    constexpr int32 STATS_FONT_SIZE = 20;
-    constexpr float MENU_FONT_SCALE = 1.5f;
-}
-
-void UZClientViewport::SetMenuVisible(bool bVisible) {
-    bShowMenu = bVisible;
-    UpdateMouseCursorState();
-}
-
-void UZClientViewport::UpdateMouseCursorState() {
-    UWorld* CurrentWorld = GetWorld();
-    if (!CurrentWorld) {
-        return;
-    }
-
-    APlayerController* PC = CurrentWorld->GetFirstPlayerController();
-    if (!PC){
-        return;
-    }
-
-    PC->bShowMouseCursor = bShowMenu;
-    PC->bEnableClickEvents = bShowMenu;
-    PC->bEnableMouseOverEvents = bShowMenu;
-
-    if (bShowMenu) {
-        FInputModeGameAndUI InputMode;
-        InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-        InputMode.SetHideCursorDuringCapture(false);
-        PC->SetInputMode(InputMode);
-    } 
-    else {
-        FInputModeGameOnly InputMode;
-        PC->SetInputMode(InputMode);
-    }
-}
-
-void UZClientViewport::PostRender(UCanvas* Canvas) {
-    Super::PostRender(Canvas);
-
-    if (!Canvas || !GEngine) {
-        return;
-    }
-
-    // 1. 获取单帧 DeltaSeconds
-    float RealtimeDeltaSeconds = 0.0f;
-    if (UWorld* CurrentWorld = GetWorld()) {
-        RealtimeDeltaSeconds = CurrentWorld->GetDeltaSeconds();
-    }
-    else {
-        RealtimeDeltaSeconds = FApp::GetDeltaTime();
-    }
-
-    // 2. 调度计时
-    FPSTimer += RealtimeDeltaSeconds;
-    FPSFrames++;
-    if (FPSTimer >= ViewportConfig::FPS_UPDATE_INTERVAL) {
-        CachedFPS = static_cast<float>(FPSFrames) / FPSTimer;
-        FPSTimer = 0.0f;
-        FPSFrames = 0;
-    }
-
-    DeltaTimer += RealtimeDeltaSeconds;
-    if (DeltaTimer >= ViewportConfig::DELTA_UPDATE_INTERVAL) {
-        CachedDeltaTime = RealtimeDeltaSeconds * 1000.0f;
-        DeltaTimer = 0.0f;
-    }
-
-    uint32 RealtimeDrawCalls = GNumDrawCallsRHI[0];
-
-    // 5. 执行 Shadow GUI 驱动与渲染 (传入当前视口以保证光标坐标 100% 精确跟踪)
-    Shadow::Native_NewFrame(Canvas, Viewport);
-    Shadow::NewFrame();
-
-    // 更新全局热键激活状态
-    Shadow::UpdateAllHotkeyStates();
-
-    // 加载自定义字体
-    Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03));
-
-    // 3. 组装性能统计文本
-    std::string PerfStatsText = std::format("FPS: {:.1f}\nDeltaTime: {:.3f} ms\nDrawCalls: {}", CachedFPS, CachedDeltaTime, RealtimeDrawCalls);
-
-    // 4. 准备文本绘制项并渲染
-    Shadow::GetBackgroundDrawList()->AddText(
-        font,
-        ViewportConfig::MENU_FONT_SCALE,
-        { 0.f, 0.f, 0.f, 0.8f },
-        { 0.f, 0.f, 0.f, 0.8f },
-        { ViewportConfig::STATS_POS_X, ViewportConfig::STATS_POS_Y },
-        { 1.f, 1.f, 1.f, 0.8f },
-        PerfStatsText,
-        true,
-        false
-    );
-
-    if (bShowMenu) {
-        // 保证光标在菜单打开状态下持续保持呼出
-        UpdateMouseCursorState();
-        Shadow::PushFont(font, ViewportConfig::MENU_FONT_SCALE);
-        Shadow::PushTextPixelSnap();
-        RenderShadowUI();
-        Shadow::PopTextPixelSnap();
-        Shadow::PopFont();
-    }
-
-    Shadow::Render();
-    Shadow::Native_RenderDrawData(Shadow::GetDrawData());
-}
-
-void UZClientViewport::RenderShadowUI() {
-    Shadow::ShowDemoWindow();
-}
-
-bool UZClientViewport::InputKey(const FInputKeyEventArgs& EventArgs) {
-    // 菜单开闭快捷键
-    if (EventArgs.Key == ViewportConfig::MENU_TOGGLE_KEY && EventArgs.Event == IE_Pressed) {
-        SetMenuVisible(!bShowMenu);
-        return true;
-    }
-
-    // 调用 Native 后端统一输入处理函数
-    if (Shadow::Native_InputKey(EventArgs, bShowMenu)) {
-        return true;
-    }
-
-    return Super::InputKey(EventArgs);
-}
-
-bool UZClientViewport::InputAxis(FViewport* InViewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad) {
-    // 调用 Native 后端统一输入处理函数
-    if (Shadow::Native_InputAxis(InViewport, InputDevice, Key, Delta, DeltaTime, NumSamples, bGamepad, bShowMenu)) {
-        return true;
-    }
-
-    return Super::InputAxis(InViewport, InputDevice, Key, Delta, DeltaTime, NumSamples, bGamepad);
-}
-
-bool UZClientViewport::InputChar(FViewport* InViewport, int32 ControllerId, TCHAR Character) {
-    // 调用 Native 后端统一输入处理函数
-    if (Shadow::Native_InputChar(InViewport, ControllerId, Character, bShowMenu)) {
-        return true;
-    }
-
-    return Super::InputChar(InViewport, ControllerId, Character);
-}
-```
-
-</details>
-
----
-
-### 方案二：DLL 注入集成 / DLL Hook Integration
-
-#### 快速开始 / Quick Start
-
-##### 中文
+### 包含文件
 * `#include "src/Shadow.h"`
-* `#include "src/Backend_Dumper7.h"`
+* `#include "src/Backend_<后端名称>.h" // 替换为需要使用的后端`
 * `#include "src/Shadow_Nav.h" // 如果需要 Nav UI`
 * `#include "src/Shadow_Demo.h" // 如果需要 Demo Menu`
-* 确保包含 Dumper-7 生成的 `CppSDK` 并配置好相关头文件包含路径
-* 在 Hook 的 `PostRender` 中调用 `Shadow::Dumper7_NewFrame(Canvas);` 与 `Shadow::NewFrame();`
-* 绘制菜单后调用 `Shadow::Render();` 与 `Shadow::Dumper7_RenderDrawData(Shadow::GetDrawData());`
 
-##### English
-* `#include "src/Shadow.h"`
-* `#include "src/Backend_Dumper7.h"`
-* `#include "src/Shadow_Nav.h" // if you need Nav UI`
-* `#include "src/Shadow_Demo.h" // if you need Demo Menu`
-* Make sure the Dumper-7 generated `CppSDK` is included in your include path
-* Call `Shadow::Dumper7_NewFrame(Canvas);` and `Shadow::NewFrame();` in your hooked `PostRender`
-* After drawing widgets, call `Shadow::Render();` and `Shadow::Dumper7_RenderDrawData(Shadow::GetDrawData());`
+### 初始化
+在各个引擎对应的渲染事件（比如 `PostRender`、`Present` ）中调用： 
+* `Shadow::<后端名称>_NewFrame(Canvas);`
+* `Shadow::NewFrame();`
+* `在这里绘制所有内容`;
+* `Shadow::Render();`
+* `Shadow::<后端名称>_RenderDrawData(Shadow::GetDrawData());`
 
 ---
 
-#### 绑定热键 / Bind Hotkeys
+## 绑定热键 / Bind Hotkeys
 
 <details>
 <summary>Show code</summary>
@@ -259,7 +76,7 @@ Shadow::HotKey("TestKey", &g_Config::kTestKey, &g_Config::bTestKey, &g_Config::e
 
 ---
 
-#### 输入处理 / Input Processing (WndProc Hook)
+## 输入处理 / Input Processing (WndProc Hook)
 
 <details>
 <summary>Show code</summary>
@@ -316,44 +133,6 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     // 菜单关闭时，也要处理输入以更新全局鼠标状态
     Shadow::Input(hwnd, uMsg, wParam, lParam);
     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
-}
-```
-
-</details>
-
----
-
-#### 渲染挂钩 / Render Hook (hkPostRender)
-
-<details>
-<summary>Show code</summary>
-
-```cpp
-void __fastcall hkPostRender(SDK::UGameViewportClient* rcx, SDK::UCanvas* canvas) {
-    // 放行常用移动按键给游戏，避免菜单打开时玩家动不了
-    Shadow::SetAllowedKeys({ 'W', 'A', 'S', 'D', VK_SPACE });
-
-    // 初始化后端帧状态
-    Shadow::Dumper7_NewFrame(canvas);
-    Shadow::NewFrame();
-
-    // 更新所有热键状态
-    Shadow::UpdateAllHotkeyStates();
-
-    if (Shadow::Begin("Main Menu##main_window", Shadow::ShadowWindowFlags_NoResize)) {
-        if (Shadow::BeginTabBar("MainTabs##tabs", Shadow::ShadowTabBarFlags_Reorderable)) {
-            if (Shadow::BeginTabItem("Misc##tab0")) {
-                Shadow::TextColored({ 0.0f, 1.0f, 0.0f, 1.0f }, "你好！");
-            }
-            Shadow::EndTabItem();
-        }
-        Shadow::EndTabBar();
-    }
-    Shadow::End();
-
-    // 生成绘制命令并提交给 Dumper-7 后端渲染
-    Shadow::Render();
-    Shadow::Dumper7_RenderDrawData(Shadow::GetDrawData());
 }
 ```
 
