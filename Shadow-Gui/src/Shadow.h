@@ -595,6 +595,9 @@ namespace Shadow {
         ShadowWindowFlags ParentWindowFlags;
         float ParentCurrentScrollbarWidth;
         float ParentIndentX;
+        float ParentLineStartY;
+        float ParentLineMaxY;
+        bool ParentSameLineActive;
 
         size_t Id;
         Vec2 Pos;
@@ -666,6 +669,10 @@ namespace Shadow {
         Vec2 PopupOldClipMax;
         float PopupOldWidth;
         std::vector<PopupRightAlignCmd> RightAlignCmds;
+
+        float LineStartY;
+        float LineMaxY;
+        bool SameLineActive;
     };
 
     struct MenuState {
@@ -905,6 +912,14 @@ namespace Shadow {
 
         size_t HoveredListBoxIdCurrentFrame = 0;
         size_t HoveredListBoxIdPreviousFrame = 0;
+
+        float LineStartY = 0.f;
+        float LineMaxY = 0.f;
+        bool SameLineActive = false;
+
+        float BackupLineStartY = 0.f;
+        float BackupLineMaxY = 0.f;
+        bool BackupSameLineActive = false;
     };
 
     struct ShadowIO {
@@ -2646,7 +2661,15 @@ namespace Shadow {
 
     inline void ItemSize(Vec2 min, Vec2 max) {
         g_Ctx.LastItemMaxX = max.x;
-        SetCursorPosY(GetCursorPosY() + (max.y - min.y) + g_Ctx.Style.ItemSpacing.y);
+        if (!g_Ctx.SameLineActive) {
+            g_Ctx.LineStartY = min.y;
+            g_Ctx.LineMaxY = max.y;
+        }
+        else {
+            g_Ctx.LineMaxY = std::max(g_Ctx.LineMaxY, max.y);
+            g_Ctx.SameLineActive = false;
+        }
+        SetCursorPosY(GetCursorPosY() + (g_Ctx.LineMaxY - min.y) + g_Ctx.Style.ItemSpacing.y);
         SetCursorPosX(g_Ctx.IndentX);
     }
 
@@ -2754,6 +2777,9 @@ namespace Shadow {
         backup.PopupOldClipMax = { 0.f, 0.f };
         backup.PopupOldWidth = 0.f;
         backup.RightAlignCmds.clear();
+        backup.LineStartY = g_Ctx.LineStartY;
+        backup.LineMaxY = g_Ctx.LineMaxY;
+        backup.SameLineActive = g_Ctx.SameLineActive;
 
         g_Ctx.PopupStack.push_back(backup);
 
@@ -2844,6 +2870,9 @@ namespace Shadow {
         g_Ctx.IndentX = 0.f;
         g_Ctx.Cursor = { g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x, g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y };
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineMaxY = g_Ctx.Cursor.y;
+        g_Ctx.SameLineActive = false;
         g_Ctx.ScrollY = 0.f;
         g_Ctx.IsScrollApplied = false;
 
@@ -2932,6 +2961,10 @@ namespace Shadow {
         g_Ctx.CurrentWindow = backup.CurrentWindow;
         g_Ctx.IsDragging = backup.IsDragging;
         g_Ctx.DragOffset = backup.DragOffset;
+
+        g_Ctx.LineStartY = backup.LineStartY;
+        g_Ctx.LineMaxY = backup.LineMaxY;
+        g_Ctx.SameLineActive = backup.SameLineActive;
 
         if (g_Ctx.PopupStack.empty()) {
             g_Ctx.InPopup = false;
@@ -3081,7 +3114,7 @@ namespace Shadow {
     inline void SameLine(float offset_from_start_x = 0.0f, float spacing = -1.0f) {
         if (!g_Ctx.InActiveTab) return;
         // 撤销上一个控件产生的Y轴换行递增
-        SetCursorPosY(GetCursorPosY() - (g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y));
+        SetCursorPosY(GetCursorPosY() - (g_Ctx.LineMaxY - g_Ctx.LineStartY + g_Ctx.Style.ItemSpacing.y));
 
         if (offset_from_start_x > 0.0f) {
             SetCursorPosX(offset_from_start_x + g_Ctx.IndentX);
@@ -3090,11 +3123,18 @@ namespace Shadow {
             float sp = (spacing < 0.0f) ? g_Ctx.Style.ItemSpacing.x : spacing;
             SetCursorScreenPos({ g_Ctx.LastItemMaxX + sp, g_Ctx.Cursor.y });
         }
+        g_Ctx.SameLineActive = true;
     }
 
     inline void NewLine() {
         if (!g_Ctx.InActiveTab) return;
-        SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
+        if (g_Ctx.SameLineActive) {
+            SetCursorPosY(GetCursorPosY() + (g_Ctx.LineMaxY - g_Ctx.LineStartY + g_Ctx.Style.ItemSpacing.y));
+            g_Ctx.SameLineActive = false;
+        }
+        else {
+            SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
+        }
         SetCursorPosX(g_Ctx.IndentX);
         g_Ctx.LastItemMaxX = g_Ctx.Cursor.x;
     }
@@ -3232,6 +3272,9 @@ namespace Shadow {
         backup.ParentWindowFlags = g_Ctx.CurrentWindowFlags;
         backup.ParentCurrentScrollbarWidth = g_Ctx.CurrentScrollbarWidth;
         backup.ParentIndentX = g_Ctx.IndentX;
+        backup.ParentLineStartY = g_Ctx.LineStartY;
+        backup.ParentLineMaxY = g_Ctx.LineMaxY;
+        backup.ParentSameLineActive = g_Ctx.SameLineActive;
         backup.Id = id;
         backup.Pos = boxPos;
         backup.Size = { boxWidth, boxHeight };
@@ -3249,6 +3292,9 @@ namespace Shadow {
 
         SetCursorScreenPos({ boxPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, boxPos.y + g_Ctx.Style.WindowPadding.y });
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineMaxY = g_Ctx.Cursor.y;
+        g_Ctx.SameLineActive = false;
 
         float maxScroll = GetScrollMaxY();
         float& scrollY = g_Ctx.ListBoxScrollY[id];
@@ -3364,6 +3410,10 @@ namespace Shadow {
         g_Ctx.CurrentScrollbarWidth = backup.ParentCurrentScrollbarWidth;
         PopStyleVar();
         g_Ctx.IndentX = backup.ParentIndentX;
+
+        g_Ctx.LineStartY = backup.ParentLineStartY;
+        g_Ctx.LineMaxY = backup.ParentLineMaxY;
+        g_Ctx.SameLineActive = backup.ParentSameLineActive;
 
         SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
         g_Ctx.LastItemMaxX = backup.Pos.x + backup.Size.x;
@@ -4254,6 +4304,8 @@ namespace Shadow {
         if (currentMS > g_Ctx.SharedDelayExpirationTime) {
             g_Ctx.SharedDelayActive = false;
         }
+
+        g_Ctx.SameLineActive = false;
     }
 
     inline bool Begin(std::string_view name, ShadowWindowFlags flags = ShadowWindowFlags_None) {
@@ -4500,6 +4552,9 @@ namespace Shadow {
 
         SetCursorScreenPos({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight + g_Ctx.Style.WindowPadding.y });
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineMaxY = g_Ctx.Cursor.y;
+        g_Ctx.SameLineActive = false;
 
         // 压入内容区专属剪裁区域，阻断控件滚动到标题栏上方
         PushClipRect(
@@ -4525,6 +4580,10 @@ namespace Shadow {
         g_Ctx.BackupCurrentWindowFlags = g_Ctx.CurrentWindowFlags;
         g_Ctx.BackupIndentX = g_Ctx.IndentX;
 
+        g_Ctx.BackupLineStartY = g_Ctx.LineStartY;
+        g_Ctx.BackupLineMaxY = g_Ctx.LineMaxY;
+        g_Ctx.BackupSameLineActive = g_Ctx.SameLineActive;
+
         g_Ctx.BackupClippingEnabled = g_Ctx.ClippingEnabled;
         g_Ctx.BackupClipMin = g_Ctx.ClipMin;
         g_Ctx.BackupClipMax = g_Ctx.ClipMax;
@@ -4547,6 +4606,9 @@ namespace Shadow {
         g_Ctx.IndentX = 0.f;
         SetCursorScreenPos({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y });
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineStartY = g_Ctx.Cursor.y;
+        g_Ctx.LineMaxY = g_Ctx.Cursor.y;
+        g_Ctx.SameLineActive = false;
         g_Ctx.ScrollY = 0.f;
         g_Ctx.IsScrollApplied = false;
         g_Ctx.CurrentWindowFlags = ShadowWindowFlags_NoResize | ShadowWindowFlags_NoMove | ShadowWindowFlags_NoScrollbar;
@@ -4570,6 +4632,10 @@ namespace Shadow {
         g_Ctx.IsScrollApplied = g_Ctx.BackupIsScrollApplied;
         g_Ctx.CurrentWindowFlags = g_Ctx.BackupCurrentWindowFlags;
         g_Ctx.IndentX = g_Ctx.BackupIndentX;
+
+        g_Ctx.LineStartY = g_Ctx.BackupLineStartY;
+        g_Ctx.LineMaxY = g_Ctx.BackupLineMaxY;
+        g_Ctx.SameLineActive = g_Ctx.BackupSameLineActive;
 
         g_Ctx.ClippingEnabled = g_Ctx.BackupClippingEnabled;
         g_Ctx.ClipMin = g_Ctx.BackupClipMin;
