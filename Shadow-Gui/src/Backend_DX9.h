@@ -3,7 +3,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d9.h>
-
+#include <d3dcompiler.h>
+#pragma comment(lib, "d3dcompiler.lib")
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -44,6 +45,8 @@ namespace Shadow {
     constexpr float MITER_MIN_DOT_THRESHOLD = 0.1f;
     constexpr float MITER_MAX_LIMIT = 2.0f;
     constexpr float DX9_HALF_PIXEL_OFFSET = -0.5f;
+    constexpr float DX9_DEFAULT_GAMMA = 1.0f;
+    constexpr float DX9_MIN_GAMMA_DIFF = 0.0001f;
 
     // DX9 屏幕空间顶点格式 (D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1)
     struct DX9Vertex {
@@ -59,6 +62,7 @@ namespace Shadow {
         uint32_t indexCount = 0;
         IDirect3DTexture9* pTexture = nullptr;
         RECT scissorRect{};
+        float gamma = DX9_DEFAULT_GAMMA;
     };
 
     // 字形度量缓存项
@@ -145,6 +149,7 @@ namespace Shadow {
     // 后端全局状态
     inline HWND g_DX9_Hwnd = nullptr;
     inline IDirect3DDevice9* g_DX9_Device = nullptr;
+    inline IDirect3DPixelShader9* g_DX9_PixelShader = nullptr;
 
     inline IDirect3DVertexBuffer9* g_DX9_VB = nullptr;
     inline IDirect3DIndexBuffer9* g_DX9_IB = nullptr;
@@ -529,6 +534,30 @@ namespace Shadow {
             }
         }
 
+        if (!g_DX9_PixelShader) {
+            const char* pixelShaderHLSL =
+                "sampler2D TextureSampler : register(s0);\n"
+                "float4 GammaParams : register(c0);\n"
+                "struct PS_INPUT {\n"
+                "    float4 col : COLOR0;\n"
+                "    float2 uv  : TEXCOORD0;\n"
+                "};\n"
+                "float4 main(PS_INPUT input) : COLOR0 {\n"
+                "    float4 texColor = tex2D(TextureSampler, input.uv);\n"
+                "    float4 outColor = input.col * texColor;\n"
+                "    outColor.rgb = pow(max(outColor.rgb, 0.0f), GammaParams.x);\n"
+                "    return outColor;\n"
+                "}\n";
+
+            ID3DBlob* psBlob = nullptr;
+            if (FAILED(D3DCompile(pixelShaderHLSL, strlen(pixelShaderHLSL), nullptr, nullptr, nullptr, "main", "ps_2_0", 0, 0, &psBlob, nullptr))) {
+                return false;
+            }
+            HRESULT hr = g_DX9_Device->CreatePixelShader(reinterpret_cast<const DWORD*>(psBlob->GetBufferPointer()), &g_DX9_PixelShader);
+            psBlob->Release();
+            if (FAILED(hr)) return false;
+        }
+
         return true;
     }
 
@@ -536,6 +565,7 @@ namespace Shadow {
     inline void DX9_InvalidateDeviceObjects() {
         if (g_DX9_VB) { g_DX9_VB->Release(); g_DX9_VB = nullptr; }
         if (g_DX9_IB) { g_DX9_IB->Release(); g_DX9_IB = nullptr; }
+        if (g_DX9_PixelShader) { g_DX9_PixelShader->Release(); g_DX9_PixelShader = nullptr; }
     }
 
     inline bool DX9_Init(HWND hWnd, IDirect3DDevice9* device) {
@@ -617,14 +647,15 @@ namespace Shadow {
             Batches.clear();
         }
 
-        void EnsureBatch(IDirect3DTexture9* pTexture, const RECT& scissor) {
+        void EnsureBatch(IDirect3DTexture9* pTexture, const RECT& scissor, float gamma) {
             if (!Batches.empty()) {
                 auto& last = Batches.back();
                 if (last.pTexture == pTexture &&
                     last.scissorRect.left == scissor.left &&
                     last.scissorRect.top == scissor.top &&
                     last.scissorRect.right == scissor.right &&
-                    last.scissorRect.bottom == scissor.bottom) {
+                    last.scissorRect.bottom == scissor.bottom &&
+                    std::abs(last.gamma - gamma) < DX9_MIN_GAMMA_DIFF) {
                     return;
                 }
             }
@@ -633,6 +664,7 @@ namespace Shadow {
             newBatch.indexCount = 0;
             newBatch.pTexture = pTexture;
             newBatch.scissorRect = scissor;
+            newBatch.gamma = gamma;
             Batches.push_back(newBatch);
         }
 
@@ -894,19 +926,19 @@ namespace Shadow {
 
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.pos, cmd.size, d3dCol, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Rect:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildRect(cmd.pos, cmd.size, d3dCol, cmd.thickness, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::RectFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildRectFilled(cmd.pos, cmd.size, d3dCol, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::Texture: {
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
                     s_GlobalMeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, d3dCol);
                     s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, d3dCol);
@@ -917,17 +949,17 @@ namespace Shadow {
                     break;
                 }
                 case ShadowDrawCmdType::CircleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, d3dCol);
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p1, cmd.p2, d3dCol, cmd.thickness);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p2, cmd.p3, d3dCol, cmd.thickness);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p3, cmd.p1, d3dCol, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::TriangleFilled: {
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
                     uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
                     s_GlobalMeshBuilder.AddVertex(cmd.p1, { 0.f, 0.f }, d3dCol);
                     s_GlobalMeshBuilder.AddVertex(cmd.p2, { 0.f, 0.f }, d3dCol);
@@ -940,7 +972,7 @@ namespace Shadow {
                     auto* font = static_cast<DX9FontResource*>(cmd.font.NativePtr);
                     int targetPixelHeight = std::max(MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    s_GlobalMeshBuilder.EnsureBatch(font->AtlasTexture, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(font->AtlasTexture, scissor, cmd.gamma);
 
                     auto DrawString = [&](Vec2 pos, D3DCOLOR col) {
                         const char* p = cmd.text.data();
@@ -1045,7 +1077,7 @@ namespace Shadow {
         vp.MaxZ = 1.0f;
         g_DX9_Device->SetViewport(&vp);
 
-        g_DX9_Device->SetPixelShader(nullptr);
+        g_DX9_Device->SetPixelShader(g_DX9_PixelShader);
         g_DX9_Device->SetVertexShader(nullptr);
         g_DX9_Device->SetFVF(D3DFVF_DX9VERTEX);
         g_DX9_Device->SetStreamSource(0, g_DX9_VB, 0, sizeof(DX9Vertex));
@@ -1061,21 +1093,22 @@ namespace Shadow {
         g_DX9_Device->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
         g_DX9_Device->SetRenderState(D3DRS_SHADEMODE, D3DSHADE_GOURAUD);
 
-        g_DX9_Device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
-        g_DX9_Device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-        g_DX9_Device->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
-        g_DX9_Device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
-        g_DX9_Device->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
-        g_DX9_Device->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
-
         g_DX9_Device->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
         g_DX9_Device->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
         g_DX9_Device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         g_DX9_Device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 
-        // 第六阶段：依序遍历极少数合并批次进行绘制 (Low DrawCalls)
+        // 第六阶段：依序遍历合并批次进行绘制并应用动态 Gamma
+        float lastBatchGamma = -1.0f;
         for (const auto& batch : s_GlobalMeshBuilder.Batches) {
             if (batch.indexCount == 0) continue;
+            if (std::abs(batch.gamma - lastBatchGamma) >= DX9_MIN_GAMMA_DIFF) {
+                lastBatchGamma = batch.gamma;
+                float invGamma = (batch.gamma > DX9_MIN_GAMMA_DIFF) ? (1.0f / batch.gamma) : (1.0f / DX9_DEFAULT_GAMMA);
+                float gammaData[4] = { invGamma, batch.gamma, 0.0f, 0.0f };
+                g_DX9_Device->SetPixelShaderConstantF(0, gammaData, 1);
+            }
+
             g_DX9_Device->SetScissorRect(&batch.scissorRect);
             IDirect3DTexture9* bindTex = batch.pTexture ? batch.pTexture : g_DX9_WhiteTexture;
             g_DX9_Device->SetTexture(0, bindTex);

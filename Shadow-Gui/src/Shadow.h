@@ -69,6 +69,10 @@ namespace Shadow {
     constexpr int32_t DEFAULT_FONT_SIZE = 0;
     constexpr int32_t MIN_VALID_FONT_SIZE = 1;
 
+    // 伽马校正相关配置常量
+    constexpr float DEFAULT_GAMMA = 1.0f;
+    constexpr float MIN_GAMMA_VALUE = 0.0001f;
+
     // 圆角边框折线拟合段数（每个角），配置越大越圆滑
     constexpr int RECT_ROUNDING_SEGMENTS = 6;
 
@@ -518,6 +522,7 @@ namespace Shadow {
         ShadowTexture texture{};
         float rounding = 0.f;
         ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll;
+        float gamma = DEFAULT_GAMMA;
     };
 
     struct ShadowDrawList {
@@ -893,6 +898,8 @@ namespace Shadow {
 
         std::vector<GuiStyleMod> StyleVarStack;
         std::vector<GuiColorMod> StyleColorStack;
+
+        std::vector<float> GammaStack;
 
         std::unordered_map<size_t, bool> TreeNodeOpenStates;
         float IndentX = 0.f;
@@ -2113,6 +2120,20 @@ namespace Shadow {
         }
     }
 
+    inline float GetCurrentGamma() {
+        return !g_Ctx.GammaStack.empty() ? g_Ctx.GammaStack.back() : DEFAULT_GAMMA;
+    }
+
+    inline void PushGamma(float gamma) {
+        g_Ctx.GammaStack.push_back(gamma > MIN_GAMMA_VALUE ? gamma : DEFAULT_GAMMA);
+    }
+
+    inline void PopGamma() {
+        if (!g_Ctx.GammaStack.empty()) {
+            g_Ctx.GammaStack.pop_back();
+        }
+    }
+
     inline void PushStyleVar(GuiStyleVar idx, float val) {
         switch (idx) {
         case GuiStyleVar_Alpha:
@@ -2381,7 +2402,7 @@ namespace Shadow {
     }
 
     inline void ShadowDrawList::AddLine(Vec2 start, Vec2 end, Color color, float thickness) {
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Line, start, end, color, thickness, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{} });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Line, start, end, color, thickness, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::AddRect(Vec2 pos, Vec2 size, Color color, float thickness, float rounding, ShadowDrawFlags flags) {
@@ -2459,25 +2480,26 @@ namespace Shadow {
             false,
             tex,
             rounding,
-            flags
+            flags,
+            GetCurrentGamma()
             });
     }
 
     inline void ShadowDrawList::AddRectFilled(Vec2 pos, Vec2 size, Color color, float rounding, ShadowDrawFlags flags) {
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::RectFilled, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, rounding, flags });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::RectFilled, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, rounding, flags, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture) {
         ShadowTexture tex = texture ? texture : (!g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{});
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Texture, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, tex });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Texture, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, tex, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::AddTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness) {
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Triangle,{ 0,0 },{ 0,0 }, color, thickness, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{} });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Triangle,{ 0,0 },{ 0,0 }, color, thickness, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::AddTriangleFilled(Vec2 p1, Vec2 p2, Vec2 p3, Color color) {
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::TriangleFilled,{ 0,0 },{ 0,0 }, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{} });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::TriangleFilled,{ 0,0 },{ 0,0 }, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::AddCircleFilled(Vec2 center, float radius, Color color) {
@@ -2503,7 +2525,8 @@ namespace Shadow {
             false,
             ShadowTexture{},
             0.f,
-            ShadowDrawFlags_RoundCornersAll
+            ShadowDrawFlags_RoundCornersAll,
+            GetCurrentGamma()
             });
     }
 
@@ -2553,7 +2576,7 @@ namespace Shadow {
             outlineColor = g_Ctx.TextOutlineStack.back().OutlineColor;
         }
 
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, scaleVal, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, GetColor(GuiCol_TextShadow), outlineColor, outline, noSDF, ShadowTexture{} });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, scaleVal, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, GetColor(GuiCol_TextShadow), outlineColor, outline, noSDF, ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::AddText(ShadowFont font, float fontScale, Color shadowColor, Color outlineColor, Vec2 pos, Color color, std::string_view text, bool outline, bool noSDF) {
@@ -2591,7 +2614,7 @@ namespace Shadow {
             textSize = (g_Ctx.TextSizeFn) ? g_Ctx.TextSizeFn(font, fontScale, noSDF, drawText) : MeasureTextSize(drawText);
         }
 
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, fontScale, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{} });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, fontScale, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
 
     inline void ShadowDrawList::ChannelsSplit(int count) {
@@ -3985,6 +4008,7 @@ namespace Shadow {
         else if (g_Ctx.TextWrapPosStack.size() > 0) errorMsg = std::format("ERROR: PushTextWrapPos() called {} time(s) without matching PopTextWrapPos()!", g_Ctx.TextWrapPosStack.size());
         else if (g_Ctx.StyleVarStack.size() > 0) errorMsg = std::format("ERROR: PushStyleVar() called {} time(s) without matching PopStyleVar()!", g_Ctx.StyleVarStack.size());
         else if (g_Ctx.StyleColorStack.size() > 0) errorMsg = std::format("ERROR: PushStyleColor() called {} time(s) without matching PopStyleColor()!", g_Ctx.StyleColorStack.size());
+        else if (g_Ctx.GammaStack.size() > 0) errorMsg = std::format("ERROR: PushGamma() called {} time(s) without matching PopGamma()!", g_Ctx.GammaStack.size());
         else if (g_Ctx.InTooltip) errorMsg = "ERROR: BeginTooltip() called without matching EndTooltip()!";
 
         if (!errorMsg.empty()) {
@@ -4310,6 +4334,7 @@ namespace Shadow {
         g_Ctx.TextureStack.clear();
         g_Ctx.TextOutlineStack.clear();
         g_Ctx.TextPixelSnapStack.clear();
+        g_Ctx.GammaStack.clear();
 
         while (!g_Ctx.StyleVarStack.empty()) {
             PopStyleVar();

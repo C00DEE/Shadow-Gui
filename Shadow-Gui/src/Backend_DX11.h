@@ -46,6 +46,14 @@ namespace Shadow {
     constexpr int DEFAULT_FALLBACK_FONT_SIZE = 14;
     constexpr float MITER_MIN_DOT_THRESHOLD = 0.1f;
     constexpr float MITER_MAX_LIMIT = 2.0f;
+    constexpr float DX11_DEFAULT_GAMMA = 1.0f;
+    constexpr float DX11_MIN_GAMMA_DIFF = 0.0001f;
+
+    struct alignas(16) DX11GammaBuffer {
+        float invGamma;
+        float gamma;
+        float padding[2];
+    };
 
     // DX11 顶点格式
     struct DX11Vertex {
@@ -65,6 +73,7 @@ namespace Shadow {
         uint32_t indexCount = 0;
         ID3D11ShaderResourceView* pSRV = nullptr;
         D3D11_RECT scissorRect{};
+        float gamma = DX11_DEFAULT_GAMMA;
     };
 
     // 字形度量缓存项
@@ -157,6 +166,7 @@ namespace Shadow {
 
     inline ID3D11Buffer* g_DX11_VB = nullptr;
     inline ID3D11Buffer* g_DX11_IB = nullptr;
+    inline ID3D11Buffer* g_DX11_GammaConstantBuffer = nullptr;
     inline size_t g_DX11_VertexBufferSize = INITIAL_VERTEX_BUFFER_SIZE;
     inline size_t g_DX11_IndexBufferSize = INITIAL_INDEX_BUFFER_SIZE;
 
@@ -572,6 +582,11 @@ namespace Shadow {
             "}\n";
 
         const char* pixelShaderHLSL =
+            "cbuffer GammaBuffer : register(b0) {\n"
+            "    float InvGamma;\n"
+            "    float Gamma;\n"
+            "    float2 Padding;\n"
+            "};\n"
             "struct PS_INPUT {\n"
             "    float4 pos : SV_POSITION;\n"
             "    float2 uv  : TEXCOORD0;\n"
@@ -581,7 +596,9 @@ namespace Shadow {
             "Texture2D Texture : register(t0);\n"
             "float4 main(PS_INPUT input) : SV_Target {\n"
             "    float4 texColor = Texture.Sample(Sampler, input.uv);\n"
-            "    return input.col * texColor;\n"
+            "    float4 outColor = input.col * texColor;\n"
+            "    outColor.rgb = pow(max(outColor.rgb, 0.0f), InvGamma);\n"
+            "    return outColor;\n"
             "}\n";
 
         ID3DBlob* vsBlob = nullptr;
@@ -621,6 +638,15 @@ namespace Shadow {
         cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         if (FAILED(g_DX11_Device->CreateBuffer(&cbDesc, nullptr, &g_DX11_ConstantBuffer))) {
+            return false;
+        }
+
+        D3D11_BUFFER_DESC gammaCbDesc{};
+        gammaCbDesc.ByteWidth = sizeof(DX11GammaBuffer);
+        gammaCbDesc.Usage = D3D11_USAGE_DYNAMIC;
+        gammaCbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        gammaCbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        if (FAILED(g_DX11_Device->CreateBuffer(&gammaCbDesc, nullptr, &g_DX11_GammaConstantBuffer))) {
             return false;
         }
 
@@ -702,6 +728,7 @@ namespace Shadow {
         if (g_DX11_InputLayout) { g_DX11_InputLayout->Release(); g_DX11_InputLayout = nullptr; }
         if (g_DX11_PixelShader) { g_DX11_PixelShader->Release(); g_DX11_PixelShader = nullptr; }
         if (g_DX11_ConstantBuffer) { g_DX11_ConstantBuffer->Release(); g_DX11_ConstantBuffer = nullptr; }
+        if (g_DX11_GammaConstantBuffer) { g_DX11_GammaConstantBuffer->Release(); g_DX11_GammaConstantBuffer = nullptr; }
         if (g_DX11_BlendState) { g_DX11_BlendState->Release(); g_DX11_BlendState = nullptr; }
         if (g_DX11_RasterizerState) { g_DX11_RasterizerState->Release(); g_DX11_RasterizerState = nullptr; }
         if (g_DX11_DepthStencilState) { g_DX11_DepthStencilState->Release(); g_DX11_DepthStencilState = nullptr; }
@@ -794,14 +821,15 @@ namespace Shadow {
             Batches.clear();
         }
 
-        void EnsureBatch(ID3D11ShaderResourceView* srv, const D3D11_RECT& scissor) {
+        void EnsureBatch(ID3D11ShaderResourceView* srv, const D3D11_RECT& scissor, float gamma) {
             if (!Batches.empty()) {
                 auto& last = Batches.back();
                 if (last.pSRV == srv &&
                     last.scissorRect.left == scissor.left &&
                     last.scissorRect.top == scissor.top &&
                     last.scissorRect.right == scissor.right &&
-                    last.scissorRect.bottom == scissor.bottom) {
+                    last.scissorRect.bottom == scissor.bottom &&
+                    std::abs(last.gamma - gamma) < DX11_MIN_GAMMA_DIFF) {
                     return;
                 }
             }
@@ -810,6 +838,7 @@ namespace Shadow {
             newBatch.indexCount = 0;
             newBatch.pSRV = srv;
             newBatch.scissorRect = scissor;
+            newBatch.gamma = gamma;
             Batches.push_back(newBatch);
         }
 
@@ -1052,7 +1081,7 @@ namespace Shadow {
             }
         }
 
-        // 第三阶段：几何收集与顶点合并 (全局单实例复用，避免堆内存反复分配)
+        // 第三阶段：几何收集与顶点合并
         static DX11MeshBuilder s_GlobalMeshBuilder;
         s_GlobalMeshBuilder.Clear();
 
@@ -1072,19 +1101,19 @@ namespace Shadow {
 
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.pos, cmd.size, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Rect:
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::RectFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildRectFilled(cmd.pos, cmd.size, cmd.color, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::Texture: {
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
                     s_GlobalMeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
                     s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
@@ -1095,17 +1124,17 @@ namespace Shadow {
                     break;
                 }
                 case ShadowDrawCmdType::CircleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, cmd.color);
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p1, cmd.p2, cmd.color, cmd.thickness);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p2, cmd.p3, cmd.color, cmd.thickness);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p3, cmd.p1, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::TriangleFilled: {
-                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
                     s_GlobalMeshBuilder.AddVertex(cmd.p1, { 0.f, 0.f }, cmd.color);
                     s_GlobalMeshBuilder.AddVertex(cmd.p2, { 0.f, 0.f }, cmd.color);
@@ -1118,7 +1147,7 @@ namespace Shadow {
                     auto* font = static_cast<DX11FontResource*>(cmd.font.NativePtr);
                     int targetPixelHeight = std::max(MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    s_GlobalMeshBuilder.EnsureBatch(font->AtlasSRV, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(font->AtlasSRV, scissor, cmd.gamma);
 
                     auto DrawString = [&](Vec2 pos, Color col) {
                         const char* p = cmd.text.data();
@@ -1243,6 +1272,7 @@ namespace Shadow {
         g_DX11_Context->VSSetShader(g_DX11_VertexShader, nullptr, 0);
         g_DX11_Context->VSSetConstantBuffers(0, 1, &g_DX11_ConstantBuffer);
         g_DX11_Context->PSSetShader(g_DX11_PixelShader, nullptr, 0);
+        g_DX11_Context->PSSetConstantBuffers(0, 1, &g_DX11_GammaConstantBuffer);
         g_DX11_Context->PSSetSamplers(0, 1, &g_DX11_SamplerState);
         g_DX11_Context->RSSetState(g_DX11_RasterizerState);
         g_DX11_Context->OMSetDepthStencilState(g_DX11_DepthStencilState, 0);
@@ -1250,9 +1280,24 @@ namespace Shadow {
         float blendFactor[4] = { 0.f, 0.f, 0.f, 0.f };
         g_DX11_Context->OMSetBlendState(g_DX11_BlendState, blendFactor, 0xFFFFFFFF);
 
-        // 第五阶段：依序遍历极少数合并批次进行绘制 (Low DrawCalls)
+        // 第五阶段：依序绘制合并批次并应用动态像素伽马
+        float lastBatchGamma = -1.0f;
         for (const auto& batch : s_GlobalMeshBuilder.Batches) {
             if (batch.indexCount == 0) continue;
+            if (std::abs(batch.gamma - lastBatchGamma) >= DX11_MIN_GAMMA_DIFF) {
+                lastBatchGamma = batch.gamma;
+                float invGamma = (batch.gamma > DX11_MIN_GAMMA_DIFF) ? (1.0f / batch.gamma) : (1.0f / DX11_DEFAULT_GAMMA);
+                D3D11_MAPPED_SUBRESOURCE gammaMap;
+                if (SUCCEEDED(g_DX11_Context->Map(g_DX11_GammaConstantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &gammaMap))) {
+                    auto* gb = static_cast<DX11GammaBuffer*>(gammaMap.pData);
+                    gb->invGamma = invGamma;
+                    gb->gamma = batch.gamma;
+                    gb->padding[0] = 0.0f;
+                    gb->padding[1] = 0.0f;
+                    g_DX11_Context->Unmap(g_DX11_GammaConstantBuffer, 0);
+                }
+            }
+
             g_DX11_Context->RSSetScissorRects(1, &batch.scissorRect);
             ID3D11ShaderResourceView* bindSRV = batch.pSRV ? batch.pSRV : g_DX11_WhiteSRV;
             g_DX11_Context->PSSetShaderResources(0, 1, &bindSRV);

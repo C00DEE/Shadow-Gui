@@ -15,6 +15,19 @@ namespace Shadow {
     constexpr float ROUNDED_RECT_DEMO_DEFAULT_THICKNESS = 2.0f;
     constexpr float ROUNDED_RECT_DEMO_MAX_THICKNESS = 8.0f;
 
+    // 全局 Demo 窗口伽马配置常量
+    constexpr float GLOBAL_GAMMA_MIN = 0.1f;
+    constexpr float GLOBAL_GAMMA_MAX = 5.0f;
+    constexpr float GLOBAL_GAMMA_STEP = 0.01f;
+    constexpr float GLOBAL_GAMMA_DEFAULT = 1.0f;
+
+    constexpr float GAMMA_DEMO_MIN = 0.1f;
+    constexpr float GAMMA_DEMO_MAX = 5.0f;
+    constexpr float GAMMA_DEMO_STEP = 0.01f;
+    constexpr float GAMMA_DEMO_DEFAULT = 2.2f;
+    constexpr float GAMMA_DEMO_PREVIEW_WIDTH = 120.0f;
+    constexpr float GAMMA_DEMO_PREVIEW_HEIGHT = 40.0f;
+
     inline std::string_view GetBackendRendererName(BackendRenderer renderer) {
         switch (renderer) {
         case BackendRenderer::Dumper7: return "Dumper-7";
@@ -44,6 +57,8 @@ namespace Shadow {
         static bool show_demo = true;
         if (!show_demo) return;
 
+        static float demo_global_gamma = GLOBAL_GAMMA_DEFAULT; // 控制整个 Demo 窗口的全局伽马值
+
         Shadow::ShadowFont font_arialbd = Shadow::LoadFontFromFile(L"C:\\Windows\\Fonts\\arialbd.ttf", 32);
 
         static Shadow::ShadowWindowFlags win_flags = Shadow::ShadowWindowFlags_MenuBar;
@@ -52,6 +67,8 @@ namespace Shadow {
 		Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
 
         Shadow::SetNextWindowSize({ screen_size.x * 0.5f, screen_size.y * 0.7f }, Shadow::ShadowCond_Once);
+
+        Shadow::PushGamma(demo_global_gamma);
 
         if (Shadow::Begin("Shadow Gui Demo##DemoWindow", win_flags)) {
             if (Shadow::BeginMenuBar()) {
@@ -769,6 +786,60 @@ namespace Shadow {
                     }
                     Shadow::TreePop();
 
+                    if (Shadow::TreeNode("Gamma Correction (PushGamma / PopGamma)")) {
+                        // 1. 控制整个 Demo 窗口的全局伽马值
+                        Shadow::Text("1. Global Demo Window Gamma (Controls Entire Window):");
+                        Shadow::Slider("Global Window Gamma##WholeDemo", &demo_global_gamma, GLOBAL_GAMMA_MIN, GLOBAL_GAMMA_MAX, GLOBAL_GAMMA_STEP);
+                        Shadow::HelpMarker("Controls the gamma for the entire Shadow_Demo window.\nApplied via PushGamma before Begin() and PopGamma after End().");
+
+                        Shadow::Spacing();
+                        Shadow::Separator();
+
+                        // 2. 局部对比演示
+                        Shadow::Text("2. Local PushGamma / PopGamma vs Current Window Gamma:");
+                        static float demo_gamma = GAMMA_DEMO_DEFAULT;
+                        Shadow::Slider("Local Gamma Value##Demo", &demo_gamma, GAMMA_DEMO_MIN, GAMMA_DEMO_MAX, GAMMA_DEMO_STEP);
+                        Shadow::HelpMarker("PushGamma(gamma) applies dynamic gamma correction.\nUCanvas backends (Dumper7 / Native) compute on CPU.\nDirectX backends (DX9 / DX11 / DX12) compute in Pixel Shader.");
+
+                        Shadow::Text("Inherited Window Gamma:");
+                        Shadow::Button("Window Gamma Button##Norm");
+                        Shadow::SameLine();
+                        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+                        Vec2 p1 = Shadow::GetCursorScreenPos();
+                        dl->AddRectFilled(p1, { GAMMA_DEMO_PREVIEW_WIDTH, GAMMA_DEMO_PREVIEW_HEIGHT }, Shadow::GetColor({ 0.2f, 0.6f, 0.9f, 1.0f }), 6.0f);
+                        Shadow::Dummy({ GAMMA_DEMO_PREVIEW_WIDTH, GAMMA_DEMO_PREVIEW_HEIGHT });
+
+                        Shadow::Spacing();
+
+                        Shadow::Text(std::format("Locally Overridden PushGamma({:.2f}):", demo_gamma));
+                        Shadow::PushGamma(demo_gamma);
+                        Shadow::Button(std::format("Local Gamma Button ({:.2f})##GammaBtn", demo_gamma));
+                        Shadow::SameLine();
+                        Vec2 p2 = Shadow::GetCursorScreenPos();
+                        dl->AddRectFilled(p2, { GAMMA_DEMO_PREVIEW_WIDTH, GAMMA_DEMO_PREVIEW_HEIGHT }, Shadow::GetColor({ 0.2f, 0.6f, 0.9f, 1.0f }), 6.0f);
+                        Shadow::Dummy({ GAMMA_DEMO_PREVIEW_WIDTH, GAMMA_DEMO_PREVIEW_HEIGHT });
+                        Shadow::PopGamma();
+
+                        Shadow::Spacing();
+                        Shadow::Separator();
+
+                        // 3. 嵌套多层栈演示
+                        Shadow::Text("3. Nested Gamma Stack (Multi-layer):");
+                        Shadow::PushGamma(1.5f);
+                        Shadow::Text("Outer Scope: PushGamma(1.5f)");
+                        {
+                            Shadow::PushGamma(demo_gamma);
+                            Shadow::Text(std::format("  -> Inner Scope: PushGamma({:.2f})", demo_gamma));
+                            Shadow::Button("Inner Button##NestedG");
+                            Shadow::PopGamma();
+                        }
+                        Shadow::Text("Restored Outer Scope: (1.5f)");
+                        Shadow::PopGamma();
+
+                        Shadow::Text(std::format("Restored to Window Level: ({:.2f})", demo_global_gamma));
+                    }
+                    Shadow::TreePop();
+
                     if (Shadow::TreeNode("Disabled Status")) {
                         static bool disable_all = true;
                         Shadow::Checkbox("Disable the following group", &disable_all);
@@ -1477,5 +1548,6 @@ namespace Shadow {
 
         }
         Shadow::End(); // Unconditional End
+        Shadow::PopGamma(); // 弹出全局伽马值，恢复默认渲染状态
     }
 } // namespace Shadow

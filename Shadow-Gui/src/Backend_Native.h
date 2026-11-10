@@ -56,6 +56,9 @@ namespace Shadow {
     inline std::deque<FTypefaceEntry> s_NativePermanentTypefaceEntries;
     inline std::unordered_map<UFont*, int32_t> s_NativeFontOriginalSizes;
 
+    constexpr float NATIVE_DEFAULT_GAMMA = 1.0f;
+    constexpr float NATIVE_MIN_GAMMA_DIFF = 0.0001f;
+
     // 基础辅助函数
     inline UWorld* Native_GetReadyWorld() {
         if (!s_NativeCurrentCanvas) {
@@ -745,6 +748,19 @@ namespace Shadow {
         IO.BackendRenderer = BackendRenderer::Native;
     }
 
+    inline Color Native_ApplyGamma(Color col, float gamma) {
+        if (std::abs(gamma - NATIVE_DEFAULT_GAMMA) < NATIVE_MIN_GAMMA_DIFF || gamma <= 0.0f) {
+            return col;
+        }
+        float invGamma = 1.0f / gamma;
+        return Color{
+            std::pow(std::max(0.0f, col.r), invGamma),
+            std::pow(std::max(0.0f, col.g), invGamma),
+            std::pow(std::max(0.0f, col.b), invGamma),
+            col.a
+        };
+    }
+
     inline void Native_RenderDrawData(const ShadowDrawData* drawData) {
         if (!drawData || !drawData->Valid || !s_NativeCurrentCanvas) {
             return;
@@ -753,16 +769,18 @@ namespace Shadow {
         for (const ShadowDrawList* cmdList : drawData->CmdLists) {
             if (!cmdList) continue;
             for (const auto& cmd : cmdList->CmdBuffer) {
+                Color drawCol = Native_ApplyGamma(cmd.color, cmd.gamma);
+
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    Native_DrawLine(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    Native_DrawLine(cmd.pos, cmd.size, drawCol, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
                     break;
                 case ShadowDrawCmdType::Rect:
-                    Native_DrawRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, cmd.rounding, cmd.flags, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    Native_DrawRect(cmd.pos, cmd.size, drawCol, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, cmd.rounding, cmd.flags, static_cast<UTexture*>(cmd.texture.NativePtr));
                     break;
                 case ShadowDrawCmdType::RectFilled:
                 case ShadowDrawCmdType::Texture:
-                    Native_DrawRectFilled(cmd.pos, cmd.size, cmd.color, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, cmd.rounding, cmd.flags, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    Native_DrawRectFilled(cmd.pos, cmd.size, drawCol, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, cmd.rounding, cmd.flags, static_cast<UTexture*>(cmd.texture.NativePtr));
                     break;
                 case ShadowDrawCmdType::CircleFilled: {
                     float radius = cmd.size.x;
@@ -772,19 +790,22 @@ namespace Shadow {
                             float diameter = radius * 2.0f;
                             Vec2 p = { cmd.pos.x - radius, cmd.pos.y - radius };
                             Vec2 sz = { diameter, diameter };
-                            Native_DrawRectFilled(p, sz, cmd.color, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, circleTex);
+                            Native_DrawRectFilled(p, sz, drawCol, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, circleTex);
                         }
                     }
                     break;
                 }
-                case ShadowDrawCmdType::Text:
-                    Native_DrawText(cmd.text, cmd.pos, cmd.color, static_cast<UFont*>(cmd.font.NativePtr), cmd.fontScale, cmd.textShadowColor, cmd.textOutlineColor, cmd.textOutline, cmd.noSDF);
+                case ShadowDrawCmdType::Text: {
+                    Color textShadowCol = Native_ApplyGamma(cmd.textShadowColor, cmd.gamma);
+                    Color textOutlineCol = Native_ApplyGamma(cmd.textOutlineColor, cmd.gamma);
+                    Native_DrawText(cmd.text, cmd.pos, drawCol, static_cast<UFont*>(cmd.font.NativePtr), cmd.fontScale, textShadowCol, textOutlineCol, cmd.textOutline, cmd.noSDF);
                     break;
+                }
                 case ShadowDrawCmdType::TriangleFilled:
-                    Native_DrawTriangleFilled(cmd.p1, cmd.p2, cmd.p3, cmd.color, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    Native_DrawTriangleFilled(cmd.p1, cmd.p2, cmd.p3, drawCol, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    Native_DrawTriangle(cmd.p1, cmd.p2, cmd.p3, cmd.color, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    Native_DrawTriangle(cmd.p1, cmd.p2, cmd.p3, drawCol, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
                     break;
                 }
             }

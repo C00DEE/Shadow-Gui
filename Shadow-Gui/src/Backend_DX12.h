@@ -49,6 +49,8 @@ namespace Shadow {
     constexpr float MITER_MAX_LIMIT = 2.0f;
     constexpr uint32_t SRV_DESCRIPTOR_HEAP_CAPACITY = 512;
     constexpr uint32_t MAX_FRAME_CONTEXTS = 4;
+    constexpr float DX12_DEFAULT_GAMMA = 1.0f;
+    constexpr float DX12_MIN_GAMMA_DIFF = 0.0001f;
 
     // DX12 顶点格式
     struct DX12Vertex {
@@ -68,6 +70,7 @@ namespace Shadow {
         uint32_t indexCount = 0;
         D3D12_GPU_DESCRIPTOR_HANDLE gpuSrvHandle{};
         D3D12_RECT scissorRect{};
+        float gamma = DX12_DEFAULT_GAMMA;
     };
 
     // 字形度量缓存项
@@ -783,7 +786,7 @@ namespace Shadow {
         g_DX12_Device->CreateShaderResourceView(g_DX12_WhiteTexture, &whiteSrvDesc, g_DX12_WhiteSrvCpuHandle);
         g_DX12_WhiteTextureUploaded = false;
 
-        // 3. 创建 Root Signature
+        // 3. 创建 Root Signature (3 个参数：矩阵根常量、SRV描述符表、Gamma根常量)
         D3D12_DESCRIPTOR_RANGE descRange{};
         descRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
         descRange.NumDescriptors = 1;
@@ -791,7 +794,7 @@ namespace Shadow {
         descRange.RegisterSpace = 0;
         descRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-        D3D12_ROOT_PARAMETER rootParams[2]{};
+        D3D12_ROOT_PARAMETER rootParams[3]{};
         rootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         rootParams[0].Constants.ShaderRegister = 0;
         rootParams[0].Constants.RegisterSpace = 0;
@@ -802,6 +805,12 @@ namespace Shadow {
         rootParams[1].DescriptorTable.NumDescriptorRanges = 1;
         rootParams[1].DescriptorTable.pDescriptorRanges = &descRange;
         rootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+        rootParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        rootParams[2].Constants.ShaderRegister = 0;
+        rootParams[2].Constants.RegisterSpace = 0;
+        rootParams[2].Constants.Num32BitValues = 1;
+        rootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
         D3D12_STATIC_SAMPLER_DESC samplerDesc{};
         samplerDesc.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -819,7 +828,7 @@ namespace Shadow {
         samplerDesc.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
         D3D12_ROOT_SIGNATURE_DESC rootSigDesc{};
-        rootSigDesc.NumParameters = 2;
+        rootSigDesc.NumParameters = 3;
         rootSigDesc.pParameters = rootParams;
         rootSigDesc.NumStaticSamplers = 1;
         rootSigDesc.pStaticSamplers = &samplerDesc;
@@ -862,6 +871,9 @@ namespace Shadow {
             "}\n";
 
         const char* pixelShaderHLSL =
+            "cbuffer GammaBuffer : register(b0) {\n"
+            "    float InvGamma;\n"
+            "};\n"
             "struct PS_INPUT {\n"
             "    float4 pos : SV_POSITION;\n"
             "    float2 uv  : TEXCOORD0;\n"
@@ -871,7 +883,9 @@ namespace Shadow {
             "Texture2D Texture : register(t0);\n"
             "float4 main(PS_INPUT input) : SV_Target {\n"
             "    float4 texColor = Texture.Sample(Sampler, input.uv);\n"
-            "    return input.col * texColor;\n"
+            "    float4 outColor = input.col * texColor;\n"
+            "    outColor.rgb = pow(max(outColor.rgb, 0.0f), InvGamma);\n"
+            "    return outColor;\n"
             "}\n";
 
         ID3DBlob* vsBlob = nullptr;
@@ -891,7 +905,7 @@ namespace Shadow {
             { "COLOR",    0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(DX12Vertex, col), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
 
-        // 5. 创建 PSO (严格与传入的实际 BackBuffer 格式完全一致)
+        // 5. 创建 PSO
         D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc{};
         psoDesc.pRootSignature = g_DX12_RootSignature;
         psoDesc.VS = { vsBlob->GetBufferPointer(), vsBlob->GetBufferSize() };
@@ -1051,14 +1065,15 @@ namespace Shadow {
             Batches.clear();
         }
 
-        void EnsureBatch(D3D12_GPU_DESCRIPTOR_HANDLE gpuSrv, const D3D12_RECT& scissor) {
+        void EnsureBatch(D3D12_GPU_DESCRIPTOR_HANDLE gpuSrv, const D3D12_RECT& scissor, float gamma) {
             if (!Batches.empty()) {
                 auto& last = Batches.back();
                 if (last.gpuSrvHandle.ptr == gpuSrv.ptr &&
                     last.scissorRect.left == scissor.left &&
                     last.scissorRect.top == scissor.top &&
                     last.scissorRect.right == scissor.right &&
-                    last.scissorRect.bottom == scissor.bottom) {
+                    last.scissorRect.bottom == scissor.bottom &&
+                    std::abs(last.gamma - gamma) < DX12_MIN_GAMMA_DIFF) {
                     return;
                 }
             }
@@ -1067,6 +1082,7 @@ namespace Shadow {
             newBatch.indexCount = 0;
             newBatch.gpuSrvHandle = gpuSrv;
             newBatch.scissorRect = scissor;
+            newBatch.gamma = gamma;
             Batches.push_back(newBatch);
         }
 
@@ -1286,7 +1302,7 @@ namespace Shadow {
 
         uint32_t currentFrame = frameIndex % g_DX12_NumFramesInFlight;
 
-        // 首帧在主命令流中执行 1x1 白纹理上传并切换屏障 (完全不阻塞 CPU)
+        // 首帧在主命令流中执行 1x1 白纹理上传并切换屏障
         if (!g_DX12_WhiteTextureUploaded && g_DX12_WhiteTexture && g_DX12_WhiteUploadBuffer) {
             D3D12_TEXTURE_COPY_LOCATION srcLoc{};
             srcLoc.pResource = g_DX12_WhiteUploadBuffer;
@@ -1376,7 +1392,7 @@ namespace Shadow {
             }
         }
 
-        // 第三阶段：收集图元并进行智能批次合并
+        // 第三阶段：收集图元并进行批次合并
         static DX12MeshBuilder s_GlobalMeshBuilder;
         s_GlobalMeshBuilder.Clear();
 
@@ -1400,19 +1416,19 @@ namespace Shadow {
 
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.pos, cmd.size, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Rect:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::RectFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildRectFilled(cmd.pos, cmd.size, cmd.color, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::Texture: {
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
                     s_GlobalMeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
                     s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
@@ -1423,17 +1439,17 @@ namespace Shadow {
                     break;
                 }
                 case ShadowDrawCmdType::CircleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, cmd.color);
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p1, cmd.p2, cmd.color, cmd.thickness);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p2, cmd.p3, cmd.color, cmd.thickness);
                     s_GlobalMeshBuilder.BuildThickLine(cmd.p3, cmd.p1, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::TriangleFilled: {
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
                     s_GlobalMeshBuilder.AddVertex(cmd.p1, { 0.f, 0.f }, cmd.color);
                     s_GlobalMeshBuilder.AddVertex(cmd.p2, { 0.f, 0.f }, cmd.color);
@@ -1446,7 +1462,7 @@ namespace Shadow {
                     auto* font = static_cast<DX12FontResource*>(cmd.font.NativePtr);
                     int targetPixelHeight = std::max(MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    s_GlobalMeshBuilder.EnsureBatch(font->GpuSrvHandle, scissor);
+                    s_GlobalMeshBuilder.EnsureBatch(font->GpuSrvHandle, scissor, cmd.gamma);
 
                     auto DrawString = [&](Vec2 pos, Color col) {
                         const char* p = cmd.text.data();
@@ -1499,7 +1515,7 @@ namespace Shadow {
             return;
         }
 
-        // 第四阶段：整帧单次上传顶点与索引数据 (使用受 Fence 严格同步的当前槽位)
+        // 第四阶段：整帧单次上传顶点与索引数据
         auto& fc = g_DX12_Frames[currentFrame];
 
         size_t requiredVbSize = s_GlobalMeshBuilder.Vertices.size() * sizeof(DX12Vertex);
@@ -1602,8 +1618,15 @@ namespace Shadow {
         };
         cmdList->SetGraphicsRoot32BitConstants(0, 16, mvp, 0);
 
+        float lastBatchGamma = -1.0f;
         for (const auto& batch : s_GlobalMeshBuilder.Batches) {
             if (batch.indexCount == 0) continue;
+            if (std::abs(batch.gamma - lastBatchGamma) >= DX12_MIN_GAMMA_DIFF) {
+                lastBatchGamma = batch.gamma;
+                float invGamma = (batch.gamma > DX12_MIN_GAMMA_DIFF) ? (1.0f / batch.gamma) : (1.0f / DX12_DEFAULT_GAMMA);
+                cmdList->SetGraphicsRoot32BitConstants(2, 1, &invGamma, 0);
+            }
+
             cmdList->RSSetScissorRects(1, &batch.scissorRect);
             cmdList->SetGraphicsRootDescriptorTable(1, batch.gpuSrvHandle);
             cmdList->DrawIndexedInstanced(batch.indexCount, 1, batch.startIndex, 0, 0);
