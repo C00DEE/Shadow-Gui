@@ -18,7 +18,7 @@ namespace Shadow {
     inline std::string_view GetBackendRendererName(BackendRenderer renderer) {
         switch (renderer) {
         case BackendRenderer::Dumper7: return "Dumper-7";
-        case BackendRenderer::Native:  return "Unreal Native (Slate/Canvas)";
+        case BackendRenderer::Native:  return "Unreal Native";
         case BackendRenderer::DX9:     return "DirectX 9";
         case BackendRenderer::DX11:    return "DirectX 11";
         case BackendRenderer::DX12:    return "DirectX 12";
