@@ -742,6 +742,7 @@ namespace Shadow {
             Canvas ? static_cast<float>(Canvas->SizeY) : 0.0f
         };
         IO.DeltaTime = static_cast<float>(s_NativeDeltaTime);
+        IO.BackendRenderer = BackendRenderer::Native;
     }
 
     inline void Native_RenderDrawData(const ShadowDrawData* drawData) {

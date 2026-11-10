@@ -1023,6 +1023,7 @@ namespace Shadow {
         ShadowIO& io = Shadow::GetIO();
         io.DisplaySize = { static_cast<float>(rect.right - rect.left), static_cast<float>(rect.bottom - rect.top) };
         io.DeltaTime = static_cast<float>(dt);
+        io.BackendRenderer = BackendRenderer::DX12;
 
         Shadow::g_Ctx.RealTimeSeconds = g_DX12_Time;
         Shadow::g_Ctx.DeltaTime = dt;

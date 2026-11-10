@@ -898,6 +898,7 @@ namespace Shadow {
             Canvas ? static_cast<float>(Canvas->SizeY) : 0.0f
         };
         io.DeltaTime = static_cast<float>(s_DeltaTime);
+        io.BackendRenderer = BackendRenderer::Dumper7;
     }
 
     inline void Dumper7_RenderDrawData(const ShadowDrawData* drawData) {

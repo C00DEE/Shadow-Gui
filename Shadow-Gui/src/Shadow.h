@@ -923,9 +923,19 @@ namespace Shadow {
         bool BackupSameLineActive = false;
     };
 
+    enum class BackendRenderer {
+        None = 0,
+        Dumper7,
+        Native,
+        DX9,
+        DX11,
+        DX12
+    };
+
     struct ShadowIO {
         Vec2 DisplaySize;
         float DeltaTime;
+        BackendRenderer BackendRenderer = BackendRenderer::None;
     };
 
     inline ShadowIO g_IO;

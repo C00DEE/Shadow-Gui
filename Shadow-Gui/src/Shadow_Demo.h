@@ -15,6 +15,17 @@ namespace Shadow {
     constexpr float ROUNDED_RECT_DEMO_DEFAULT_THICKNESS = 2.0f;
     constexpr float ROUNDED_RECT_DEMO_MAX_THICKNESS = 8.0f;
 
+    inline std::string_view GetBackendRendererName(BackendRenderer renderer) {
+        switch (renderer) {
+        case BackendRenderer::Dumper7: return "Dumper-7";
+        case BackendRenderer::Native:  return "Unreal Native (Slate/Canvas)";
+        case BackendRenderer::DX9:     return "DirectX 9";
+        case BackendRenderer::DX11:    return "DirectX 11";
+        case BackendRenderer::DX12:    return "DirectX 12";
+        default:                       return "None";
+        }
+    }
+
     // HelpMarker
     inline void HelpMarker(std::string_view desc, float TextWrap = 200.f) {
         Shadow::SameLine();
@@ -1450,6 +1461,11 @@ namespace Shadow {
                         float screen_h = IO.DisplaySize.y;
                         std::string screen_size_str = std::format("Screen: {} / {}", screen_w, screen_h);
                         Shadow::Text(screen_size_str);
+
+                        std::string_view backend_name = Shadow::GetBackendRendererName(IO.BackendRenderer);
+                        std::string backend_str = std::format("Backend Renderer: {} (ID: {})", backend_name, static_cast<int>(IO.BackendRenderer));
+                        Shadow::Text(backend_str);
+                        Shadow::HelpMarker("using Shadow::GetIO().BackendRenderer.");
                     }
                     Shadow::TreePop();
 
