@@ -511,6 +511,7 @@ namespace Shadow {
         Shadow::g_Ctx.LoadTextureFromFileCallback = &DX9_LoadTextureFromFile;
         Shadow::g_Ctx.LoadFontFromFileCallback = &DX9_LoadFontFromFile;
         Shadow::g_Ctx.LoadFontFromBufferCallback = &DX9_LoadFontFromBuffer;
+        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
     }
 
     // 创建动态资源（VB / IB / 1x1 白纹理）

@@ -711,6 +711,7 @@ namespace Shadow {
         Shadow::g_Ctx.LoadTextureFromFileCallback = &DX12_LoadTextureFromFile;
         Shadow::g_Ctx.LoadFontFromFileCallback = &DX12_LoadFontFromFile;
         Shadow::g_Ctx.LoadFontFromBufferCallback = &DX12_LoadFontFromBuffer;
+        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
     }
 
     // 创建管线与设备对象 (完全移除 CPU 阻塞等待，改为随主帧平滑上传)

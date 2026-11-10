@@ -686,6 +686,7 @@ namespace Shadow {
         LoadTextureFromFileFn LoadTextureFromFileCallback = nullptr;
         LoadFontFromFileFn LoadFontFromFileCallback = nullptr;
         LoadFontFromBufferFn LoadFontFromBufferCallback = nullptr;
+        bool BackendSupportsTextPixelClipping = false;
 
         GuiStyle Style;
         bool StyleInitialized = false;
@@ -1912,6 +1913,10 @@ namespace Shadow {
         return ShadowFont{};
     }
 
+    inline void SetBackendSupportsTextPixelClipping(bool enabled = true) {
+        g_Ctx.BackendSupportsTextPixelClipping = enabled;
+    }
+
     inline void UpdateItemHeight() {
         Vec2 charSize = MeasureTextSize("A");
         g_Ctx.ItemHeight = charSize.y > 0.f ? charSize.y + g_Ctx.Style.FramePadding.y * 2.f : g_Ctx.Style.DefaultItemHeight;
@@ -2493,6 +2498,8 @@ namespace Shadow {
     }
 
     inline void ShadowDrawList::AddText(Vec2 pos, Color color, std::string_view text) {
+        if (text.empty()) return;
+
         if (!g_Ctx.TextPixelSnapStack.empty() && g_Ctx.TextPixelSnapStack.back()) {
             pos.x = std::round(pos.x);
             pos.y = std::round(pos.y);
@@ -2507,10 +2514,27 @@ namespace Shadow {
             noSDF = g_Ctx.FontStack.back().NoSDF;
         }
         if (!font) return;
+
         Vec2 clippedPos = pos;
-        bool shouldDraw = true;
-        std::string clippedText = ClipTextString(text, pos, clippedPos, shouldDraw);
-        if (!shouldDraw || clippedText.empty()) return;
+        std::string drawText;
+        Vec2 textSize{ 0.f, 0.f };
+
+        if (g_Ctx.BackendSupportsTextPixelClipping) {
+            textSize = MeasureTextSize(text);
+            if (g_Ctx.ClippingEnabled && (textSize.x > 0.f || textSize.y > 0.f)) {
+                if (pos.x + textSize.x < g_Ctx.ClipMin.x || pos.x > g_Ctx.ClipMax.x ||
+                    pos.y + textSize.y < g_Ctx.ClipMin.y || pos.y > g_Ctx.ClipMax.y) {
+                    return;
+                }
+            }
+            drawText = std::string(text);
+        }
+        else {
+            bool shouldDraw = true;
+            drawText = ClipTextString(text, pos, clippedPos, shouldDraw);
+            if (!shouldDraw || drawText.empty()) return;
+            textSize = MeasureTextSize(drawText);
+        }
 
         bool outline = false;
         Color outlineColor = GetColor(GuiCol_TextOutline);
@@ -2519,12 +2543,11 @@ namespace Shadow {
             outlineColor = g_Ctx.TextOutlineStack.back().OutlineColor;
         }
 
-        Vec2 textSize = MeasureTextSize(clippedText);
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, clippedText, font, scaleVal, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, GetColor(GuiCol_TextShadow), outlineColor, outline, noSDF, ShadowTexture{} });
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, scaleVal, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, GetColor(GuiCol_TextShadow), outlineColor, outline, noSDF, ShadowTexture{} });
     }
 
     inline void ShadowDrawList::AddText(ShadowFont font, float fontScale, Color shadowColor, Color outlineColor, Vec2 pos, Color color, std::string_view text, bool outline, bool noSDF) {
-        if (!font) return;
+        if (!font || text.empty()) return;
 
         if (!g_Ctx.TextPixelSnapStack.empty() && g_Ctx.TextPixelSnapStack.back()) {
             pos.x = std::round(pos.x);
@@ -2532,12 +2555,33 @@ namespace Shadow {
         }
 
         Vec2 clippedPos = pos;
-        bool shouldDraw = true;
-        std::string clippedText = ClipTextString(text, pos, clippedPos, shouldDraw);
-        if (!shouldDraw || clippedText.empty()) return;
+        std::string drawText;
+        Vec2 textSize{ 0.f, 0.f };
 
-        Vec2 textSize = MeasureTextSize(clippedText);
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, clippedText, font, fontScale, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{} });
+        if (g_Ctx.BackendSupportsTextPixelClipping) {
+            if (g_Ctx.TextSizeFn) {
+                textSize = g_Ctx.TextSizeFn(font, fontScale, noSDF, text);
+            }
+            else {
+                textSize = MeasureTextSize(text);
+            }
+
+            if (g_Ctx.ClippingEnabled && (textSize.x > 0.f || textSize.y > 0.f)) {
+                if (pos.x + textSize.x < g_Ctx.ClipMin.x || pos.x > g_Ctx.ClipMax.x ||
+                    pos.y + textSize.y < g_Ctx.ClipMin.y || pos.y > g_Ctx.ClipMax.y) {
+                    return;
+                }
+            }
+            drawText = std::string(text);
+        }
+        else {
+            bool shouldDraw = true;
+            drawText = ClipTextString(text, pos, clippedPos, shouldDraw);
+            if (!shouldDraw || drawText.empty()) return;
+            textSize = (g_Ctx.TextSizeFn) ? g_Ctx.TextSizeFn(font, fontScale, noSDF, drawText) : MeasureTextSize(drawText);
+        }
+
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, fontScale, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{} });
     }
 
     inline void ShadowDrawList::ChannelsSplit(int count) {

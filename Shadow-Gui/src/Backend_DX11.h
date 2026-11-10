@@ -543,6 +543,7 @@ namespace Shadow {
         Shadow::g_Ctx.LoadTextureFromFileCallback = &DX11_LoadTextureFromFile;
         Shadow::g_Ctx.LoadFontFromFileCallback = &DX11_LoadFontFromFile;
         Shadow::g_Ctx.LoadFontFromBufferCallback = &DX11_LoadFontFromBuffer;
+        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
     }
 
     inline bool DX11_CreateDeviceObjects() {
