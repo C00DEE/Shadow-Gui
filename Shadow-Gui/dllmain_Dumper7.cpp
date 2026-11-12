@@ -2,7 +2,9 @@
 #include <iostream>
 #include "external/AOBScan/AOBScan.hpp"
 #include "external/MinHook/include/MinHook.h"
-#include "external/CppSDK/SDK.hpp"
+#include "external/CppSDK/SDK/Basic.hpp"
+#include "external/CppSDK/SDK/CoreUObject_classes.hpp"
+#include "external/CppSDK/SDK/Engine_classes.hpp"
 #include "src/Shadow.h"
 #include "src/Backend_Dumper7.h"
 #include "src/Shadow_Demo.h"
@@ -233,10 +235,10 @@ namespace Hook {
     }
 
     void FindPostRender() {
-        std::string pattern = "40 55 53 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? 48 8B FA 48 8B D9 E8 ? ? ? ? 48 85";
+        std::string pattern = "48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 40 55 56 48";
         // WorldLess 40 55 53 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? 48 8B FA 48 8B D9 E8 ? ? ? ? 48 85
         // ASA 8B C2 35 ? ? ? ? 44
-        // DRACONIA 48 8B 01 48 FF A0 ?? ?? ?? ?? CC CC CC CC CC CC 40 53 48 83 EC ?? 48 89
+        // DRACONIA 48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 40 55 56 48
         // DOD 48 8B 01 48 FF A0 ?? ?? ?? ?? CC CC CC CC CC CC 48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55
         // ISLE 48 8B 01 48 FF A0 ?? ?? ?? ?? CC CC CC CC CC CC 40 53 48 83 EC ?? 48 89 6C
 

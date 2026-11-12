@@ -69,7 +69,7 @@
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp">
       <Filter>Shadow-Gui\external\CppSDK\SDK</Filter>
     </ClCompile>
-    <ClCompile Include="dllmain_DX12.cpp">
+    <ClCompile Include="dllmain_Dumper7.cpp">
       <Filter>Shadow-Gui</Filter>
     </ClCompile>
   </ItemGroup>
@@ -100,18 +100,6 @@
     </ClInclude>
     <ClInclude Include="external\MinHook\src\hde\table64.h">
       <Filter>Shadow-Gui\external\MinHook\src\hde</Filter>
-    </ClInclude>
-    <ClInclude Include="external\CppSDK\PropertyFixup.hpp">
-      <Filter>Shadow-Gui\external\CppSDK</Filter>
-    </ClInclude>
-    <ClInclude Include="external\CppSDK\SDK.hpp">
-      <Filter>Shadow-Gui\external\CppSDK</Filter>
-    </ClInclude>
-    <ClInclude Include="external\CppSDK\UnrealContainers.hpp">
-      <Filter>Shadow-Gui\external\CppSDK</Filter>
-    </ClInclude>
-    <ClInclude Include="external\CppSDK\UtfN.hpp">
-      <Filter>Shadow-Gui\external\CppSDK</Filter>
     </ClInclude>
     <ClInclude Include="examples\Example.h">
       <Filter>Shadow-Gui\examples</Filter>
@@ -152,13 +140,5 @@
     <ClInclude Include="src\Backend_DX12.h">
       <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="external\CppSDK\Assertions.inl">
-      <Filter>Shadow-Gui\external\CppSDK</Filter>
-    </None>
-    <None Include="external\CppSDK\NameCollisions.inl">
-      <Filter>Shadow-Gui\external\CppSDK</Filter>
-    </None>
   </ItemGroup>
 </Project>

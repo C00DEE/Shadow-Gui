@@ -11,7 +11,9 @@
 #include <fstream>
 #include <algorithm>
 
-#include "../external/CppSDK/SDK.hpp"
+#include "../external/CppSDK/SDK/Basic.hpp"
+#include "../external/CppSDK/SDK/CoreUObject_classes.hpp"
+#include "../external/CppSDK/SDK/Engine_classes.hpp"
 #include "Shadow_Texture.h"
 #include "Shadow.h"
 

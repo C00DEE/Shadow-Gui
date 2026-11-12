@@ -19,7 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="dllmain_DX12.cpp" />
+    <ClCompile Include="dllmain_Dumper7.cpp" />
     <ClCompile Include="external\CppSDK\SDK\Basic.cpp" />
     <ClCompile Include="external\CppSDK\SDK\CoreUObject_functions.cpp" />
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp" />
@@ -33,10 +33,6 @@
     <ClInclude Include="examples\Example.h" />
     <ClInclude Include="examples\Example_Nav.h" />
     <ClInclude Include="external\AOBScan\AOBScan.hpp" />
-    <ClInclude Include="external\CppSDK\PropertyFixup.hpp" />
-    <ClInclude Include="external\CppSDK\SDK.hpp" />
-    <ClInclude Include="external\CppSDK\UnrealContainers.hpp" />
-    <ClInclude Include="external\CppSDK\UtfN.hpp" />
     <ClInclude Include="external\MinHook\include\MinHook.h" />
     <ClInclude Include="external\MinHook\src\buffer.h" />
     <ClInclude Include="external\MinHook\src\hde\hde32.h" />
@@ -56,10 +52,6 @@
     <ClInclude Include="src\Shadow_Demo.h" />
     <ClInclude Include="src\Shadow_Nav.h" />
     <ClInclude Include="src\Shadow_Texture.h" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="external\CppSDK\Assertions.inl" />
-    <None Include="external\CppSDK\NameCollisions.inl" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>
