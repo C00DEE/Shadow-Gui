@@ -1,4 +1,13 @@
-﻿#pragma once
+﻿/*
+    目前无法完全适配 UE5.8+
+    在 UE5.8 及以上版本 GC 时，
+    *reinterpret_cast<FScriptArrayHelper*>(&NewFont->CompositeFont.DefaultTypeface.Fonts) = { &Entry, 1, 1 };
+    会导致游戏崩溃。
+    且纹理加载处于不确定状态。
+	避免在 UE5.8 及以上版本使用 LoadFont / LoadTexture
+*/
+
+#pragma once
 #include <windows.h>
 #include <string>
 #include <string_view>
@@ -471,6 +480,7 @@ namespace Shadow {
         Entry.Font.SubFaceIndex = 0;
         Entry.Font.FontFaceAsset = nullptr;
 
+        // 无法适配 UE5.8+
         *reinterpret_cast<FScriptArrayHelper*>(&NewFont->CompositeFont.DefaultTypeface.Fonts) = { &Entry, 1, 1 };
 
         GhostObject(NewFont);
