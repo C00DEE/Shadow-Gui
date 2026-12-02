@@ -2337,68 +2337,122 @@ namespace Shadow {
         }
     }
 
-    inline std::string ClipTextString(std::string_view text, Vec2 pos, Vec2& outPos, bool& shouldDraw) {
+    inline std::string ClipTextStringEx(std::string_view text, Vec2 pos, Vec2& outPos, bool& shouldDraw, ShadowFont font, float fontScale, bool noSDF, Vec2* outTextSize = nullptr) {
         shouldDraw = true;
         outPos = pos;
-        if (!g_Ctx.ClippingEnabled) return std::string(text);
-
-        float textHeight = MeasureTextHeight(text);
-        if (pos.y + textHeight > g_Ctx.ClipMax.y || pos.y < g_Ctx.ClipMin.y) {
+        if (text.empty()) {
             shouldDraw = false;
             return "";
+        }
+
+        auto MeasureFn = [&](std::string_view sv) -> Vec2 {
+            if (sv.empty() || !font || !g_Ctx.TextSizeFn) return { 0.f, 0.f };
+            return g_Ctx.TextSizeFn(font, fontScale, noSDF, sv);
+            };
+
+        if (!g_Ctx.ClippingEnabled) {
+            if (outTextSize) *outTextSize = MeasureFn(text);
+            return std::string(text);
+        }
+
+        Vec2 fullSize = MeasureFn(text);
+        if (pos.y + fullSize.y > g_Ctx.ClipMax.y || pos.y < g_Ctx.ClipMin.y) {
+            shouldDraw = false;
+            return "";
+        }
+
+        if (pos.x >= g_Ctx.ClipMax.x || pos.x + fullSize.x <= g_Ctx.ClipMin.x) {
+            shouldDraw = false;
+            return "";
+        }
+
+        // 快速路径：水平方向完全在裁剪区域内，无需转码或逐字测量
+        if (pos.x >= g_Ctx.ClipMin.x && pos.x + fullSize.x <= g_Ctx.ClipMax.x) {
+            if (outTextSize) *outTextSize = fullSize;
+            return std::string(text);
         }
 
         std::wstring wstr = ToWString(text);
-        if (wstr.empty() || pos.x >= g_Ctx.ClipMax.x) {
-            shouldDraw = false;
-            return "";
-        }
-
-        if (pos.x < g_Ctx.ClipMin.x) {
-            float currentX = pos.x;
-            std::wstring clippedWstr;
-            bool foundStart = false;
-            for (size_t i = 0; i < wstr.size(); ++i) {
-                float charWidth = MeasureCharWidth(wstr[i]);
-                if (!foundStart) {
-                    if (currentX >= g_Ctx.ClipMin.x) {
-                        foundStart = true;
-                        clippedWstr += wstr[i];
-                        outPos.x = currentX;
-                    }
-                }
-                else {
-                    clippedWstr += wstr[i];
-                }
-                currentX += charWidth;
-            }
-            if (!foundStart) {
-                shouldDraw = false;
-                return "";
-            }
-            wstr = clippedWstr;
-        }
-
-        float totalWidth = 0.f;
-        for (wchar_t ch : wstr) totalWidth += MeasureCharWidth(ch);
-
-        while (!wstr.empty() && outPos.x + totalWidth > g_Ctx.ClipMax.x) {
-            wchar_t lastChar = wstr.back();
-            float lastCharWidth = MeasureCharWidth(lastChar);
-            totalWidth -= lastCharWidth;
-            wstr.pop_back();
-        }
-
         if (wstr.empty()) {
             shouldDraw = false;
             return "";
         }
 
-        int size_needed = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), static_cast<int>(wstr.size()), nullptr, 0, nullptr, nullptr);
-        std::string result(size_needed, 0);
-        WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), static_cast<int>(wstr.size()), &result[0], size_needed, nullptr, nullptr);
-        shouldDraw = true;
+        auto WToUTF8 = [](std::wstring_view ws) -> std::string {
+            if (ws.empty()) return "";
+            int size_needed = WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()), nullptr, 0, nullptr, nullptr);
+            std::string res(size_needed, 0);
+            WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()), &res[0], size_needed, nullptr, nullptr);
+            return res;
+            };
+
+        if (pos.x < g_Ctx.ClipMin.x) {
+            size_t lo = 1, hi = wstr.size();
+            size_t startIdx = wstr.size();
+            float startOffsetX = 0.f;
+            while (lo <= hi) {
+                size_t mid = lo + (hi - lo) / 2;
+                float w = MeasureFn(WToUTF8(std::wstring_view(wstr.data(), mid))).x;
+                if (pos.x + w >= g_Ctx.ClipMin.x) {
+                    startIdx = mid;
+                    startOffsetX = w;
+                    hi = mid - 1;
+                }
+                else {
+                    lo = mid + 1;
+                }
+            }
+            if (startIdx >= wstr.size()) {
+                shouldDraw = false;
+                return "";
+            }
+            outPos.x = pos.x + startOffsetX;
+            wstr.erase(0, startIdx);
+        }
+
+        std::string result = WToUTF8(wstr);
+        Vec2 currSize = MeasureFn(result);
+        if (outPos.x + currSize.x > g_Ctx.ClipMax.x) {
+            size_t lo = 1, hi = wstr.size();
+            size_t bestLen = 0;
+            std::string bestStr;
+            Vec2 bestSize{ 0.f, 0.f };
+            while (lo <= hi) {
+                size_t mid = lo + (hi - lo) / 2;
+                std::string candidate = WToUTF8(std::wstring_view(wstr.data(), mid));
+                Vec2 candSize = MeasureFn(candidate);
+                if (outPos.x + candSize.x <= g_Ctx.ClipMax.x) {
+                    bestLen = mid;
+                    bestStr = std::move(candidate);
+                    bestSize = candSize;
+                    lo = mid + 1;
+                }
+                else {
+                    hi = mid - 1;
+                }
+            }
+            if (bestLen == 0) {
+                shouldDraw = false;
+                return "";
+            }
+            if (outTextSize) *outTextSize = bestSize;
+            return bestStr;
+        }
+
+        if (outTextSize) *outTextSize = currSize;
         return result;
+    }
+
+    inline std::string ClipTextString(std::string_view text, Vec2 pos, Vec2& outPos, bool& shouldDraw) {
+        ShadowFont font = g_Ctx.DefaultFont;
+        float scaleVal = 1.0f;
+        bool noSDF = false;
+        if (!g_Ctx.FontStack.empty()) {
+            font = g_Ctx.FontStack.back().Font;
+            scaleVal = g_Ctx.FontStack.back().Scale;
+            noSDF = g_Ctx.FontStack.back().NoSDF;
+        }
+        return ClipTextStringEx(text, pos, outPos, shouldDraw, font, scaleVal, noSDF, nullptr);
     }
 
     inline void ShadowDrawList::AddLine(Vec2 start, Vec2 end, Color color, float thickness) {
@@ -2564,9 +2618,8 @@ namespace Shadow {
         }
         else {
             bool shouldDraw = true;
-            drawText = ClipTextString(text, pos, clippedPos, shouldDraw);
+            drawText = ClipTextStringEx(text, pos, clippedPos, shouldDraw, font, scaleVal, noSDF, &textSize);
             if (!shouldDraw || drawText.empty()) return;
-            textSize = MeasureTextSize(drawText);
         }
 
         bool outline = false;
@@ -2609,9 +2662,8 @@ namespace Shadow {
         }
         else {
             bool shouldDraw = true;
-            drawText = ClipTextString(text, pos, clippedPos, shouldDraw);
+            drawText = ClipTextStringEx(text, pos, clippedPos, shouldDraw, font, fontScale, noSDF, &textSize);
             if (!shouldDraw || drawText.empty()) return;
-            textSize = (g_Ctx.TextSizeFn) ? g_Ctx.TextSizeFn(font, fontScale, noSDF, drawText) : MeasureTextSize(drawText);
         }
 
         GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, drawText, font, fontScale, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
@@ -4106,11 +4158,10 @@ namespace Shadow {
                 }
             }
 
-            std::wstring token = wtext.substr(wordStart, i - wordStart);
+            std::wstring_view token(wtext.data() + wordStart, i - wordStart);
+            float tokenWidth = MeasureTextSize(token).x;
 
             if (isSpace) {
-                float tokenWidth = 0.f;
-                for (wchar_t ch : token) tokenWidth += MeasureCharWidth(ch);
                 if (currentLineWidth + tokenWidth <= maxLineWidth) {
                     currentLine += token;
                     currentLineWidth += tokenWidth;
@@ -4120,9 +4171,6 @@ namespace Shadow {
                 }
             }
             else {
-                float tokenWidth = 0.f;
-                for (wchar_t ch : token) tokenWidth += MeasureCharWidth(ch);
-
                 if (currentLineWidth + tokenWidth <= maxLineWidth) {
                     currentLine += token;
                     currentLineWidth += tokenWidth;
@@ -5999,21 +6047,26 @@ namespace Shadow {
         float currentA = a ? *a : 1.0f;
         int checkerSize = g_Ctx.Style.ColorPickerCheckerSize;
 
-        for (int y = 0; y < boxSize.y; y += checkerSize) {
-            for (int x = 0; x < boxSize.x; x += checkerSize) {
-                bool isWhite = ((x / checkerSize) + (y / checkerSize)) % 2 == 0;
-                Color bgCol = isWhite ? cbLight : cbDark;
+        if (currentA >= 1.0f) {
+            GetWindowDrawList()->AddRectFilled(boxPos, boxSize, { *r, *g, *b, globalAlpha });
+        }
+        else {
+            for (int y = 0; y < boxSize.y; y += checkerSize) {
+                for (int x = 0; x < boxSize.x; x += checkerSize) {
+                    bool isWhite = ((x / checkerSize) + (y / checkerSize)) % 2 == 0;
+                    Color bgCol = isWhite ? cbLight : cbDark;
 
-                float finalR = *r * currentA + bgCol.r * (1.f - currentA);
-                float finalG = *g * currentA + bgCol.g * (1.f - currentA);
-                float finalB = *b * currentA + bgCol.b * (1.f - currentA);
+                    float finalR = *r * currentA + bgCol.r * (1.f - currentA);
+                    float finalG = *g * currentA + bgCol.g * (1.f - currentA);
+                    float finalB = *b * currentA + bgCol.b * (1.f - currentA);
 
-                float drawX = boxPos.x + x;
-                float drawY = boxPos.y + y;
-                float w = std::min((float)checkerSize, boxSize.x - x);
-                float h = std::min((float)checkerSize, boxSize.y - y);
+                    float drawX = boxPos.x + x;
+                    float drawY = boxPos.y + y;
+                    float w = std::min((float)checkerSize, boxSize.x - x);
+                    float h = std::min((float)checkerSize, boxSize.y - y);
 
-                GetWindowDrawList()->AddRectFilled({ drawX, drawY }, { w, h }, { finalR, finalG, finalB, globalAlpha });
+                    GetWindowDrawList()->AddRectFilled({ drawX, drawY }, { w, h }, { finalR, finalG, finalB, globalAlpha });
+                }
             }
         }
 
@@ -6258,7 +6311,7 @@ namespace Shadow {
         }
 
         bool isAssigning = (g_Ctx.AssigningHotkey == hotkey);
-        std::vector<std::string> modeStrs = { "None", "Hold On", "Toggle On", "Hold Off", "Always On" };
+        static constexpr std::array<std::string_view, 5> modeStrs = { "None", "Hold On", "Toggle On", "Hold Off", "Always On" };
 
         std::string keyName = isAssigning ? "[Press Key]" : std::format("[{}]", GetKeyName(*hotkey));
         Vec2 btnSize = { MeasureTextSize(keyName).x + g_Ctx.Style.FramePadding.x * 2.f, itemHeight };

@@ -176,17 +176,17 @@ namespace Hook {
             }
             */
 
-			Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03));
+			// Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03));
 
             // Shadow::StyleColorsOcean();
             // Shadow::PushFont(font, G_SIZE);
 			// Shadow::DefaultFont = font;
 
-            Shadow::PushFont(font, 1.5f);
+            // Shadow::PushFont(font, 1.5f);
             Shadow::PushTextPixelSnap();
             Shadow::ShowDemoWindow();
             Shadow::PopTextPixelSnap();
-            Shadow::PopFont();
+            // Shadow::PopFont();
 
             // Shadow::PopFont();
 
@@ -198,7 +198,7 @@ namespace Hook {
 
             // bInit = true;
 
-            auto drawList = Shadow::GetBackgroundDrawList();
+            // auto drawList = Shadow::GetBackgroundDrawList();
             // 测试手动拼接圆角矩形
             /*
             drawList->AddCircleFilled({ 150.f, 200.f }, 50.f, { 1.f, 1.f, 1.f, 1.f }); // 1. 左半圆（实际画完整圆，靠矩形覆盖左半边或直接让它们重叠）
@@ -235,7 +235,7 @@ namespace Hook {
     }
 
     void FindPostRender() {
-        std::string pattern = "48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 40 55 56 48";
+        std::string pattern = "48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 40 55 56 48 8B EC";
         // WorldLess 40 55 53 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? 48 8B FA 48 8B D9 E8 ? ? ? ? 48 85
         // ASA 8B C2 35 ? ? ? ? 44
         // DRACONIA 48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 40 55 56 48
