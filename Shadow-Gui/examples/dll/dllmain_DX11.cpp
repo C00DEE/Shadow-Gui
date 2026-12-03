@@ -2,11 +2,11 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
-#include "external/MinHook/include/MinHook.h"
-#include "src/Shadow.h"
-#include "src/Backend_DX11.h"
-#include "src/Shadow_Demo.h"
-#include "misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../external/MinHook/include/MinHook.h"
+#include "../../src/Shadow.h"
+#include "../../src/Backend_DX11.h"
+#include "../../src/Shadow_Demo.h"
+#include "../../misc/fonts/CangErShuYuanTi_W03.h"
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")

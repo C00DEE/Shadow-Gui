@@ -13,11 +13,11 @@
 #include <cstdio>
 #include <string_view>
 
-#include "external/MinHook/include/MinHook.h"
-#include "src/Shadow.h"
-#include "src/Backend_Vulkan.h"
-#include "src/Shadow_Demo.h"
-#include "misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../external/MinHook/include/MinHook.h"
+#include "../../src/Shadow.h"
+#include "../../src/Backend_Vulkan.h"
+#include "../../src/Shadow_Demo.h"
+#include "../../misc/fonts/CangErShuYuanTi_W03.h"
 
 namespace VulkanHook {
     void LogDebug(const char* fmt, ...) {

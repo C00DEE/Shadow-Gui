@@ -1,16 +1,16 @@
 ﻿#include <windows.h>
 #include <iostream>
-#include "external/AOBScan/AOBScan.hpp"
-#include "external/MinHook/include/MinHook.h"
-#include "external/CppSDK/SDK/Basic.hpp"
-#include "external/CppSDK/SDK/CoreUObject_classes.hpp"
-#include "external/CppSDK/SDK/Engine_classes.hpp"
-#include "src/Shadow.h"
-#include "src/Backend_Dumper7.h"
-#include "src/Shadow_Demo.h"
-#include "examples/Example.h"
-#include "examples/Example_Nav.h"
-#include "misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../external/AOBScan/AOBScan.hpp"
+#include "../../external/MinHook/include/MinHook.h"
+#include "../../external/CppSDK/SDK/Basic.hpp"
+#include "../../external/CppSDK/SDK/CoreUObject_classes.hpp"
+#include "../../external/CppSDK/SDK/Engine_classes.hpp"
+#include "../../src/Shadow.h"
+#include "../../src/Backend_Dumper7.h"
+#include "../../src/Shadow_Demo.h"
+#include "../../examples/Example.h"
+#include "../../examples/Example_Nav.h"
+#include "../../misc/fonts/CangErShuYuanTi_W03.h"
 
 namespace Hook {
     bool bShowMenu = true;

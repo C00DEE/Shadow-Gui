@@ -43,6 +43,15 @@
     <Filter Include="Shadow-Gui\misc\textures">
       <UniqueIdentifier>{eff9bb65-40b4-4083-81e2-d9a52987fb9e}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Shadow-Gui\examples\desktop">
+      <UniqueIdentifier>{06104a05-b06b-4783-9054-5c3293bb3476}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shadow-Gui\examples\dll">
+      <UniqueIdentifier>{7492f9d9-fd28-42fd-b842-6175bfcc3a61}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shadow-Gui\examples\legacy">
+      <UniqueIdentifier>{79a88d8c-9d56-47e5-b3cd-b20b557eccdb}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="external\MinHook\src\buffer.c">
@@ -69,8 +78,23 @@
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp">
       <Filter>Shadow-Gui\external\CppSDK\SDK</Filter>
     </ClCompile>
-    <ClCompile Include="dllmain_Vulkan.cpp">
-      <Filter>Shadow-Gui</Filter>
+    <ClCompile Include="examples\desktop\ZClientViewport.cpp">
+      <Filter>Shadow-Gui\examples\desktop</Filter>
+    </ClCompile>
+    <ClCompile Include="examples\dll\dllmain_Dumper7.cpp">
+      <Filter>Shadow-Gui\examples\dll</Filter>
+    </ClCompile>
+    <ClCompile Include="examples\dll\dllmain_DX9.cpp">
+      <Filter>Shadow-Gui\examples\dll</Filter>
+    </ClCompile>
+    <ClCompile Include="examples\dll\dllmain_DX11.cpp">
+      <Filter>Shadow-Gui\examples\dll</Filter>
+    </ClCompile>
+    <ClCompile Include="examples\dll\dllmain_DX12.cpp">
+      <Filter>Shadow-Gui\examples\dll</Filter>
+    </ClCompile>
+    <ClCompile Include="examples\dll\dllmain_Vulkan.cpp">
+      <Filter>Shadow-Gui\examples\dll</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -100,12 +124,6 @@
     </ClInclude>
     <ClInclude Include="external\MinHook\src\hde\table64.h">
       <Filter>Shadow-Gui\external\MinHook\src\hde</Filter>
-    </ClInclude>
-    <ClInclude Include="examples\Example.h">
-      <Filter>Shadow-Gui\examples</Filter>
-    </ClInclude>
-    <ClInclude Include="examples\Example_Nav.h">
-      <Filter>Shadow-Gui\examples</Filter>
     </ClInclude>
     <ClInclude Include="misc\textures\Shadow_Titlebar.h">
       <Filter>Shadow-Gui\misc\textures</Filter>
@@ -142,6 +160,15 @@
     </ClInclude>
     <ClInclude Include="src\Backend_Vulkan.h">
       <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="examples\legacy\Example.h">
+      <Filter>Shadow-Gui\examples\legacy</Filter>
+    </ClInclude>
+    <ClInclude Include="examples\legacy\Example_Nav.h">
+      <Filter>Shadow-Gui\examples\legacy</Filter>
+    </ClInclude>
+    <ClInclude Include="examples\desktop\ZClientViewport.h">
+      <Filter>Shadow-Gui\examples\desktop</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>
