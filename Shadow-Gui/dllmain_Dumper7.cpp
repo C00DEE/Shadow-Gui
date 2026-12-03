@@ -17,6 +17,7 @@ namespace Hook {
     int keyMenu = VK_F1;
     float currentAlpha = 0.f;
     float fadeSpeed = 5.0f;
+    constexpr float MIN_VISIBLE_ALPHA = 0.001f;
 
     HWND g_hwnd = NULL;
     WNDPROC oWndProc = NULL;
@@ -63,22 +64,29 @@ namespace Hook {
 
         // 菜单切换键处理（如果正在分配热键，则不切换菜单）
         if (uMsg == WM_KEYDOWN && wParam == keyMenu && !Shadow::g_Ctx.AssigningHotkey) {
-            bool isFirstPress = ((lParam & (1 << 30)) == 0);
+            bool isFirstPress = ((HIWORD(lParam) & KF_REPEAT) == 0);
             if (isFirstPress) {
                 bShowMenu = !bShowMenu;
             }
         }
 
-        if (bShowMenu || currentAlpha > 0.001f) {
-            // 键盘消息处理
-            if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP || uMsg == WM_CHAR) {
+        if (bShowMenu || currentAlpha > MIN_VISIBLE_ALPHA) {
+            // 键盘虚拟键消息处理
+            if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
+                const int vk = static_cast<int>(wParam);
+
+                // 始终放行 ALT+F4 系统关闭快捷键
+                if ((uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) && vk == VK_F4 && (HIWORD(lParam) & KF_ALTDOWN) != 0) {
+                    return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+                }
+
                 // 如果是切换键本身，放行给游戏（防止菜单无法关闭）
-                if (wParam == keyMenu) {
+                if (vk == keyMenu) {
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
                 // 如果是已注册的全局热键，放行给游戏（热键状态已在 ProcessGlobalHotkeys 中更新）
-                if (Shadow::IsHotkeyRegistered(static_cast<int>(wParam))) {
+                if (Shadow::IsHotkeyRegistered(vk)) {
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
@@ -86,23 +94,37 @@ namespace Hook {
                 Shadow::Input(hwnd, uMsg, wParam, lParam);
 
                 // 如果是允许放行的按键，再转发给游戏
-                if (Shadow::IsKeyAllowed(static_cast<int>(wParam))) {
+                if (Shadow::IsKeyAllowed(vk)) {
                     // 注意：这里不能再次调用 Shadow::Input，因为上面已经调用过了
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
                 // 非允许按键，被菜单吃掉
-                return 1;
+                return 0;
             }
 
-            // 如果是鼠标消息，且不在白名单里，直接阻塞
-            if (!Shadow::IsMouseMsgAllowed(uMsg)) {
+            // 字符输入消息（WM_CHAR 的 wParam 为字符码而非 VK 虚拟键码，需单独处理）
+            if (uMsg == WM_CHAR) {
                 Shadow::Input(hwnd, uMsg, wParam, lParam);
-                return 1;
+                return 0;
             }
 
-            // 鼠标消息在白名单里，也需要先处理，再放行
-            Shadow::Input(hwnd, uMsg, wParam, lParam);
+            // 仅拦截真正属于鼠标的消息，非鼠标系统消息（WM_PAINT/WM_CLOSE/WM_SYSCOMMAND/WM_ACTIVATE 等）必须放行
+            if (Shadow::IsMouseMessage(uMsg)) {
+                Shadow::Input(hwnd, uMsg, wParam, lParam);
+
+                // 如果是鼠标消息，且不在白名单里，直接阻塞
+                if (!Shadow::IsMouseMsgAllowed(uMsg)) {
+                    if (uMsg == WM_INPUT) {
+                        return DefWindowProc(hwnd, uMsg, wParam, lParam);
+                    }
+                    return 0;
+                }
+
+                // 鼠标消息在白名单里，也需要先处理，再放行
+                return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
         }
 

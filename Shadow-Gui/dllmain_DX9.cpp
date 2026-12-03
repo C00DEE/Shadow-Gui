@@ -53,35 +53,52 @@ namespace DX9Hook {
         Shadow::ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
         if (uMsg == WM_KEYDOWN && wParam == TOGGLE_MENU_KEY && !Shadow::g_Ctx.AssigningHotkey) {
-            bool isFirstPress = ((lParam & (1 << 30)) == 0);
+            bool isFirstPress = ((HIWORD(lParam) & KF_REPEAT) == 0);
             if (isFirstPress) {
                 g_ShowMenu = !g_ShowMenu;
             }
         }
 
         if (g_ShowMenu || g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
-            if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP || uMsg == WM_CHAR) {
-                if (wParam == TOGGLE_MENU_KEY) {
+            if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
+                const int vk = static_cast<int>(wParam);
+
+                if ((uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) && vk == VK_F4 && (HIWORD(lParam) & KF_ALTDOWN) != 0) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
-                if (Shadow::IsHotkeyRegistered(static_cast<int>(wParam))) {
+                if (vk == TOGGLE_MENU_KEY) {
+                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                }
+                if (Shadow::IsHotkeyRegistered(vk)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
                 Shadow::Input(hwnd, uMsg, wParam, lParam);
 
-                if (Shadow::IsKeyAllowed(static_cast<int>(wParam))) {
+                if (Shadow::IsKeyAllowed(vk)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
-                return 1;
+                return 0;
             }
 
-            if (!Shadow::IsMouseMsgAllowed(uMsg)) {
+            if (uMsg == WM_CHAR) {
                 Shadow::Input(hwnd, uMsg, wParam, lParam);
-                return 1;
+                return 0;
             }
 
-            Shadow::Input(hwnd, uMsg, wParam, lParam);
+            if (Shadow::IsMouseMessage(uMsg)) {
+                Shadow::Input(hwnd, uMsg, wParam, lParam);
+
+                if (!Shadow::IsMouseMsgAllowed(uMsg)) {
+                    if (uMsg == WM_INPUT) {
+                        return DefWindowProc(hwnd, uMsg, wParam, lParam);
+                    }
+                    return 0;
+                }
+
+                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
         }
 

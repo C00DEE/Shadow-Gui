@@ -1339,12 +1339,13 @@ namespace Shadow {
         return std::find(AllowedKeys.begin(), AllowedKeys.end(), key) != AllowedKeys.end();
     }
 
+    inline bool IsMouseMessage(UINT uMsg) {
+        return (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || (uMsg == WM_INPUT);
+    }
+
     inline bool IsMouseMsgAllowed(UINT uMsg) {
         // 先判断它到底是不是鼠标相关消息
-        bool isMouseMsg = (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || (uMsg == WM_INPUT);
-
-        // 如果不是鼠标消息，直接返回 false
-        if (!isMouseMsg) {
+        if (!IsMouseMessage(uMsg)) {
             return false;
         }
 
