@@ -435,6 +435,7 @@ namespace Shadow {
     inline VkBuffer g_VK_WhiteUploadBuffer = VK_NULL_HANDLE;
     inline VkDeviceMemory g_VK_WhiteUploadMemory = VK_NULL_HANDLE;
     inline bool g_VK_WhiteTextureUploaded = false;
+    inline const ShadowDrawData* g_VK_UploadedDrawData = nullptr;
 
     inline std::vector<std::unique_ptr<VulkanFontResource>> g_VK_FontPool;
     inline std::unordered_map<FontFileCacheKey, ShadowFont, FontFileCacheHasher> g_VK_FileFontCache;
@@ -1513,6 +1514,8 @@ namespace Shadow {
     inline void Vulkan_InvalidateDeviceObjects() {
         if (!g_VK_Device) return;
 
+        g_VK_UploadedDrawData = nullptr;
+
         if (g_VK_TexCommandBuffer) {
             g_VK_Fn.vkFreeCommandBuffers(g_VK_Device, g_VK_TexCommandPool, 1, &g_VK_TexCommandBuffer);
             g_VK_TexCommandBuffer = VK_NULL_HANDLE;
@@ -1636,6 +1639,8 @@ namespace Shadow {
     }
 
     inline void Vulkan_NewFrame() {
+        g_VK_UploadedDrawData = nullptr;
+
         if (!g_VK_PipelineLayout && g_VK_Device) {
             VK_CreateDeviceObjects();
         }
@@ -2029,6 +2034,8 @@ namespace Shadow {
                 VK_RecordFontAtlasUpload(font.get(), cmdBuf, currentFrame);
             }
         }
+
+        g_VK_UploadedDrawData = drawData;
     }
 
     // 回退辅助：若外部未提前调用 Vulkan_RecordUploads，则在独立命令缓冲中完成上传
@@ -2081,24 +2088,28 @@ namespace Shadow {
         const auto& globalStyle = Shadow::GetStyle();
 
         // 若调用方未在 RenderPass 外部提前调用 Vulkan_RecordUploads，此处通过回退路径补齐烘焙与上传
-        for (const ShadowDrawList* cmdListPtr : drawData->CmdLists) {
-            if (!cmdListPtr) continue;
-            for (const auto& cmd : cmdListPtr->CmdBuffer) {
-                if (cmd.type == ShadowDrawCmdType::Text && cmd.font.NativePtr && !cmd.text.empty()) {
-                    auto* font = static_cast<VulkanFontResource*>(cmd.font.NativePtr);
-                    int targetPixelHeight = std::max(VK_MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
+        bool uploadsAlreadyRecorded = (g_VK_UploadedDrawData == drawData);
+        g_VK_UploadedDrawData = nullptr;
+        if (!uploadsAlreadyRecorded) {
+            for (const ShadowDrawList* cmdListPtr : drawData->CmdLists) {
+                if (!cmdListPtr) continue;
+                for (const auto& cmd : cmdListPtr->CmdBuffer) {
+                    if (cmd.type == ShadowDrawCmdType::Text && cmd.font.NativePtr && !cmd.text.empty()) {
+                        auto* font = static_cast<VulkanFontResource*>(cmd.font.NativePtr);
+                        int targetPixelHeight = std::max(VK_MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    const char* p = cmd.text.data();
-                    const char* end = p + cmd.text.size();
-                    while (p < end) {
-                        uint32_t cp = VK_DecodeUTF8(p, end);
-                        if (cp == 0) break;
-                        VK_GetOrBakeGlyph(font, cp, targetPixelHeight);
+                        const char* p = cmd.text.data();
+                        const char* end = p + cmd.text.size();
+                        while (p < end) {
+                            uint32_t cp = VK_DecodeUTF8(p, end);
+                            if (cp == 0) break;
+                            VK_GetOrBakeGlyph(font, cp, targetPixelHeight);
+                        }
                     }
                 }
             }
+            VK_FlushPendingUploadsFallback(drawData, currentFrame);
         }
-        VK_FlushPendingUploadsFallback(drawData, currentFrame);
 
         // 收集图元并合并批次
         static VulkanMeshBuilder s_GlobalMeshBuilder;
