@@ -9,8 +9,8 @@
 #include <format>
 #include <algorithm>
 
-#include "../external/CppSDK/SDK.hpp"
-#include "../src/Shadow.h"
+#include "../../external/CppSDK/SDK.hpp"
+#include "../../src/Shadow.h"
 
 float G_SIZE = 1.f;
 

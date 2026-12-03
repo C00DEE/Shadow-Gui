@@ -8,8 +8,8 @@
 #include "../../src/Shadow.h"
 #include "../../src/Backend_Dumper7.h"
 #include "../../src/Shadow_Demo.h"
-#include "../../examples/Example.h"
-#include "../../examples/Example_Nav.h"
+#include "../../examples/legacy/Example.h"
+#include "../../examples/legacy/Example_Nav.h"
 #include "../../misc/fonts/CangErShuYuanTi_W03.h"
 
 namespace Hook {
@@ -35,27 +35,6 @@ namespace Hook {
             }
         }
         return TRUE;
-    }
-
-    bool GetMouseCursorVisible() {
-        if (auto world = SDK::UWorld::GetWorld()) {
-            if (world->OwningGameInstance && world->OwningGameInstance->LocalPlayers.IsValidIndex(0)) {
-                if (auto pc = world->OwningGameInstance->LocalPlayers[0]->PlayerController) {
-                    return pc->bShowMouseCursor;
-                }
-            }
-        }
-        return false;
-    }
-
-    void SetMouseCursorVisible(bool visible) {
-        if (auto world = SDK::UWorld::GetWorld()) {
-            if (world->OwningGameInstance && world->OwningGameInstance->LocalPlayers.IsValidIndex(0)) {
-                if (auto pc = world->OwningGameInstance->LocalPlayers[0]->PlayerController) {
-                    pc->bShowMouseCursor = visible;
-                }
-            }
-        }
     }
 
     LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
@@ -140,26 +119,6 @@ namespace Hook {
         oPostRender(rcx, canvas);
 
         Shadow::SetAllowedKeys({ 'W', 'A', 'S', 'D', VK_SPACE }); // 放行常用移动按键
-
-        /*
-        static bool bWasAnimating = false;
-        static bool gameOriginalCursorState = false;
-
-        bool isAnimating = (bShowMenu);
-
-        if (isAnimating) {
-            if (!bWasAnimating) {
-                gameOriginalCursorState = GetMouseCursorVisible();
-            }
-
-            // SetMouseCursorVisible(true);
-            bWasAnimating = true;
-        }
-        else if (bWasAnimating) {
-            // SetMouseCursorVisible(gameOriginalCursorState);
-            bWasAnimating = false;
-        }
-        */
         Shadow::Dumper7_NewFrame(canvas);
         Shadow::NewFrame();
         Shadow::UpdateAllHotkeyStates();
