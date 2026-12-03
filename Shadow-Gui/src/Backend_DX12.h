@@ -51,6 +51,8 @@ namespace Shadow {
     constexpr uint32_t MAX_FRAME_CONTEXTS = 4;
     constexpr float DX12_DEFAULT_GAMMA = 1.0f;
     constexpr float DX12_MIN_GAMMA_DIFF = 0.0001f;
+    constexpr float DX12_MIN_ALPHA_THRESHOLD = 0.001f;
+    constexpr float DX12_TEXT_OUTLINE_OFFSET = 1.0f;
 
     // DX12 顶点格式
     struct DX12Vertex {
@@ -111,10 +113,12 @@ namespace Shadow {
 
         int AtlasWidth = ATLAS_DEFAULT_WIDTH;
         int AtlasHeight = ATLAS_DEFAULT_HEIGHT;
-        std::vector<unsigned char> AtlasRgbaPixels;
+        std::vector<unsigned char> AtlasPixels;
         int CurrentShelfX = ATLAS_PADDING;
         int CurrentShelfY = ATLAS_PADDING;
         int CurrentShelfH = 0;
+        int DirtyMinY = AtlasHeight;
+        int DirtyMaxY = 0;
         bool AtlasDirty = false;
 
         ID3D12Resource* AtlasTexture = nullptr;
@@ -306,10 +310,12 @@ namespace Shadow {
 
         if (font->CurrentShelfY + glyphHeight + ATLAS_PADDING >= font->AtlasHeight) {
             font->Glyphs.clear();
-            std::fill(font->AtlasRgbaPixels.begin(), font->AtlasRgbaPixels.end(), static_cast<unsigned char>(0));
+            std::fill(font->AtlasPixels.begin(), font->AtlasPixels.end(), static_cast<unsigned char>(0));
             font->CurrentShelfX = ATLAS_PADDING;
             font->CurrentShelfY = ATLAS_PADDING;
             font->CurrentShelfH = 0;
+            font->DirtyMinY = 0;
+            font->DirtyMaxY = font->AtlasHeight;
             font->AtlasDirty = true;
         }
 
@@ -317,19 +323,19 @@ namespace Shadow {
         int atlasY = font->CurrentShelfY;
 
         if (glyphWidth > 0 && glyphHeight > 0) {
-            std::vector<unsigned char> tempAlpha(glyphWidth * glyphHeight, 0);
-            stbtt_MakeGlyphBitmap(&font->FontInfo, tempAlpha.data(), glyphWidth, glyphHeight, glyphWidth, scale, scale, glyphIndex);
+            stbtt_MakeGlyphBitmap(
+                &font->FontInfo,
+                &font->AtlasPixels[static_cast<size_t>(atlasY) * font->AtlasWidth + atlasX],
+                glyphWidth,
+                glyphHeight,
+                font->AtlasWidth,
+                scale,
+                scale,
+                glyphIndex);
 
-            for (int r = 0; r < glyphHeight; ++r) {
-                for (int c = 0; c < glyphWidth; ++c) {
-                    unsigned char alpha = tempAlpha[r * glyphWidth + c];
-                    size_t dstIdx = static_cast<size_t>(((atlasY + r) * font->AtlasWidth + (atlasX + c)) * RGBA_BYTES_PER_PIXEL);
-                    font->AtlasRgbaPixels[dstIdx + 0] = COLOR_CHANNEL_MAX;
-                    font->AtlasRgbaPixels[dstIdx + 1] = COLOR_CHANNEL_MAX;
-                    font->AtlasRgbaPixels[dstIdx + 2] = COLOR_CHANNEL_MAX;
-                    font->AtlasRgbaPixels[dstIdx + 3] = alpha;
-                }
-            }
+            font->DirtyMinY = std::min(font->DirtyMinY, atlasY);
+            font->DirtyMaxY = std::max(font->DirtyMaxY, atlasY + glyphHeight);
+            font->AtlasDirty = true;
         }
 
         font->CurrentShelfX += glyphWidth + ATLAS_PADDING;
@@ -346,19 +352,20 @@ namespace Shadow {
         glyph.uv0 = { static_cast<float>(atlasX) / static_cast<float>(font->AtlasWidth), static_cast<float>(atlasY) / static_cast<float>(font->AtlasHeight) };
         glyph.uv1 = { static_cast<float>(atlasX + glyphWidth) / static_cast<float>(font->AtlasWidth), static_cast<float>(atlasY + glyphHeight) / static_cast<float>(font->AtlasHeight) };
 
-        font->Glyphs[key] = glyph;
-        font->AtlasDirty = true;
-        return &font->Glyphs[key];
+        auto [insertedIt, _] = font->Glyphs.emplace(key, glyph);
+        return &insertedIt->second;
     }
 
     // 提交 RGBA 图集到 GPU 显存
     inline void DX12_UpdateAtlasTexture(DX12FontResource* font, ID3D12GraphicsCommandList* cmdList) {
-        if (!font || !font->AtlasDirty || !g_DX12_Device || !cmdList) return;
+        if (!font || !g_DX12_Device || !cmdList) return;
+        bool isInitialCreate = (font->AtlasTexture == nullptr);
+        if (!isInitialCreate && !font->AtlasDirty) return;
 
-        UINT rowPitch = (font->AtlasWidth * RGBA_BYTES_PER_PIXEL + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+        UINT rowPitch = (font->AtlasWidth + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
         UINT uploadBufferSize = rowPitch * font->AtlasHeight;
 
-        if (!font->AtlasTexture) {
+        if (isInitialCreate) {
             D3D12_HEAP_PROPERTIES defaultHeapProps{};
             defaultHeapProps.Type = D3D12_HEAP_TYPE_DEFAULT;
 
@@ -368,7 +375,7 @@ namespace Shadow {
             texDesc.Height = font->AtlasHeight;
             texDesc.DepthOrArraySize = 1;
             texDesc.MipLevels = 1;
-            texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            texDesc.Format = DXGI_FORMAT_R8_UNORM;
             texDesc.SampleDesc.Count = 1;
             texDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
@@ -398,9 +405,13 @@ namespace Shadow {
             }
 
             D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-            srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            srvDesc.Format = DXGI_FORMAT_R8_UNORM;
             srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srvDesc.Shader4ComponentMapping = D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
+                D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1,
+                D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1,
+                D3D12_SHADER_COMPONENT_MAPPING_FORCE_VALUE_1,
+                D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0);
             srvDesc.Texture2D.MipLevels = 1;
 
             g_DX12_Device->CreateShaderResourceView(font->AtlasTexture, &srvDesc, font->CpuSrvHandle);
@@ -415,33 +426,46 @@ namespace Shadow {
             cmdList->ResourceBarrier(1, &barrier);
         }
 
-        void* mappedData = nullptr;
-        D3D12_RANGE readRange{ 0, 0 };
-        if (SUCCEEDED(font->UploadBuffer->Map(0, &readRange, &mappedData))) {
-            for (int y = 0; y < font->AtlasHeight; ++y) {
-                memcpy(static_cast<uint8_t*>(mappedData) + y * rowPitch,
-                    font->AtlasRgbaPixels.data() + y * font->AtlasWidth * RGBA_BYTES_PER_PIXEL,
-                    font->AtlasWidth * RGBA_BYTES_PER_PIXEL);
+        int copyMinY = isInitialCreate ? 0 : std::clamp(font->DirtyMinY, 0, font->AtlasHeight);
+        int copyMaxY = isInitialCreate ? font->AtlasHeight : std::clamp(font->DirtyMaxY, 0, font->AtlasHeight);
+
+        if (copyMaxY > copyMinY) {
+            void* mappedData = nullptr;
+            D3D12_RANGE readRange{ 0, 0 };
+            if (SUCCEEDED(font->UploadBuffer->Map(0, &readRange, &mappedData))) {
+                if (rowPitch == static_cast<UINT>(font->AtlasWidth)) {
+                    size_t offset = static_cast<size_t>(copyMinY) * font->AtlasWidth;
+                    size_t copyBytes = static_cast<size_t>(copyMaxY - copyMinY) * font->AtlasWidth;
+                    memcpy(static_cast<uint8_t*>(mappedData) + offset, font->AtlasPixels.data() + offset, copyBytes);
+                }
+                else {
+                    for (int y = copyMinY; y < copyMaxY; ++y) {
+                        memcpy(static_cast<uint8_t*>(mappedData) + static_cast<size_t>(y) * rowPitch,
+                            font->AtlasPixels.data() + static_cast<size_t>(y) * font->AtlasWidth,
+                            font->AtlasWidth);
+                    }
+                }
+                font->UploadBuffer->Unmap(0, nullptr);
             }
-            font->UploadBuffer->Unmap(0, nullptr);
+
+            D3D12_TEXTURE_COPY_LOCATION srcLocation{};
+            srcLocation.pResource = font->UploadBuffer;
+            srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            srcLocation.PlacedFootprint.Offset = 0;
+            srcLocation.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8_UNORM;
+            srcLocation.PlacedFootprint.Footprint.Width = font->AtlasWidth;
+            srcLocation.PlacedFootprint.Footprint.Height = font->AtlasHeight;
+            srcLocation.PlacedFootprint.Footprint.Depth = 1;
+            srcLocation.PlacedFootprint.Footprint.RowPitch = rowPitch;
+
+            D3D12_TEXTURE_COPY_LOCATION dstLocation{};
+            dstLocation.pResource = font->AtlasTexture;
+            dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            dstLocation.SubresourceIndex = 0;
+
+            D3D12_BOX srcBox{ 0, static_cast<UINT>(copyMinY), 0, static_cast<UINT>(font->AtlasWidth), static_cast<UINT>(copyMaxY), 1 };
+            cmdList->CopyTextureRegion(&dstLocation, 0, static_cast<UINT>(copyMinY), 0, &srcLocation, &srcBox);
         }
-
-        D3D12_TEXTURE_COPY_LOCATION srcLocation{};
-        srcLocation.pResource = font->UploadBuffer;
-        srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        srcLocation.PlacedFootprint.Offset = 0;
-        srcLocation.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        srcLocation.PlacedFootprint.Footprint.Width = font->AtlasWidth;
-        srcLocation.PlacedFootprint.Footprint.Height = font->AtlasHeight;
-        srcLocation.PlacedFootprint.Footprint.Depth = 1;
-        srcLocation.PlacedFootprint.Footprint.RowPitch = rowPitch;
-
-        D3D12_TEXTURE_COPY_LOCATION dstLocation{};
-        dstLocation.pResource = font->AtlasTexture;
-        dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        dstLocation.SubresourceIndex = 0;
-
-        cmdList->CopyTextureRegion(&dstLocation, 0, 0, 0, &srcLocation, nullptr);
 
         D3D12_RESOURCE_BARRIER barrier{};
         barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -451,6 +475,8 @@ namespace Shadow {
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         cmdList->ResourceBarrier(1, &barrier);
 
+        font->DirtyMinY = font->AtlasHeight;
+        font->DirtyMaxY = 0;
         font->AtlasDirty = false;
     }
 
@@ -640,7 +666,7 @@ namespace Shadow {
         fontRes->BaseFontSize = targetFontSize;
         stbtt_GetFontVMetrics(&fontRes->FontInfo, &fontRes->Ascent, &fontRes->Descent, &fontRes->LineGap);
 
-        fontRes->AtlasRgbaPixels.assign(static_cast<size_t>(fontRes->AtlasWidth * fontRes->AtlasHeight * RGBA_BYTES_PER_PIXEL), 0);
+        fontRes->AtlasPixels.assign(static_cast<size_t>(fontRes->AtlasWidth * fontRes->AtlasHeight), 0);
 
         for (uint32_t c = 32; c <= 126; ++c) {
             DX12_GetOrBakeGlyph(fontRes.get(), c, targetFontSize);
@@ -696,7 +722,7 @@ namespace Shadow {
         fontRes->BaseFontSize = targetFontSize;
         stbtt_GetFontVMetrics(&fontRes->FontInfo, &fontRes->Ascent, &fontRes->Descent, &fontRes->LineGap);
 
-        fontRes->AtlasRgbaPixels.assign(static_cast<size_t>(fontRes->AtlasWidth * fontRes->AtlasHeight * RGBA_BYTES_PER_PIXEL), 0);
+        fontRes->AtlasPixels.assign(static_cast<size_t>(fontRes->AtlasWidth * fontRes->AtlasHeight), 0);
 
         for (uint32_t c = 32; c <= 126; ++c) {
             DX12_GetOrBakeGlyph(fontRes.get(), c, targetFontSize);
@@ -1053,11 +1079,19 @@ namespace Shadow {
         }
     }
 
+    struct DX12TextGlyphQuad {
+        float x0, y0, x1, y1;
+        Vec2 uv0, uv1;
+    };
+
     // 几何生成与批次合并构建器
     struct DX12MeshBuilder {
         std::vector<DX12Vertex> Vertices;
         std::vector<uint32_t> Indices;
         std::vector<DX12DrawBatch> Batches;
+        std::vector<Vec2> TempPoints;
+        std::vector<Vec2> TempNormals;
+        std::vector<DX12TextGlyphQuad> TempTextQuads;
 
         void Clear() {
             Vertices.clear();
@@ -1123,17 +1157,17 @@ namespace Shadow {
             size_t count = points.size();
             if (count < 3) return;
 
-            std::vector<Vec2> normals(count);
+            TempNormals.resize(count);
             for (size_t i = 0; i < count; ++i) {
                 size_t next = (i + 1 == count) ? 0 : (i + 1);
                 float dx = points[next].x - points[i].x;
                 float dy = points[next].y - points[i].y;
                 float len = std::sqrt(dx * dx + dy * dy);
                 if (len > 0.0f) {
-                    normals[i] = { dy / len, -dx / len };
+                    TempNormals[i] = { dy / len, -dx / len };
                 }
                 else {
-                    normals[i] = { 0.f, 0.f };
+                    TempNormals[i] = { 0.f, 0.f };
                 }
             }
 
@@ -1142,15 +1176,15 @@ namespace Shadow {
 
             for (size_t i = 0; i < count; ++i) {
                 size_t prev = (i == 0) ? (count - 1) : (i - 1);
-                float nx = normals[prev].x + normals[i].x;
-                float ny = normals[prev].y + normals[i].y;
+                float nx = TempNormals[prev].x + TempNormals[i].x;
+                float ny = TempNormals[prev].y + TempNormals[i].y;
                 float nlen = std::sqrt(nx * nx + ny * ny);
                 if (nlen > 0.0f) {
                     nx /= nlen;
                     ny /= nlen;
                 }
 
-                float dot = nx * normals[i].x + ny * normals[i].y;
+                float dot = nx * TempNormals[i].x + ny * TempNormals[i].y;
                 float miter = (dot > MITER_MIN_DOT_THRESHOLD) ? (1.0f / dot) : 1.0f;
                 if (miter > MITER_MAX_LIMIT) miter = MITER_MAX_LIMIT;
 
@@ -1187,19 +1221,19 @@ namespace Shadow {
             float r_br = roundBR ? r : 0.0f;
             float r_bl = roundBL ? r : 0.0f;
 
-            std::vector<Vec2> points;
-            points.reserve((CORNER_ROUNDING_SEGMENTS + 1) * 4);
+            TempPoints.clear();
+            TempPoints.reserve((CORNER_ROUNDING_SEGMENTS + 1) * 4);
 
             auto AppendCorner = [&](Vec2 center, float radius, float startAngle, float endAngle, Vec2 sharpCorner) {
                 if (radius <= 0.0f) {
-                    points.push_back(sharpCorner);
+                    TempPoints.push_back(sharpCorner);
                     return;
                 }
                 int segs = CORNER_ROUNDING_SEGMENTS;
                 for (int i = 0; i <= segs; ++i) {
                     float t = static_cast<float>(i) / static_cast<float>(segs);
                     float a = startAngle + t * (endAngle - startAngle);
-                    points.push_back({ center.x + radius * std::cos(a), center.y - radius * std::sin(a) });
+                    TempPoints.push_back({ center.x + radius * std::cos(a), center.y - radius * std::sin(a) });
                 }
                 };
 
@@ -1209,7 +1243,7 @@ namespace Shadow {
             AppendCorner({ pos.x + size.x - r_br, pos.y + size.y - r_br }, r_br, 0.0f, -MATH_PI * 0.5f, { pos.x + size.x, pos.y + size.y });
             AppendCorner({ pos.x + r_bl, pos.y + size.y - r_bl }, r_bl, -MATH_PI * 0.5f, -MATH_PI, { pos.x, pos.y + size.y });
 
-            BuildPolylineStroke(points, col, thickness);
+            BuildPolylineStroke(TempPoints, col, thickness);
         }
 
         void BuildRectFilled(Vec2 pos, Vec2 size, Color col, float rounding, ShadowDrawFlags flags) {
@@ -1238,19 +1272,19 @@ namespace Shadow {
                 return;
             }
 
-            std::vector<Vec2> points;
-            points.reserve((CORNER_ROUNDING_SEGMENTS + 1) * 4);
+            TempPoints.clear();
+            TempPoints.reserve((CORNER_ROUNDING_SEGMENTS + 1) * 4);
 
             auto AppendCorner = [&](Vec2 center, float radius, float startAngle, float endAngle, Vec2 sharpCorner) {
                 if (radius <= 0.0f) {
-                    points.push_back(sharpCorner);
+                    TempPoints.push_back(sharpCorner);
                     return;
                 }
                 int segs = CORNER_ROUNDING_SEGMENTS;
                 for (int i = 0; i <= segs; ++i) {
                     float t = static_cast<float>(i) / static_cast<float>(segs);
                     float a = startAngle + t * (endAngle - startAngle);
-                    points.push_back({ center.x + radius * std::cos(a), center.y - radius * std::sin(a) });
+                    TempPoints.push_back({ center.x + radius * std::cos(a), center.y - radius * std::sin(a) });
                 }
                 };
 
@@ -1260,12 +1294,12 @@ namespace Shadow {
             AppendCorner({ pos.x + size.x - r_br, pos.y + size.y - r_br }, r_br, 0.0f, -MATH_PI * 0.5f, { pos.x + size.x, pos.y + size.y });
             AppendCorner({ pos.x + r_bl, pos.y + size.y - r_bl }, r_bl, -MATH_PI * 0.5f, -MATH_PI, { pos.x, pos.y + size.y });
 
-            size_t count = points.size();
+            size_t count = TempPoints.size();
             if (count < 3) return;
 
             uint32_t baseIdx = static_cast<uint32_t>(Vertices.size());
             for (size_t i = 0; i < count; ++i) {
-                AddVertex(points[i], { 0.f, 0.f }, col);
+                AddVertex(TempPoints[i], { 0.f, 0.f }, col);
             }
 
             // 凸多边形单点扇形索引缝合，零多余顶点，零中心点重叠
@@ -1464,11 +1498,28 @@ namespace Shadow {
 
                     s_GlobalMeshBuilder.EnsureBatch(font->GpuSrvHandle, scissor, cmd.gamma);
 
-                    auto DrawString = [&](Vec2 pos, Color col) {
+                    bool hasShadow = cmd.textShadowColor.a > DX12_MIN_ALPHA_THRESHOLD;
+                    bool hasOutline = cmd.textOutline && cmd.textOutlineColor.a > DX12_MIN_ALPHA_THRESHOLD;
+
+                    auto EmitQuads = [&](float offX, float offY, Color col) {
+                        for (const auto& q : s_GlobalMeshBuilder.TempTextQuads) {
+                            uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
+                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
+                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
+                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
+                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
+
+                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                        }
+                        };
+
+                    if (hasShadow || hasOutline) {
+                        s_GlobalMeshBuilder.TempTextQuads.clear();
                         const char* p = cmd.text.data();
                         const char* end = p + cmd.text.size();
-                        float curX = pos.x;
-                        float curY = pos.y;
+                        float curX = cmd.pos.x;
+                        float curY = cmd.pos.y;
 
                         while (p < end) {
                             uint32_t cp = DX12_DecodeUTF8(p, end);
@@ -1476,35 +1527,57 @@ namespace Shadow {
 
                             const DX12Glyph* g = DX12_GetOrBakeGlyph(font, cp, targetPixelHeight);
                             if (g) {
-                                float x0 = std::floor(curX + g->xOff);
-                                float y0 = std::floor(curY + g->yOff);
-                                float x1 = x0 + g->width;
-                                float y1 = y0 + g->height;
-
-                                uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                                s_GlobalMeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, col);
-                                s_GlobalMeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, col);
-                                s_GlobalMeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, col);
-                                s_GlobalMeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, col);
-
-                                s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                                s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
-
+                                if (g->width > 0.f && g->height > 0.f) {
+                                    float x0 = std::floor(curX + g->xOff);
+                                    float y0 = std::floor(curY + g->yOff);
+                                    s_GlobalMeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
+                                }
                                 curX += g->xAdvance;
                             }
                         }
-                        };
 
-                    if (cmd.textShadowColor.a > 0.001f) {
-                        DrawString({ cmd.pos.x + globalStyle.TextShadowOffsetX, cmd.pos.y + globalStyle.TextShadowOffsetY }, cmd.textShadowColor);
+                        if (hasShadow) {
+                            EmitQuads(globalStyle.TextShadowOffsetX, globalStyle.TextShadowOffsetY, cmd.textShadowColor);
+                        }
+                        if (hasOutline) {
+                            EmitQuads(-DX12_TEXT_OUTLINE_OFFSET, 0.f, cmd.textOutlineColor);
+                            EmitQuads(DX12_TEXT_OUTLINE_OFFSET, 0.f, cmd.textOutlineColor);
+                            EmitQuads(0.f, -DX12_TEXT_OUTLINE_OFFSET, cmd.textOutlineColor);
+                            EmitQuads(0.f, DX12_TEXT_OUTLINE_OFFSET, cmd.textOutlineColor);
+                        }
+                        EmitQuads(0.f, 0.f, cmd.color);
                     }
-                    if (cmd.textOutline && cmd.textOutlineColor.a > 0.001f) {
-                        DrawString({ cmd.pos.x - 1.f, cmd.pos.y }, cmd.textOutlineColor);
-                        DrawString({ cmd.pos.x + 1.f, cmd.pos.y }, cmd.textOutlineColor);
-                        DrawString({ cmd.pos.x, cmd.pos.y - 1.f }, cmd.textOutlineColor);
-                        DrawString({ cmd.pos.x, cmd.pos.y + 1.f }, cmd.textOutlineColor);
+                    else {
+                        const char* p = cmd.text.data();
+                        const char* end = p + cmd.text.size();
+                        float curX = cmd.pos.x;
+                        float curY = cmd.pos.y;
+
+                        while (p < end) {
+                            uint32_t cp = DX12_DecodeUTF8(p, end);
+                            if (cp == 0) break;
+
+                            const DX12Glyph* g = DX12_GetOrBakeGlyph(font, cp, targetPixelHeight);
+                            if (g) {
+                                if (g->width > 0.f && g->height > 0.f) {
+                                    float x0 = std::floor(curX + g->xOff);
+                                    float y0 = std::floor(curY + g->yOff);
+                                    float x1 = x0 + g->width;
+                                    float y1 = y0 + g->height;
+
+                                    uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
+                                    s_GlobalMeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, cmd.color);
+                                    s_GlobalMeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, cmd.color);
+                                    s_GlobalMeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, cmd.color);
+                                    s_GlobalMeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, cmd.color);
+
+                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                                }
+                                curX += g->xAdvance;
+                            }
+                        }
                     }
-                    DrawString(cmd.pos, cmd.color);
                     break;
                 }
                 }
