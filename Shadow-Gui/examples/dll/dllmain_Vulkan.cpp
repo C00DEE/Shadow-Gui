@@ -792,7 +792,7 @@ namespace VulkanHook {
             Shadow::PushTextPixelSnap();
 
             Shadow::ShowDemoWindow();
-            Example_Nav::DrawGUI();
+            // Example_Nav::DrawGUI();
 
             Shadow::PopTextPixelSnap();
             Shadow::PopFont();
