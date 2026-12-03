@@ -1,7 +1,5 @@
 ﻿#pragma once
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 #include <vulkan/vulkan.h>
 
 #include <string>
@@ -13,6 +11,8 @@
 #include <memory>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
+#include <cstdarg>
 
 #define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -50,13 +50,25 @@ namespace Shadow {
 
     constexpr size_t VK_LOG_BUFFER_SIZE = 512;
 
+    using VulkanLogFn = void(*)(const char* msg);
+    inline VulkanLogFn g_VK_LogCallback = nullptr;
+
+    inline void VK_SetLogCallback(VulkanLogFn fn) {
+        g_VK_LogCallback = fn;
+    }
+
     inline void VK_LogDebug(const char* fmt, ...) {
         char buf[VK_LOG_BUFFER_SIZE]{};
         va_list args;
         va_start(args, fmt);
         vsnprintf(buf, sizeof(buf) - 1, fmt, args);
         va_end(args);
-        OutputDebugStringA(buf);
+        if (g_VK_LogCallback) {
+            g_VK_LogCallback(buf);
+        }
+        else {
+            std::fprintf(stderr, "%s", buf);
+        }
     }
 
     using VulkanLoaderFn = PFN_vkVoidFunction(*)(const char* name, void* userData);
@@ -400,7 +412,6 @@ namespace Shadow {
     };
 
     // 后端全局状态
-    inline HWND g_VK_Hwnd = nullptr;
     inline VkInstance g_VK_Instance = VK_NULL_HANDLE;
     inline VkPhysicalDevice g_VK_PhysicalDevice = VK_NULL_HANDLE;
     inline VkDevice g_VK_Device = VK_NULL_HANDLE;
@@ -445,41 +456,21 @@ namespace Shadow {
     inline std::unordered_map<std::wstring, ShadowTexture> g_VK_FileTextureCache;
     inline std::unordered_map<const void*, ShadowTexture> g_VK_BufferTextureCache;
 
-    inline double g_VK_Time = 0.0;
-    inline LARGE_INTEGER g_VK_PerfFrequency = { 0 };
-    inline LARGE_INTEGER g_VK_PerfCounter = { 0 };
-
-    inline HMODULE g_VK_DefaultDll = nullptr;
-
+#if !defined(VK_NO_PROTOTYPES)
     inline PFN_vkVoidFunction VK_DefaultLoader(const char* name, void* userData) {
-        if (!g_VK_DefaultDll) {
-            g_VK_DefaultDll = GetModuleHandleW(L"vulkan-1.dll");
-            if (!g_VK_DefaultDll) {
-                g_VK_DefaultDll = LoadLibraryW(L"vulkan-1.dll");
-            }
-        }
-        if (!g_VK_DefaultDll) return nullptr;
-
         if (userData) {
-            auto getDeviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(GetProcAddress(g_VK_DefaultDll, "vkGetDeviceProcAddr"));
-            if (getDeviceProc) {
-                if (PFN_vkVoidFunction fn = getDeviceProc(static_cast<VkDevice>(userData), name)) {
-                    return fn;
-                }
+            if (PFN_vkVoidFunction fn = ::vkGetDeviceProcAddr(static_cast<VkDevice>(userData), name)) {
+                return fn;
             }
         }
-
         if (g_VK_Instance) {
-            auto getInstanceProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(g_VK_DefaultDll, "vkGetInstanceProcAddr"));
-            if (getInstanceProc) {
-                if (PFN_vkVoidFunction fn = getInstanceProc(g_VK_Instance, name)) {
-                    return fn;
-                }
+            if (PFN_vkVoidFunction fn = ::vkGetInstanceProcAddr(g_VK_Instance, name)) {
+                return fn;
             }
         }
-
-        return reinterpret_cast<PFN_vkVoidFunction>(GetProcAddress(g_VK_DefaultDll, name));
+        return ::vkGetInstanceProcAddr(VK_NULL_HANDLE, name);
     }
+#endif
 
     inline bool VK_IsLinearFormat(VkFormat format) {
         switch (format) {
@@ -1233,20 +1224,11 @@ namespace Shadow {
             if (g_VK_Fn.vkGetPhysicalDeviceProperties && g_VK_PhysicalDevice) {
                 g_VK_Fn.vkGetPhysicalDeviceProperties(g_VK_PhysicalDevice, &props);
             }
-            char modPath[MAX_PATH]{};
-            HMODULE fnMod = nullptr;
-            if (GetModuleHandleExA(
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                reinterpret_cast<LPCSTR>(g_VK_Fn.vkCreateGraphicsPipelines),
-                &fnMod) && fnMod) {
-                GetModuleFileNameA(fnMod, modPath, MAX_PATH);
-            }
-            VK_LogDebug("[ShadowVulkan] vkCreateGraphicsPipelines failed: %d | gpu=%s (vendor=0x%X dev=0x%X) | fnMod=%s | rp=%p layout=%p vert=%p frag=%p fmt=%d\n",
+            VK_LogDebug("[ShadowVulkan] vkCreateGraphicsPipelines failed: %d | gpu=%s (vendor=0x%X dev=0x%X) | rp=%p layout=%p vert=%p frag=%p fmt=%d\n",
                 static_cast<int>(res),
                 props.deviceName,
                 static_cast<unsigned int>(props.vendorID),
                 static_cast<unsigned int>(props.deviceID),
-                modPath,
                 renderPass,
                 g_VK_PipelineLayout,
                 g_VK_ShaderModuleVert,
@@ -1582,7 +1564,6 @@ namespace Shadow {
     }
 
     inline bool Vulkan_Init(
-        HWND hWnd,
         VkInstance instance,
         VkPhysicalDevice physicalDevice,
         VkDevice device,
@@ -1590,11 +1571,14 @@ namespace Shadow {
         uint32_t queueFamily,
         VkRenderPass renderPass,
         uint32_t numFramesInFlight,
-        VkFormat swapchainFormat = VK_FORMAT_B8G8R8A8_UNORM,
-        VulkanLoaderFn customLoader = nullptr,
+        VkFormat swapchainFormat,
+        VulkanLoaderFn customLoader,
         void* customLoaderUserData = nullptr)
     {
-        g_VK_Hwnd = hWnd;
+        if (!customLoader) {
+            return false;
+        }
+
         g_VK_Instance = instance;
         g_VK_PhysicalDevice = physicalDevice;
         g_VK_Device = device;
@@ -1605,12 +1589,9 @@ namespace Shadow {
         g_VK_IsLinearFramebuffer = VK_IsLinearFormat(swapchainFormat);
         g_VK_NumFramesInFlight = std::clamp(numFramesInFlight, 1u, VK_MAX_FRAME_CONTEXTS);
 
-        if (!g_VK_Fn.Load(customLoader ? customLoader : &VK_DefaultLoader, customLoader ? customLoaderUserData : device)) {
+        if (!g_VK_Fn.Load(customLoader, customLoaderUserData)) {
             return false;
         }
-
-        QueryPerformanceFrequency(&g_VK_PerfFrequency);
-        QueryPerformanceCounter(&g_VK_PerfCounter);
 
         VK_RegisterBackendCallbacks();
         if (!VK_CreateDeviceObjects()) {
@@ -1619,6 +1600,32 @@ namespace Shadow {
         }
         return true;
     }
+
+#if !defined(VK_NO_PROTOTYPES)
+    inline bool Vulkan_Init(
+        VkInstance instance,
+        VkPhysicalDevice physicalDevice,
+        VkDevice device,
+        VkQueue queue,
+        uint32_t queueFamily,
+        VkRenderPass renderPass,
+        uint32_t numFramesInFlight,
+        VkFormat swapchainFormat = VK_FORMAT_B8G8R8A8_UNORM)
+    {
+        return Vulkan_Init(
+            instance,
+            physicalDevice,
+            device,
+            queue,
+            queueFamily,
+            renderPass,
+            numFramesInFlight,
+            swapchainFormat,
+            &VK_DefaultLoader,
+            device
+        );
+    }
+#endif
 
     inline bool Vulkan_SetRenderPass(VkRenderPass renderPass, VkFormat swapchainFormat) {
         return VK_CreateGraphicsPipeline(renderPass, swapchainFormat);
@@ -1635,7 +1642,6 @@ namespace Shadow {
         g_VK_Instance = VK_NULL_HANDLE;
         g_VK_Queue = VK_NULL_HANDLE;
         g_VK_RenderPass = VK_NULL_HANDLE;
-        g_VK_Hwnd = nullptr;
     }
 
     inline void Vulkan_NewFrame() {
@@ -1647,24 +1653,8 @@ namespace Shadow {
 
         VK_RegisterBackendCallbacks();
 
-        LARGE_INTEGER currentCounter;
-        QueryPerformanceCounter(&currentCounter);
-        double dt = static_cast<double>(currentCounter.QuadPart - g_VK_PerfCounter.QuadPart) / static_cast<double>(g_VK_PerfFrequency.QuadPart);
-        g_VK_PerfCounter = currentCounter;
-        g_VK_Time += dt;
-
-        RECT rect{ 0, 0, 0, 0 };
-        if (g_VK_Hwnd) {
-            GetClientRect(g_VK_Hwnd, &rect);
-        }
-
         ShadowIO& io = Shadow::GetIO();
-        io.DisplaySize = { static_cast<float>(rect.right - rect.left), static_cast<float>(rect.bottom - rect.top) };
-        io.DeltaTime = static_cast<float>(dt);
         io.BackendRenderer = BackendRenderer::Vulkan;
-
-        Shadow::g_Ctx.RealTimeSeconds = g_VK_Time;
-        Shadow::g_Ctx.DeltaTime = dt;
 
         if (!Shadow::g_Ctx.DefaultFont) {
             Shadow::g_Ctx.DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", VK_DEFAULT_FALLBACK_FONT_SIZE);

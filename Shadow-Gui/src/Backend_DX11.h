@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+// #define WIN32_LEAN_AND_MEAN
+// #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <DirectXMath.h>
@@ -164,7 +164,6 @@ namespace Shadow {
     };
 
     // 后端全局状态
-    inline HWND g_DX11_Hwnd = nullptr;
     inline ID3D11Device* g_DX11_Device = nullptr;
     inline ID3D11DeviceContext* g_DX11_Context = nullptr;
 
@@ -193,10 +192,6 @@ namespace Shadow {
     inline std::vector<ID3D11ShaderResourceView*> g_DX11_TexturePool;
     inline std::unordered_map<std::wstring, ShadowTexture> g_DX11_FileTextureCache;
     inline std::unordered_map<const void*, ShadowTexture> g_DX11_BufferTextureCache;
-
-    inline double g_DX11_Time = 0.0;
-    inline LARGE_INTEGER g_DX11_PerfFrequency = { 0 };
-    inline LARGE_INTEGER g_DX11_PerfCounter = { 0 };
 
     // UTF-8 解码为 UTF-32 Codepoint
     inline uint32_t DX11_DecodeUTF8(const char*& text, const char* end) {
@@ -770,13 +765,9 @@ namespace Shadow {
         g_DX11_BufferTextureCache.clear();
     }
 
-    inline bool DX11_Init(HWND hWnd, ID3D11Device* device, ID3D11DeviceContext* context) {
-        g_DX11_Hwnd = hWnd;
+    inline bool DX11_Init(ID3D11Device* device, ID3D11DeviceContext* context) {
         g_DX11_Device = device;
         g_DX11_Context = context;
-
-        QueryPerformanceFrequency(&g_DX11_PerfFrequency);
-        QueryPerformanceCounter(&g_DX11_PerfCounter);
 
         DX11_RegisterBackendCallbacks();
         return DX11_CreateDeviceObjects();
@@ -789,7 +780,6 @@ namespace Shadow {
         g_DX11_BufferFontCache.clear();
         g_DX11_Device = nullptr;
         g_DX11_Context = nullptr;
-        g_DX11_Hwnd = nullptr;
     }
 
     inline void DX11_NewFrame() {
@@ -799,24 +789,8 @@ namespace Shadow {
 
         DX11_RegisterBackendCallbacks();
 
-        LARGE_INTEGER currentCounter;
-        QueryPerformanceCounter(&currentCounter);
-        double dt = static_cast<double>(currentCounter.QuadPart - g_DX11_PerfCounter.QuadPart) / static_cast<double>(g_DX11_PerfFrequency.QuadPart);
-        g_DX11_PerfCounter = currentCounter;
-        g_DX11_Time += dt;
-
-        RECT rect{ 0, 0, 0, 0 };
-        if (g_DX11_Hwnd) {
-            GetClientRect(g_DX11_Hwnd, &rect);
-        }
-
         ShadowIO& io = Shadow::GetIO();
-        io.DisplaySize = { static_cast<float>(rect.right - rect.left), static_cast<float>(rect.bottom - rect.top) };
-        io.DeltaTime = static_cast<float>(dt);
         io.BackendRenderer = BackendRenderer::DX11;
-
-        Shadow::g_Ctx.RealTimeSeconds = g_DX11_Time;
-        Shadow::g_Ctx.DeltaTime = dt;
 
         if (!Shadow::g_Ctx.DefaultFont) {
             Shadow::g_Ctx.DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);

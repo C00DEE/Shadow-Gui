@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+// #define WIN32_LEAN_AND_MEAN
+// #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <d3dcompiler.h>
@@ -193,7 +193,6 @@ namespace Shadow {
     };
 
     // 后端全局状态
-    inline HWND g_DX12_Hwnd = nullptr;
     inline ID3D12Device* g_DX12_Device = nullptr;
     inline ID3D12CommandQueue* g_DX12_CommandQueue = nullptr;
     inline DXGI_FORMAT g_DX12_RtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -222,10 +221,6 @@ namespace Shadow {
     inline std::vector<std::unique_ptr<DX12TextureObject>> g_DX12_TexturePool;
     inline std::unordered_map<std::wstring, ShadowTexture> g_DX12_FileTextureCache;
     inline std::unordered_map<const void*, ShadowTexture> g_DX12_BufferTextureCache;
-
-    inline double g_DX12_Time = 0.0;
-    inline LARGE_INTEGER g_DX12_PerfFrequency = { 0 };
-    inline LARGE_INTEGER g_DX12_PerfCounter = { 0 };
 
     // 描述符分配函数
     inline bool DX12_AllocateSrvDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE* outCpuHandle, D3D12_GPU_DESCRIPTOR_HANDLE* outGpuHandle, uint32_t* outIndex) {
@@ -1007,15 +1002,11 @@ namespace Shadow {
         g_DX12_BufferTextureCache.clear();
     }
 
-    inline bool DX12_Init(HWND hWnd, ID3D12Device* device, ID3D12CommandQueue* commandQueue, uint32_t numFramesInFlight, DXGI_FORMAT rtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM) {
-        g_DX12_Hwnd = hWnd;
+    inline bool DX12_Init(ID3D12Device* device, ID3D12CommandQueue* commandQueue, uint32_t numFramesInFlight, DXGI_FORMAT rtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM) {
         g_DX12_Device = device;
         g_DX12_CommandQueue = commandQueue;
         g_DX12_NumFramesInFlight = std::clamp(numFramesInFlight, 1u, MAX_FRAME_CONTEXTS);
         g_DX12_RtvFormat = rtvFormat;
-
-        QueryPerformanceFrequency(&g_DX12_PerfFrequency);
-        QueryPerformanceCounter(&g_DX12_PerfCounter);
 
         DX12_RegisterBackendCallbacks();
 
@@ -1039,7 +1030,6 @@ namespace Shadow {
         g_DX12_BufferFontCache.clear();
         g_DX12_Device = nullptr;
         g_DX12_CommandQueue = nullptr;
-        g_DX12_Hwnd = nullptr;
     }
 
     inline void DX12_NewFrame() {
@@ -1049,24 +1039,8 @@ namespace Shadow {
 
         DX12_RegisterBackendCallbacks();
 
-        LARGE_INTEGER currentCounter;
-        QueryPerformanceCounter(&currentCounter);
-        double dt = static_cast<double>(currentCounter.QuadPart - g_DX12_PerfCounter.QuadPart) / static_cast<double>(g_DX12_PerfFrequency.QuadPart);
-        g_DX12_PerfCounter = currentCounter;
-        g_DX12_Time += dt;
-
-        RECT rect{ 0, 0, 0, 0 };
-        if (g_DX12_Hwnd) {
-            GetClientRect(g_DX12_Hwnd, &rect);
-        }
-
         ShadowIO& io = Shadow::GetIO();
-        io.DisplaySize = { static_cast<float>(rect.right - rect.left), static_cast<float>(rect.bottom - rect.top) };
-        io.DeltaTime = static_cast<float>(dt);
         io.BackendRenderer = BackendRenderer::DX12;
-
-        Shadow::g_Ctx.RealTimeSeconds = g_DX12_Time;
-        Shadow::g_Ctx.DeltaTime = dt;
 
         if (!Shadow::g_Ctx.DefaultFont) {
             Shadow::g_Ctx.DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);

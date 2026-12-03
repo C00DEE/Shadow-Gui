@@ -1,4 +1,5 @@
 ﻿#define WIN32_LEAN_AND_MEAN
+#define VK_NO_PROTOTYPES
 #include <windows.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_win32.h>
@@ -15,8 +16,11 @@
 
 #include "../../external/MinHook/include/MinHook.h"
 #include "../../src/Shadow.h"
+#include "../../src/Platform_Win32.h"
+#include "../../src/Platform_Win32_MinHook.h"
 #include "../../src/Backend_Vulkan.h"
 #include "../../src/Shadow_Demo.h"
+#include "../../examples/legacy/Example_Nav.h"
 #include "../../misc/fonts/CangErShuYuanTi_W03.h"
 
 namespace VulkanHook {
@@ -241,7 +245,7 @@ namespace VulkanHook {
     }
 
     LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-        Shadow::ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
+        Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
         if (uMsg == WM_KEYDOWN && wParam == TOGGLE_MENU_KEY && !Shadow::g_Ctx.AssigningHotkey) {
             bool isFirstPress = ((HIWORD(lParam) & KF_REPEAT) == 0);
@@ -251,6 +255,14 @@ namespace VulkanHook {
         }
 
         if (g_ShowMenu.load(std::memory_order_relaxed) || g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
+            if (uMsg == WM_SETCURSOR) {
+                if (Shadow::Win32_Input(hwnd, uMsg, wParam, lParam)) {
+                    return TRUE;
+                }
+                Shadow::ScopedWin32CursorBypass cursorBypass;
+                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
 
@@ -260,11 +272,11 @@ namespace VulkanHook {
                 if (vk == TOGGLE_MENU_KEY) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
-                if (Shadow::IsHotkeyRegistered(vk)) {
+                if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 if (Shadow::IsKeyAllowed(vk)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
@@ -273,12 +285,12 @@ namespace VulkanHook {
             }
 
             if (uMsg == WM_CHAR) {
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
                 return 0;
             }
 
             if (Shadow::IsMouseMessage(uMsg)) {
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 if (!Shadow::IsMouseMsgAllowed(uMsg)) {
                     if (uMsg == WM_INPUT) {
@@ -293,7 +305,7 @@ namespace VulkanHook {
             return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
         }
 
-        Shadow::Input(hwnd, uMsg, wParam, lParam);
+        Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
         return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
     }
 
@@ -418,6 +430,7 @@ namespace VulkanHook {
 
         if (r.shadowReady) {
             Shadow::Vulkan_Shutdown();
+            Shadow::Win32_Shutdown();
             r.shadowReady = false;
         }
 
@@ -556,8 +569,10 @@ namespace VulkanHook {
             return false;
         }
 
+        Shadow::VK_SetLogCallback([](const char* msg) { OutputDebugStringA(msg); });
+        Shadow::Win32_Init(window);
+
         r.shadowReady = Shadow::Vulkan_Init(
-            window,
             g_Instance,
             physicalDevice,
             device,
@@ -570,6 +585,7 @@ namespace VulkanHook {
             device
         );
         if (!r.shadowReady) {
+            Shadow::Win32_Shutdown();
             LogDebug("[ShadowVulkan] Shadow::Vulkan_Init failed\n");
         }
 
@@ -702,6 +718,9 @@ namespace VulkanHook {
             ++g_SetupFailures;
             return false;
         }
+        else if (Shadow::g_Win32_Hwnd != swapchainInfo.window) {
+            Shadow::Win32_Init(swapchainInfo.window);
+        }
 
         if (!CreateSwapchainResources(swapchain, swapchainInfo.extent)) {
             LogDebug("[ShadowVulkan] CreateSwapchainResources failed\n");
@@ -738,7 +757,15 @@ namespace VulkanHook {
         }
         r.fn.vkResetFences(device, 1, &frame.fence);
 
+        if (g_ShowMenu.load(std::memory_order_relaxed) || g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
+            Shadow::GetIO().ConfigFlags &= ~Shadow::ShadowConfigFlags_NoMouseCursorChange;
+        }
+        else {
+            Shadow::GetIO().ConfigFlags |= Shadow::ShadowConfigFlags_NoMouseCursorChange;
+        }
+
         Shadow::SetAllowedKeys({ 'W', 'A', 'S', 'D', VK_SPACE });
+        Shadow::Win32_NewFrame();
         Shadow::Vulkan_NewFrame();
         Shadow::NewFrame();
         Shadow::UpdateAllHotkeyStates();
@@ -765,6 +792,7 @@ namespace VulkanHook {
             Shadow::PushTextPixelSnap();
 
             Shadow::ShowDemoWindow();
+            Example_Nav::DrawGUI();
 
             Shadow::PopTextPixelSnap();
             Shadow::PopFont();
@@ -1291,6 +1319,7 @@ namespace VulkanHook {
 
 DWORD WINAPI InitializationThread(LPVOID lpParam) {
     if (MH_Initialize() != MH_OK) return 0;
+    Shadow::Win32_InstallCursorHooks();
     VulkanHook::HookVulkan();
     return 0;
 }
@@ -1306,6 +1335,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     case DLL_PROCESS_DETACH:
         VulkanHook::UnbindWindow();
         if (lpReserved == nullptr) {
+            Shadow::Win32_UninstallCursorHooks();
             MH_DisableHook(MH_ALL_HOOKS);
             MH_Uninitialize();
             VulkanHook::ShutdownVulkanHook();

@@ -10,10 +10,10 @@ Credit:
 #if defined(SHADOW_USE_UE_NATIVE)
 #include "CoreMinimal.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "Windows/WindowsHWrapper.h"
+// #include "Windows/WindowsHWrapper.h"
 #else
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+// #define WIN32_LEAN_AND_MEAN
+// #include <windows.h>
 #endif
 
 #include <string>
@@ -23,6 +23,8 @@ Credit:
 #include <format>
 #include <algorithm>
 #include <cstdint>
+#include <cfloat>
+#include <cstring>
 #include <vector>
 #include <cmath>
 #include <bit>
@@ -64,6 +66,13 @@ namespace Shadow {
     using LoadTextureFromFileFn = ShadowTexture(*)(const wchar_t* FilePath);
     using LoadFontFromFileFn = ShadowFont(*)(const wchar_t* FilePath, int32_t FontSize);
     using LoadFontFromBufferFn = ShadowFont(*)(const unsigned char* BufferData, size_t BufferSize, int32_t FontSize);
+    using SetClipboardTextFn = void(*)(std::string_view text);
+    using GetClipboardTextFn = std::string(*)();
+
+    // 字符编码与输入范围配置常量
+    constexpr uint32_t UNICODE_REPLACEMENT_CHAR = 0xFFFD;
+    constexpr unsigned int ASCII_PRINTABLE_MIN = 32;
+    constexpr unsigned int ASCII_PRINTABLE_MAX = 127;
 
     // 字体相关默认配置常量
     constexpr int32_t DEFAULT_FONT_SIZE = 0;
@@ -318,6 +327,108 @@ namespace Shadow {
         ShadowMouseButton_COUNT = 5
     };
     using ShadowMouseButton = int;
+
+    enum ShadowKey_ {
+        ShadowKey_None = 0,
+
+        ShadowKey_MouseLeft = 1,
+        ShadowKey_MouseRight,
+        ShadowKey_MouseMiddle,
+        ShadowKey_MouseX1,
+        ShadowKey_MouseX2,
+
+        ShadowKey_Tab,
+        ShadowKey_LeftArrow,
+        ShadowKey_RightArrow,
+        ShadowKey_UpArrow,
+        ShadowKey_DownArrow,
+        ShadowKey_PageUp,
+        ShadowKey_PageDown,
+        ShadowKey_Home,
+        ShadowKey_End,
+        ShadowKey_Insert,
+        ShadowKey_Delete,
+        ShadowKey_Backspace,
+        ShadowKey_Space,
+        ShadowKey_Enter,
+        ShadowKey_Escape,
+
+        ShadowKey_LeftCtrl,
+        ShadowKey_LeftShift,
+        ShadowKey_LeftAlt,
+        ShadowKey_LeftSuper,
+        ShadowKey_RightCtrl,
+        ShadowKey_RightShift,
+        ShadowKey_RightAlt,
+        ShadowKey_RightSuper,
+        ShadowKey_CapsLock,
+        ShadowKey_ScrollLock,
+        ShadowKey_NumLock,
+        ShadowKey_PrintScreen,
+        ShadowKey_Pause,
+
+        ShadowKey_0, ShadowKey_1, ShadowKey_2, ShadowKey_3, ShadowKey_4,
+        ShadowKey_5, ShadowKey_6, ShadowKey_7, ShadowKey_8, ShadowKey_9,
+
+        ShadowKey_A, ShadowKey_B, ShadowKey_C, ShadowKey_D, ShadowKey_E,
+        ShadowKey_F, ShadowKey_G, ShadowKey_H, ShadowKey_I, ShadowKey_J,
+        ShadowKey_K, ShadowKey_L, ShadowKey_M, ShadowKey_N, ShadowKey_O,
+        ShadowKey_P, ShadowKey_Q, ShadowKey_R, ShadowKey_S, ShadowKey_T,
+        ShadowKey_U, ShadowKey_V, ShadowKey_W, ShadowKey_X, ShadowKey_Y,
+        ShadowKey_Z,
+
+        ShadowKey_F1, ShadowKey_F2, ShadowKey_F3, ShadowKey_F4,
+        ShadowKey_F5, ShadowKey_F6, ShadowKey_F7, ShadowKey_F8,
+        ShadowKey_F9, ShadowKey_F10, ShadowKey_F11, ShadowKey_F12,
+        ShadowKey_F13, ShadowKey_F14, ShadowKey_F15, ShadowKey_F16,
+        ShadowKey_F17, ShadowKey_F18, ShadowKey_F19, ShadowKey_F20,
+        ShadowKey_F21, ShadowKey_F22, ShadowKey_F23, ShadowKey_F24,
+
+        ShadowKey_Apostrophe,
+        ShadowKey_Comma,
+        ShadowKey_Minus,
+        ShadowKey_Period,
+        ShadowKey_Slash,
+        ShadowKey_Semicolon,
+        ShadowKey_Equal,
+        ShadowKey_LeftBracket,
+        ShadowKey_Backslash,
+        ShadowKey_RightBracket,
+        ShadowKey_GraveAccent,
+
+        ShadowKey_Keypad0, ShadowKey_Keypad1, ShadowKey_Keypad2, ShadowKey_Keypad3, ShadowKey_Keypad4,
+        ShadowKey_Keypad5, ShadowKey_Keypad6, ShadowKey_Keypad7, ShadowKey_Keypad8, ShadowKey_Keypad9,
+        ShadowKey_KeypadDecimal,
+        ShadowKey_KeypadDivide,
+        ShadowKey_KeypadMultiply,
+        ShadowKey_KeypadSubtract,
+        ShadowKey_KeypadAdd,
+        ShadowKey_KeypadEnter,
+
+        ShadowKey_COUNT
+    };
+    using ShadowKey = int;
+
+    enum ShadowMouseCursor_ {
+        ShadowMouseCursor_None = -1,
+        ShadowMouseCursor_Arrow = 0,
+        ShadowMouseCursor_TextInput,
+        ShadowMouseCursor_ResizeAll,
+        ShadowMouseCursor_ResizeNS,
+        ShadowMouseCursor_ResizeEW,
+        ShadowMouseCursor_ResizeNESW,
+        ShadowMouseCursor_ResizeNWSE,
+        ShadowMouseCursor_Hand,
+        ShadowMouseCursor_NotAllowed,
+        ShadowMouseCursor_COUNT
+    };
+    using ShadowMouseCursor = int;
+
+    enum ShadowConfigFlags_ {
+        ShadowConfigFlags_None = 0,
+        ShadowConfigFlags_NoMouseCursorChange = 1 << 0,
+    };
+    using ShadowConfigFlags = int;
 
     struct GuiStyle {
         Color Colors[GuiCol_COUNT];
@@ -691,6 +802,8 @@ namespace Shadow {
         LoadTextureFromFileFn LoadTextureFromFileCallback = nullptr;
         LoadFontFromFileFn LoadFontFromFileCallback = nullptr;
         LoadFontFromBufferFn LoadFontFromBufferCallback = nullptr;
+        SetClipboardTextFn SetClipboardTextCallback = nullptr;
+        GetClipboardTextFn GetClipboardTextCallback = nullptr;
         bool BackendSupportsTextPixelClipping = false;
 
         GuiStyle Style;
@@ -711,10 +824,12 @@ namespace Shadow {
         bool MiddleMouseClickedThisFrame = false;
         float MouseWheel = 0.f;
 
-        bool KeyStates[256] = { false };
-        bool HotkeyToggles[256] = { false };
-        bool KeyPressed[256] = { false };
-        double KeyPressTime[256] = { 0.0 };
+        ShadowMouseCursor MouseCursor = ShadowMouseCursor_Arrow;
+
+        bool KeyStates[ShadowKey_COUNT] = { false };
+        bool HotkeyToggles[ShadowKey_COUNT] = { false };
+        bool KeyPressed[ShadowKey_COUNT] = { false };
+        double KeyPressTime[ShadowKey_COUNT] = { 0.0 };
         int* AssigningHotkey = nullptr;
 
         std::vector<size_t> ActivePopups;
@@ -940,10 +1055,19 @@ namespace Shadow {
         Vulkan
     };
 
+    enum class BackendPlatform {
+        None = 0,
+        Win32
+    };
+
     struct ShadowIO {
-        Vec2 DisplaySize;
-        float DeltaTime;
+        Vec2 DisplaySize{ 0.f, 0.f };
+        float DeltaTime = 0.0f;
+        ShadowConfigFlags ConfigFlags = ShadowConfigFlags_None;
+        bool MouseDrawCursor = false;
         BackendRenderer BackendRenderer = BackendRenderer::None;
+        BackendPlatform BackendPlatform = BackendPlatform::None;
+        void* PlatformHandle = nullptr;
     };
 
     inline ShadowIO g_IO;
@@ -1323,35 +1447,6 @@ namespace Shadow {
         return std::max(0.f, g_Ctx.ContentHeight - viewHeight);
     }
 
-    // 允许放行透传给游戏的按键列表
-    inline std::vector<int> AllowedKeys;
-    inline void SetAllowedKeys(const std::vector<int>& keys) {
-        AllowedKeys = keys;
-    }
-
-    // 允许放行透传给游戏的鼠标消息列表
-    inline std::vector<UINT> AllowedMouseMsgs;
-    inline void SetAllowedMouseMsgs(const std::vector<UINT>& msgs) {
-        AllowedMouseMsgs = msgs;
-    }
-
-    inline bool IsKeyAllowed(int key) {
-        return std::find(AllowedKeys.begin(), AllowedKeys.end(), key) != AllowedKeys.end();
-    }
-
-    inline bool IsMouseMessage(UINT uMsg) {
-        return (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || (uMsg == WM_INPUT);
-    }
-
-    inline bool IsMouseMsgAllowed(UINT uMsg) {
-        // 先判断它到底是不是鼠标相关消息
-        if (!IsMouseMessage(uMsg)) {
-            return false;
-        }
-
-        return std::find(AllowedMouseMsgs.begin(), AllowedMouseMsgs.end(), uMsg) != AllowedMouseMsgs.end();
-    }
-
     inline constexpr size_t HashString(std::string_view str) noexcept {
         size_t hash = 14695981039346656037ULL;
         for (char c : str) {
@@ -1363,84 +1458,162 @@ namespace Shadow {
 
     inline std::wstring ToWString(std::string_view utf8_str) {
         if (utf8_str.empty()) return L"";
-#if defined(SHADOW_USE_UE_NATIVE)
-        FUTF8ToTCHAR Conv(utf8_str.data(), static_cast<int32>(utf8_str.size()));
-        return std::wstring(Conv.Get(), Conv.Length());
-#else
-        int size_needed = MultiByteToWideChar(CP_UTF8, 0, utf8_str.data(), static_cast<int>(utf8_str.size()), nullptr, 0);
-        std::wstring wstr(size_needed, 0);
-        MultiByteToWideChar(CP_UTF8, 0, utf8_str.data(), static_cast<int>(utf8_str.size()), &wstr[0], size_needed);
-        return wstr;
-#endif
+        std::wstring result;
+        result.reserve(utf8_str.size());
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8_str.data());
+        const unsigned char* end = p + utf8_str.size();
+        while (p < end) {
+            uint32_t cp = 0;
+            unsigned char c = *p++;
+            if (c < 0x80) {
+                cp = c;
+            }
+            else if ((c & 0xE0) == 0xC0 && p < end) {
+                cp = ((c & 0x1F) << 6) | (*p++ & 0x3F);
+            }
+            else if ((c & 0xF0) == 0xE0 && p + 1 < end) {
+                cp = ((c & 0x0F) << 12) | ((*p++ & 0x3F) << 6);
+                cp |= (*p++ & 0x3F);
+            }
+            else if ((c & 0xF8) == 0xF0 && p + 2 < end) {
+                cp = ((c & 0x07) << 18) | ((*p++ & 0x3F) << 12);
+                cp |= ((*p++ & 0x3F) << 6);
+                cp |= (*p++ & 0x3F);
+            }
+            else {
+                cp = UNICODE_REPLACEMENT_CHAR;
+            }
+
+            if constexpr (sizeof(wchar_t) == 2) {
+                if (cp <= 0xFFFF) {
+                    result.push_back(static_cast<wchar_t>(cp));
+                }
+                else if (cp <= 0x10FFFF) {
+                    cp -= 0x10000;
+                    result.push_back(static_cast<wchar_t>(0xD800 + (cp >> 10)));
+                    result.push_back(static_cast<wchar_t>(0xDC00 + (cp & 0x3FF)));
+                }
+            }
+            else {
+                result.push_back(static_cast<wchar_t>(cp));
+            }
+        }
+        return result;
     }
 
-    // VK键码转字符串名称
-    inline std::string GetKeyName(int vk) {
-        if (vk == 0) return "None";
-        switch (vk) {
-        case VK_LBUTTON: return "Mouse 1";
-        case VK_RBUTTON: return "Mouse 2";
-        case VK_MBUTTON: return "Mouse 3";
-        case VK_XBUTTON1: return "Mouse 4";
-        case VK_XBUTTON2: return "Mouse 5";
-        case VK_BACK: return "Backspace";
-        case VK_TAB: return "Tab";
-        case VK_RETURN: return "Enter";
-        case VK_SHIFT: return "Shift";
-        case VK_CONTROL: return "Ctrl";
-        case VK_MENU: return "Alt";
-        case VK_CAPITAL: return "Caps Lock";
-        case VK_ESCAPE: return "Esc";
-        case VK_SPACE: return "Space";
-        case VK_PRIOR: return "Page Up";
-        case VK_NEXT: return "Page Down";
-        case VK_END: return "End";
-        case VK_HOME: return "Home";
-        case VK_LEFT: return "Left";
-        case VK_UP: return "Up";
-        case VK_RIGHT: return "Right";
-        case VK_DOWN: return "Down";
-        case VK_INSERT: return "Insert";
-        case VK_DELETE: return "Delete";
-        case VK_LWIN: return "LWin";
-        case VK_RWIN: return "RWin";
-        case VK_NUMPAD0: return "Num 0";
-        case VK_NUMPAD1: return "Num 1";
-        case VK_NUMPAD2: return "Num 2";
-        case VK_NUMPAD3: return "Num 3";
-        case VK_NUMPAD4: return "Num 4";
-        case VK_NUMPAD5: return "Num 5";
-        case VK_NUMPAD6: return "Num 6";
-        case VK_NUMPAD7: return "Num 7";
-        case VK_NUMPAD8: return "Num 8";
-        case VK_NUMPAD9: return "Num 9";
-        case VK_MULTIPLY: return "Num *";
-        case VK_ADD: return "Num +";
-        case VK_SUBTRACT: return "Num -";
-        case VK_DECIMAL: return "Num .";
-        case VK_DIVIDE: return "Num /";
-        case VK_F1: return "F1";
-        case VK_F2: return "F2";
-        case VK_F3: return "F3";
-        case VK_F4: return "F4";
-        case VK_F5: return "F5";
-        case VK_F6: return "F6";
-        case VK_F7: return "F7";
-        case VK_F8: return "F8";
-        case VK_F9: return "F9";
-        case VK_F10: return "F10";
-        case VK_F11: return "F11";
-        case VK_F12: return "F12";
-        case VK_LSHIFT: return "LShift";
-        case VK_RSHIFT: return "RShift";
-        case VK_LCONTROL: return "LCtrl";
-        case VK_RCONTROL: return "RCtrl";
-        case VK_LMENU: return "LAlt";
-        case VK_RMENU: return "RAlt";
+    inline std::string ToUTF8(std::wstring_view wstr) {
+        if (wstr.empty()) return "";
+        std::string result;
+        result.reserve(wstr.size());
+        for (size_t i = 0; i < wstr.size(); ++i) {
+            uint32_t cp = static_cast<uint32_t>(wstr[i]);
+            if constexpr (sizeof(wchar_t) == 2) {
+                if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < wstr.size()) {
+                    uint32_t low = static_cast<uint32_t>(wstr[i + 1]);
+                    if (low >= 0xDC00 && low <= 0xDFFF) {
+                        cp = 0x10000 + (((cp - 0xD800) << 10) | (low - 0xDC00));
+                        ++i;
+                    }
+                }
+            }
+            if (cp < 0x80) {
+                result.push_back(static_cast<char>(cp));
+            }
+            else if (cp < 0x800) {
+                result.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+                result.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else if (cp < 0x10000) {
+                result.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+                result.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                result.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
+            else {
+                result.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+                result.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+                result.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+                result.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+            }
         }
-        if (vk >= '0' && vk <= '9') return std::string(1, static_cast<char>(vk));
-        if (vk >= 'A' && vk <= 'Z') return std::string(1, static_cast<char>(vk));
-        return std::format("Unk {:X}", vk);
+        return result;
+    }
+
+    // 平台无关 ShadowKey 转字符串名称
+    inline std::string GetKeyName(ShadowKey key) {
+        if (key == ShadowKey_None) return "None";
+        switch (key) {
+        case ShadowKey_MouseLeft:      return "Mouse 1";
+        case ShadowKey_MouseRight:     return "Mouse 2";
+        case ShadowKey_MouseMiddle:    return "Mouse 3";
+        case ShadowKey_MouseX1:        return "Mouse 4";
+        case ShadowKey_MouseX2:        return "Mouse 5";
+        case ShadowKey_Backspace:      return "Backspace";
+        case ShadowKey_Tab:            return "Tab";
+        case ShadowKey_Enter:          return "Enter";
+        case ShadowKey_KeypadEnter:    return "Num Enter";
+        case ShadowKey_CapsLock:       return "Caps Lock";
+        case ShadowKey_ScrollLock:     return "Scroll Lock";
+        case ShadowKey_NumLock:        return "Num Lock";
+        case ShadowKey_PrintScreen:    return "Print Screen";
+        case ShadowKey_Pause:          return "Pause";
+        case ShadowKey_Escape:         return "Esc";
+        case ShadowKey_Space:          return "Space";
+        case ShadowKey_PageUp:         return "Page Up";
+        case ShadowKey_PageDown:       return "Page Down";
+        case ShadowKey_End:            return "End";
+        case ShadowKey_Home:           return "Home";
+        case ShadowKey_LeftArrow:      return "Left";
+        case ShadowKey_UpArrow:        return "Up";
+        case ShadowKey_RightArrow:     return "Right";
+        case ShadowKey_DownArrow:      return "Down";
+        case ShadowKey_Insert:         return "Insert";
+        case ShadowKey_Delete:         return "Delete";
+        case ShadowKey_LeftSuper:      return "LWin";
+        case ShadowKey_RightSuper:     return "RWin";
+        case ShadowKey_Keypad0:        return "Num 0";
+        case ShadowKey_Keypad1:        return "Num 1";
+        case ShadowKey_Keypad2:        return "Num 2";
+        case ShadowKey_Keypad3:        return "Num 3";
+        case ShadowKey_Keypad4:        return "Num 4";
+        case ShadowKey_Keypad5:        return "Num 5";
+        case ShadowKey_Keypad6:        return "Num 6";
+        case ShadowKey_Keypad7:        return "Num 7";
+        case ShadowKey_Keypad8:        return "Num 8";
+        case ShadowKey_Keypad9:        return "Num 9";
+        case ShadowKey_KeypadMultiply: return "Num *";
+        case ShadowKey_KeypadAdd:      return "Num +";
+        case ShadowKey_KeypadSubtract: return "Num -";
+        case ShadowKey_KeypadDecimal:  return "Num .";
+        case ShadowKey_KeypadDivide:   return "Num /";
+        case ShadowKey_LeftShift:      return "LShift";
+        case ShadowKey_RightShift:     return "RShift";
+        case ShadowKey_LeftCtrl:       return "LCtrl";
+        case ShadowKey_RightCtrl:      return "RCtrl";
+        case ShadowKey_LeftAlt:        return "LAlt";
+        case ShadowKey_RightAlt:       return "RAlt";
+        case ShadowKey_Apostrophe:     return "'";
+        case ShadowKey_Comma:          return ",";
+        case ShadowKey_Minus:          return "-";
+        case ShadowKey_Period:         return ".";
+        case ShadowKey_Slash:          return "/";
+        case ShadowKey_Semicolon:      return ";";
+        case ShadowKey_Equal:          return "=";
+        case ShadowKey_LeftBracket:    return "[";
+        case ShadowKey_Backslash:      return "\\";
+        case ShadowKey_RightBracket:   return "]";
+        case ShadowKey_GraveAccent:    return "`";
+        default:                       break;
+        }
+        if (key >= ShadowKey_0 && key <= ShadowKey_9) {
+            return std::string(1, static_cast<char>('0' + (key - ShadowKey_0)));
+        }
+        if (key >= ShadowKey_A && key <= ShadowKey_Z) {
+            return std::string(1, static_cast<char>('A' + (key - ShadowKey_A)));
+        }
+        if (key >= ShadowKey_F1 && key <= ShadowKey_F24) {
+            return std::format("F{}", 1 + (key - ShadowKey_F1));
+        }
+        return std::format("Unk {:X}", key);
     }
 
     inline void RGBtoHSV(float r, float g, float b, float& h, float& s, float& v) {
@@ -1529,13 +1702,13 @@ namespace Shadow {
         return IsMouseHoveringRaw(pos, size);
     }
 
-    inline bool TryAssignKey(int vk) {
+    inline bool TryAssignKey(ShadowKey key) {
         if (g_Ctx.AssigningHotkey) {
-            if (vk == VK_ESCAPE) {
-                *g_Ctx.AssigningHotkey = 0;
+            if (key == ShadowKey_Escape) {
+                *g_Ctx.AssigningHotkey = ShadowKey_None;
             }
             else {
-                *g_Ctx.AssigningHotkey = vk;
+                *g_Ctx.AssigningHotkey = key;
             }
             g_Ctx.AssigningHotkey = nullptr;
             return true;
@@ -1543,24 +1716,26 @@ namespace Shadow {
         return false;
     }
 
-    inline bool HandleKeyDown(int vk, bool isRepeat = false) {
-        if (TryAssignKey(vk)) return true;
-        if (!g_Ctx.KeyStates[vk]) {
-            g_Ctx.HotkeyToggles[vk] = !g_Ctx.HotkeyToggles[vk];
-            g_Ctx.KeyPressed[vk] = true; // 仅在初次按下的那一帧置为 true
-            g_Ctx.KeyPressTime[vk] = g_Ctx.RealTimeSeconds;
+    inline bool HandleKeyDown(ShadowKey key, bool isRepeat = false) {
+        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
+        if (TryAssignKey(key)) return true;
+        if (!g_Ctx.KeyStates[key]) {
+            g_Ctx.HotkeyToggles[key] = !g_Ctx.HotkeyToggles[key];
+            g_Ctx.KeyPressed[key] = true; // 仅在初次按下的那一帧置为 true
+            g_Ctx.KeyPressTime[key] = g_Ctx.RealTimeSeconds;
         }
         else if (isRepeat) {
             // 当接收到操作系统/引擎发出的重复按键事件时，触发单帧脉冲以支持长按连发
-            g_Ctx.KeyPressed[vk] = true;
+            g_Ctx.KeyPressed[key] = true;
         }
-        g_Ctx.KeyStates[vk] = true;
+        g_Ctx.KeyStates[key] = true;
         return false;
     }
 
-    inline void HandleKeyUp(int vk) {
-        g_Ctx.KeyStates[vk] = false;
-        g_Ctx.KeyPressTime[vk] = 0.0;
+    inline void HandleKeyUp(ShadowKey key) {
+        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return;
+        g_Ctx.KeyStates[key] = false;
+        g_Ctx.KeyPressTime[key] = 0.0;
     }
 
     inline void ApplyHexInput(size_t hexId) {
@@ -1601,9 +1776,10 @@ namespace Shadow {
     inline std::vector<RegisteredHotkeyInfo> g_RegisteredHotkeyInfos;
 
     // 新增：检查某个按键是否是已注册的热键
-    inline bool IsHotkeyRegistered(int vk) {
+    inline bool IsHotkeyRegistered(ShadowKey key) {
+        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
         for (auto& info : g_RegisteredHotkeyInfos) {
-            if (*info.hotkey == vk && vk != 0) {
+            if (*info.hotkey == key && key != ShadowKey_None) {
                 return true;
             }
         }
@@ -1613,19 +1789,20 @@ namespace Shadow {
     // 新增：更新所有已注册热键的 is_active 状态（每帧调用，无论菜单是否打开）
     inline void UpdateAllHotkeyStates() {
         for (auto& info : g_RegisteredHotkeyInfos) {
+            bool validKey = info.hotkey && (*info.hotkey > ShadowKey_None && *info.hotkey < ShadowKey_COUNT);
             if (info.is_active && info.mode) {
                 switch (*info.mode) {
                 case HotkeyMode::None:
                     *info.is_active = false;
                     break;
                 case HotkeyMode::HoldOn:
-                    *info.is_active = (*info.hotkey != 0) && g_Ctx.KeyStates[*info.hotkey];
+                    *info.is_active = validKey && g_Ctx.KeyStates[*info.hotkey];
                     break;
                 case HotkeyMode::HoldOff:
-                    *info.is_active = (*info.hotkey != 0) && !g_Ctx.KeyStates[*info.hotkey];
+                    *info.is_active = validKey && !g_Ctx.KeyStates[*info.hotkey];
                     break;
                 case HotkeyMode::ToggleOn:
-                    *info.is_active = (*info.hotkey != 0) && g_Ctx.HotkeyToggles[*info.hotkey];
+                    *info.is_active = validKey && g_Ctx.HotkeyToggles[*info.hotkey];
                     break;
                 case HotkeyMode::AlwaysOn:
                     *info.is_active = true;
@@ -1634,33 +1811,90 @@ namespace Shadow {
             }
             else if (info.is_active) {
                 // 没有模式指针（简单版本的HotKey），is_active 就是 hotkey 是否被按下
-                *info.is_active = (*info.hotkey != 0) && g_Ctx.KeyStates[*info.hotkey];
+                *info.is_active = validKey && g_Ctx.KeyStates[*info.hotkey];
             }
         }
     }
 
-    // 新增：处理全局热键输入（菜单关闭时也需要调用）
-    inline bool ProcessGlobalHotkeys(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-        if (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN) {
-            if (wParam < 256) {
-                int vk = static_cast<int>(wParam);
-                if (IsHotkeyRegistered(vk)) {
-                    bool isRepeat = (lParam & (1 << 30)) != 0;
-                    HandleKeyDown(vk, isRepeat);
-                    return true;
-                }
+    inline ShadowMouseCursor GetMouseCursor() {
+        return g_Ctx.MouseCursor;
+    }
+
+    inline void SetMouseCursor(ShadowMouseCursor cursor_type) {
+        g_Ctx.MouseCursor = cursor_type;
+    }
+
+    inline void AddMousePosEvent(float x, float y) {
+        g_Ctx.MousePos.x = x;
+        g_Ctx.MousePos.y = y;
+    }
+
+    inline void AddMouseButtonEvent(ShadowMouseButton button, bool down) {
+        ShadowKey mouseKey = ShadowKey_None;
+        switch (button) {
+        case ShadowMouseButton_Left:   mouseKey = ShadowKey_MouseLeft; break;
+        case ShadowMouseButton_Right:  mouseKey = ShadowKey_MouseRight; break;
+        case ShadowMouseButton_Middle: mouseKey = ShadowKey_MouseMiddle; break;
+        case 3:                        mouseKey = ShadowKey_MouseX1; break;
+        case 4:                        mouseKey = ShadowKey_MouseX2; break;
+        default: break;
+        }
+
+        if (down) {
+            bool wasDown = (mouseKey != ShadowKey_None) ? g_Ctx.KeyStates[mouseKey] : false;
+            if (mouseKey != ShadowKey_None && HandleKeyDown(mouseKey)) {
+                return;
+            }
+            if (button == ShadowMouseButton_Left) {
+                g_Ctx.MouseDown = true;
+                if (!wasDown) g_Ctx.MouseClicked = true;
+            }
+            else if (button == ShadowMouseButton_Right) {
+                g_Ctx.RightMouseDown = true;
+                if (!wasDown) g_Ctx.RightMouseClicked = true;
+            }
+            else if (button == ShadowMouseButton_Middle) {
+                g_Ctx.MiddleMouseDown = true;
+                if (!wasDown) g_Ctx.MiddleMouseClicked = true;
             }
         }
-        else if (uMsg == WM_KEYUP || uMsg == WM_SYSKEYUP) {
-            if (wParam < 256) {
-                int vk = static_cast<int>(wParam);
-                if (IsHotkeyRegistered(vk)) {
-                    HandleKeyUp(vk);
-                    return true;
-                }
+        else {
+            if (mouseKey != ShadowKey_None) {
+                HandleKeyUp(mouseKey);
+            }
+            if (button == ShadowMouseButton_Left) {
+                g_Ctx.MouseDown = false;
+                g_Ctx.IsDragging = false;
+                g_Ctx.IsResizing = false;
+            }
+            else if (button == ShadowMouseButton_Right) {
+                g_Ctx.RightMouseDown = false;
+            }
+            else if (button == ShadowMouseButton_Middle) {
+                g_Ctx.MiddleMouseDown = false;
             }
         }
-        return false;
+    }
+
+    inline void AddMouseWheelEvent(float wheelY) {
+        g_Ctx.MouseWheel += wheelY;
+    }
+
+    inline bool AddKeyEvent(ShadowKey key, bool down, bool isRepeat = false) {
+        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
+        if (down) {
+            return HandleKeyDown(key, isRepeat);
+        }
+        else {
+            HandleKeyUp(key);
+            return false;
+        }
+    }
+
+    inline void AddInputCharacter(unsigned int c) {
+        if (c >= ASCII_PRINTABLE_MIN && c < ASCII_PRINTABLE_MAX) {
+            g_Ctx.InputChars.push_back(static_cast<char>(c));
+        }
     }
 
     // 注册函数
@@ -1676,108 +1910,6 @@ namespace Shadow {
         }
         // 未注册，添加新条目
         g_RegisteredHotkeyInfos.push_back({ hotkey, mode, is_active });
-    }
-
-    inline LRESULT Input(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-        switch (uMsg) {
-        case WM_MOUSEWHEEL: {
-            short zDelta = HIWORD(wParam);
-            g_Ctx.MouseWheel += static_cast<float>(zDelta) / 120.f;
-            break;
-        }
-        case WM_MOUSEMOVE:
-            g_Ctx.MousePos.x = static_cast<float>(LOWORD(lParam));
-            g_Ctx.MousePos.y = static_cast<float>(HIWORD(lParam));
-            break;
-        case WM_LBUTTONDBLCLK:
-        case WM_LBUTTONDOWN: {
-            bool wasDown = g_Ctx.KeyStates[VK_LBUTTON];
-            if (HandleKeyDown(VK_LBUTTON)) return 0;
-            g_Ctx.MouseDown = true;
-            if (!wasDown) {
-                g_Ctx.MouseClicked = true;
-            }
-            break;
-        }
-        case WM_LBUTTONUP:
-            HandleKeyUp(VK_LBUTTON);
-            g_Ctx.MouseDown = false;
-            g_Ctx.IsDragging = false;
-            g_Ctx.IsResizing = false;
-            break;
-        case WM_RBUTTONDBLCLK:
-        case WM_RBUTTONDOWN: {
-            bool wasDown = g_Ctx.KeyStates[VK_RBUTTON];
-            if (HandleKeyDown(VK_RBUTTON)) return 0;
-            g_Ctx.RightMouseDown = true;
-            if (!wasDown) {
-                g_Ctx.RightMouseClicked = true;
-            }
-            break;
-        }
-        case WM_RBUTTONUP:
-            HandleKeyUp(VK_RBUTTON);
-            g_Ctx.RightMouseDown = false;
-            break;
-        case WM_MBUTTONDBLCLK:
-        case WM_MBUTTONDOWN: {
-            bool wasDown = g_Ctx.KeyStates[VK_MBUTTON];
-            if (HandleKeyDown(VK_MBUTTON)) return 0;
-            g_Ctx.MiddleMouseDown = true;
-            if (!wasDown) {
-                g_Ctx.MiddleMouseClicked = true;
-            }
-            break;
-        }
-        case WM_MBUTTONUP:
-            HandleKeyUp(VK_MBUTTON);
-            g_Ctx.MiddleMouseDown = false;
-            break;
-        case WM_XBUTTONDBLCLK:
-        case WM_XBUTTONDOWN: {
-            int vk = (HIWORD(wParam) == XBUTTON1) ? VK_XBUTTON1 : VK_XBUTTON2;
-            if (HandleKeyDown(vk)) return 0;
-            break;
-        }
-        case WM_XBUTTONUP: {
-            int vk = (HIWORD(wParam) == XBUTTON1) ? VK_XBUTTON1 : VK_XBUTTON2;
-            HandleKeyUp(vk);
-            break;
-        }
-        case WM_CHAR: {
-            // 放行可打印字符，供 Slider 和 InputText 直接录入
-            if (wParam >= 32 && wParam < 127) {
-                g_Ctx.InputChars.push_back(static_cast<char>(wParam));
-            }
-            return 0;
-        }
-        case WM_KEYDOWN:
-        case WM_SYSKEYDOWN:
-            if (wParam < 256) {
-                int vk = static_cast<int>(wParam);
-                if (!g_Ctx.KeyStates[vk]) {
-                    g_Ctx.KeyPressTime[vk] = g_Ctx.RealTimeSeconds;
-                }
-                if (!IsHotkeyRegistered(vk)) {
-                    bool isRepeat = (lParam & (1 << 30)) != 0;
-                    if (HandleKeyDown(vk, isRepeat)) return 0;
-                }
-                if (g_Ctx.ActiveInputId != 0) return 0;
-            }
-            break;
-        case WM_KEYUP:
-        case WM_SYSKEYUP:
-            if (wParam < 256) {
-                int vk = static_cast<int>(wParam);
-                g_Ctx.KeyPressTime[vk] = 0.0;
-                if (!IsHotkeyRegistered(vk)) {
-                    HandleKeyUp(vk);
-                }
-                if (g_Ctx.ActiveInputId != 0) return 0;
-            }
-            break;
-        }
-        return 0;
     }
 
     inline void CloseCurrentPopup() {
@@ -1887,10 +2019,7 @@ namespace Shadow {
 
     inline Vec2 MeasureTextSize(std::wstring_view text) {
         if (text.empty()) return { 0.f, 0.f };
-        int size_needed = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-        std::string utf8(size_needed, 0);
-        WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), &utf8[0], size_needed, nullptr, nullptr);
-        return MeasureTextSize(utf8);
+        return MeasureTextSize(ToUTF8(text));
     }
 
     inline float MeasureCharWidth(wchar_t ch) {
@@ -2380,21 +2509,13 @@ namespace Shadow {
             return "";
         }
 
-        auto WToUTF8 = [](std::wstring_view ws) -> std::string {
-            if (ws.empty()) return "";
-            int size_needed = WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()), nullptr, 0, nullptr, nullptr);
-            std::string res(size_needed, 0);
-            WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()), &res[0], size_needed, nullptr, nullptr);
-            return res;
-            };
-
         if (pos.x < g_Ctx.ClipMin.x) {
             size_t lo = 1, hi = wstr.size();
             size_t startIdx = wstr.size();
             float startOffsetX = 0.f;
             while (lo <= hi) {
                 size_t mid = lo + (hi - lo) / 2;
-                float w = MeasureFn(WToUTF8(std::wstring_view(wstr.data(), mid))).x;
+                float w = MeasureFn(ToUTF8(std::wstring_view(wstr.data(), mid))).x;
                 if (pos.x + w >= g_Ctx.ClipMin.x) {
                     startIdx = mid;
                     startOffsetX = w;
@@ -2412,7 +2533,7 @@ namespace Shadow {
             wstr.erase(0, startIdx);
         }
 
-        std::string result = WToUTF8(wstr);
+        std::string result = ToUTF8(wstr);
         Vec2 currSize = MeasureFn(result);
         if (outPos.x + currSize.x > g_Ctx.ClipMax.x) {
             size_t lo = 1, hi = wstr.size();
@@ -2421,7 +2542,7 @@ namespace Shadow {
             Vec2 bestSize{ 0.f, 0.f };
             while (lo <= hi) {
                 size_t mid = lo + (hi - lo) / 2;
-                std::string candidate = WToUTF8(std::wstring_view(wstr.data(), mid));
+                std::string candidate = ToUTF8(std::wstring_view(wstr.data(), mid));
                 Vec2 candSize = MeasureFn(candidate);
                 if (outPos.x + candSize.x <= g_Ctx.ClipMax.x) {
                     bestLen = mid;
@@ -2717,50 +2838,16 @@ namespace Shadow {
 
     // 剪贴板操作
     inline void SetClipboardText(const std::string& text) {
-#if defined(SHADOW_USE_UE_NATIVE)
-        FPlatformApplicationMisc::ClipboardCopy(*FString(UTF8_TO_TCHAR(text.c_str())));
-#else
-        if (OpenClipboard(nullptr)) {
-            EmptyClipboard();
-            HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1);
-            if (hMem) {
-                void* p = GlobalLock(hMem);
-                if (p) {
-                    memcpy(p, text.c_str(), text.size() + 1);
-                    GlobalUnlock(hMem);
-                    if (!SetClipboardData(CF_TEXT, hMem)) {
-                        GlobalFree(hMem);
-                    }
-                }
-                else {
-                    GlobalFree(hMem);
-                }
-            }
-            CloseClipboard();
+        if (g_Ctx.SetClipboardTextCallback) {
+            g_Ctx.SetClipboardTextCallback(text);
         }
-#endif
     }
 
     inline std::string GetClipboardText() {
-#if defined(SHADOW_USE_UE_NATIVE)
-        FString Dest;
-        FPlatformApplicationMisc::ClipboardPaste(Dest);
-        return std::string(TCHAR_TO_UTF8(*Dest));
-#else
-        std::string result;
-        if (OpenClipboard(nullptr)) {
-            HANDLE hData = GetClipboardData(CF_TEXT);
-            if (hData) {
-                char* pszText = static_cast<char*>(GlobalLock(hData));
-                if (pszText) {
-                    result = pszText;
-                }
-                GlobalUnlock(hData);
-            }
-            CloseClipboard();
+        if (g_Ctx.GetClipboardTextCallback) {
+            return g_Ctx.GetClipboardTextCallback();
         }
-        return result;
-#endif
+        return "";
     }
 
     inline float GetControlOffsetX() {
@@ -3584,12 +3671,15 @@ namespace Shadow {
         if (isActive) {
             g_Ctx.ActiveId = id;
         }
+        if (!disabled && hovered) {
+            g_Ctx.MouseCursor = ShadowMouseCursor_TextInput;
+        }
         bool valueChanged = false;
 
         if (isActive) {
             g_Ctx.InputCursorPos = std::clamp(g_Ctx.InputCursorPos, 0, static_cast<int>(text.size()));
-            bool ctrlDown = g_Ctx.KeyStates[VK_CONTROL];
-            bool shiftDown = g_Ctx.KeyStates[VK_SHIFT];
+            bool ctrlDown = g_Ctx.KeyStates[ShadowKey_LeftCtrl] || g_Ctx.KeyStates[ShadowKey_RightCtrl];
+            bool shiftDown = g_Ctx.KeyStates[ShadowKey_LeftShift] || g_Ctx.KeyStates[ShadowKey_RightShift];
 
             auto DeleteSelection = [&]() {
                 if (isReadOnly) return false;
@@ -3621,30 +3711,30 @@ namespace Shadow {
             }
 
             if (ctrlDown) {
-                if (g_Ctx.KeyPressed['A']) {
+                if (g_Ctx.KeyPressed[ShadowKey_A]) {
                     g_Ctx.InputSelectionStart = 0;
                     g_Ctx.InputSelectionEnd = static_cast<int>(text.size());
                     g_Ctx.InputCursorPos = static_cast<int>(text.size());
                 }
-                if (g_Ctx.KeyPressed['C'] || g_Ctx.KeyPressed['X']) {
+                if (g_Ctx.KeyPressed[ShadowKey_C] || g_Ctx.KeyPressed[ShadowKey_X]) {
                     if (!isPassword) {
                         if (g_Ctx.InputSelectionStart != -1 && g_Ctx.InputSelectionEnd != -1 && g_Ctx.InputSelectionStart != g_Ctx.InputSelectionEnd) {
                             int s = std::clamp(std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)text.size());
                             int e = std::clamp(std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)text.size());
                             SetClipboardText(text.substr(s, e - s));
-                            if (g_Ctx.KeyPressed['X'] && !isReadOnly) DeleteSelection();
+                            if (g_Ctx.KeyPressed[ShadowKey_X] && !isReadOnly) DeleteSelection();
                         }
-                        else if (g_Ctx.KeyPressed['C']) {
+                        else if (g_Ctx.KeyPressed[ShadowKey_C]) {
                             SetClipboardText(text);
                         }
                     }
                 }
-                if (g_Ctx.KeyPressed['V'] && !isReadOnly) {
+                if (g_Ctx.KeyPressed[ShadowKey_V] && !isReadOnly) {
                     std::string clip = GetClipboardText();
                     if (!clip.empty()) {
                         std::string filtered;
                         for (char c : clip) {
-                            if (c < 32 || c >= 127) continue;
+                            if (static_cast<unsigned char>(c) < ASCII_PRINTABLE_MIN || static_cast<unsigned char>(c) >= ASCII_PRINTABLE_MAX) continue;
                             if (flags & ShadowInputTextFlags_CharsNoBlank) if (c == ' ' || c == '\t') continue;
                             if (flags & ShadowInputTextFlags_CharsUppercase) if (c >= 'a' && c <= 'z') c -= 32;
                             if (flags & ShadowInputTextFlags_CharsDecimal) if (!(c >= '0' && c <= '9') && c != '.' && c != '+' && c != '-' && c != '*' && c != '/') continue;
@@ -3662,45 +3752,45 @@ namespace Shadow {
                 }
             }
             else {
-                if (g_Ctx.KeyPressed[VK_LEFT]) {
+                if (g_Ctx.KeyPressed[ShadowKey_LeftArrow]) {
                     if (shiftDown) { if (g_Ctx.InputSelectionStart == -1) g_Ctx.InputSelectionStart = g_Ctx.InputCursorPos; }
                     else { g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1; }
                     if (g_Ctx.InputCursorPos > 0) g_Ctx.InputCursorPos--;
                     if (shiftDown) g_Ctx.InputSelectionEnd = g_Ctx.InputCursorPos;
                 }
-                if (g_Ctx.KeyPressed[VK_RIGHT]) {
+                if (g_Ctx.KeyPressed[ShadowKey_RightArrow]) {
                     if (shiftDown) { if (g_Ctx.InputSelectionStart == -1) g_Ctx.InputSelectionStart = g_Ctx.InputCursorPos; }
                     else { g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1; }
                     if (g_Ctx.InputCursorPos < static_cast<int>(text.size())) g_Ctx.InputCursorPos++;
                     if (shiftDown) g_Ctx.InputSelectionEnd = g_Ctx.InputCursorPos;
                 }
-                if (g_Ctx.KeyPressed[VK_BACK] && !isReadOnly) {
+                if (g_Ctx.KeyPressed[ShadowKey_Backspace] && !isReadOnly) {
                     if (!DeleteSelection() && g_Ctx.InputCursorPos > 0) {
                         text.erase(g_Ctx.InputCursorPos - 1, 1);
                         g_Ctx.InputCursorPos--;
                         valueChanged = true;
                     }
                 }
-                if (g_Ctx.KeyPressed[VK_DELETE] && !isReadOnly) {
+                if (g_Ctx.KeyPressed[ShadowKey_Delete] && !isReadOnly) {
                     if (!DeleteSelection() && g_Ctx.InputCursorPos < static_cast<int>(text.size())) {
                         text.erase(g_Ctx.InputCursorPos, 1);
                         valueChanged = true;
                     }
                 }
-                if (g_Ctx.KeyPressed[VK_HOME]) {
+                if (g_Ctx.KeyPressed[ShadowKey_Home]) {
                     if (shiftDown) { if (g_Ctx.InputSelectionStart == -1) g_Ctx.InputSelectionStart = g_Ctx.InputCursorPos; }
                     else { g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1; }
                     g_Ctx.InputCursorPos = 0;
                     if (shiftDown) g_Ctx.InputSelectionEnd = g_Ctx.InputCursorPos;
                 }
-                if (g_Ctx.KeyPressed[VK_END]) {
+                if (g_Ctx.KeyPressed[ShadowKey_End]) {
                     if (shiftDown) { if (g_Ctx.InputSelectionStart == -1) g_Ctx.InputSelectionStart = g_Ctx.InputCursorPos; }
                     else { g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1; }
                     g_Ctx.InputCursorPos = static_cast<int>(text.size());
                     if (shiftDown) g_Ctx.InputSelectionEnd = g_Ctx.InputCursorPos;
                 }
-                if (g_Ctx.KeyPressed[VK_RETURN] || g_Ctx.KeyPressed[VK_ESCAPE]) {
-                    if (g_Ctx.KeyPressed[VK_ESCAPE] && (flags & ShadowInputTextFlags_EscapeClearsAll)) {
+                if (g_Ctx.KeyPressed[ShadowKey_Enter] || g_Ctx.KeyPressed[ShadowKey_KeypadEnter] || g_Ctx.KeyPressed[ShadowKey_Escape]) {
+                    if (g_Ctx.KeyPressed[ShadowKey_Escape] && (flags & ShadowInputTextFlags_EscapeClearsAll)) {
                         if (!text.empty() && !isReadOnly) {
                             text.clear();
                             g_Ctx.InputCursorPos = 0;
@@ -4120,9 +4210,7 @@ namespace Shadow {
 
         auto FlushLine = [&](bool addSpacing) {
             if (!currentLine.empty()) {
-                int size_needed = WideCharToMultiByte(CP_UTF8, 0, currentLine.c_str(), static_cast<int>(currentLine.size()), nullptr, 0, nullptr, nullptr);
-                std::string utf8Line(size_needed, 0);
-                WideCharToMultiByte(CP_UTF8, 0, currentLine.c_str(), static_cast<int>(currentLine.size()), &utf8Line[0], size_needed, nullptr, nullptr);
+                std::string utf8Line = ToUTF8(currentLine);
 
                 if (IsRectVisible(g_Ctx.Cursor, { currentLineWidth, g_Ctx.ItemHeight })) {
                     GetWindowDrawList()->AddText({ g_Ctx.Cursor.x, g_Ctx.Cursor.y + g_Ctx.Style.FramePadding.y }, drawColor, utf8Line);
@@ -4296,7 +4384,7 @@ namespace Shadow {
     inline void NewFrame() {
         // 高精度时钟接管长按连发脉冲触发
         if (g_Ctx.Style.KeyRepeatRate > 0.0f) {
-            for (int vk = 0; vk < 256; ++vk) {
+            for (int vk = 0; vk < ShadowKey_COUNT; ++vk) {
                 if (g_Ctx.KeyStates[vk]) {
                     double t = g_Ctx.RealTimeSeconds - g_Ctx.KeyPressTime[vk];
                     double t_prev = t - g_Ctx.DeltaTime;
@@ -4319,6 +4407,7 @@ namespace Shadow {
         }
 
         g_Ctx.FrameCount++;
+        g_Ctx.MouseCursor = ShadowMouseCursor_Arrow;
 
         g_Ctx.ActiveIdPreviousFrame = g_Ctx.ActiveId;
         if (!g_Ctx.MouseDown && !g_Ctx.RightMouseDown && !g_Ctx.MiddleMouseDown && g_Ctx.ActiveInputId == 0 && g_Ctx.AssigningHotkey == nullptr && g_Ctx.DraggingSliderId == 0) {
@@ -4646,6 +4735,10 @@ namespace Shadow {
             g_Ctx.WindowSize.x = std::clamp(g_Ctx.ResizeStartSize.x + delta.x, min_x, max_x);
             g_Ctx.WindowSize.y = std::clamp(g_Ctx.ResizeStartSize.y + delta.y, min_y, max_y);
             if (!g_Ctx.MouseDown) g_Ctx.IsResizing = false;
+        }
+
+        if (!isOtherDragging && (g_Ctx.IsResizing || (g_Ctx.IsHoveringResize && (g_Ctx.HoveredWindowId == id || g_Ctx.HoveredWindowId == 0) && !hasPopupOpen))) {
+            g_Ctx.MouseCursor = ShadowMouseCursor_ResizeNWSE;
         }
 
         GetWindowDrawList()->AddRectFilled(g_Ctx.WindowPos, g_Ctx.WindowSize, GetColor(GuiCol_WindowBg), g_Ctx.Style.WindowRounding);
@@ -5914,12 +6007,12 @@ namespace Shadow {
         }
 
         if (!disabled && g_Ctx.FocusedSliderId == id) {
-            if (g_Ctx.KeyPressed[VK_LEFT]) {
+            if (g_Ctx.KeyPressed[ShadowKey_LeftArrow]) {
                 float modifyVal = *value - (step > 0.f ? step : (max_val - min_val) * g_Ctx.Style.SliderKeyboardStepRatio);
                 if (step > 0.f) modifyVal = std::round(modifyVal / step) * step;
                 *value = std::clamp(modifyVal, min_val, max_val);
             }
-            if (g_Ctx.KeyPressed[VK_RIGHT]) {
+            if (g_Ctx.KeyPressed[ShadowKey_RightArrow]) {
                 float modifyVal = *value + (step > 0.f ? step : (max_val - min_val) * g_Ctx.Style.SliderKeyboardStepRatio);
                 if (step > 0.f) modifyVal = std::round(modifyVal / step) * step;
                 *value = std::clamp(modifyVal, min_val, max_val);
@@ -6290,7 +6383,7 @@ namespace Shadow {
         GetWindowDrawList()->AddRectFilled(btnPos, btnSize, bgColor, g_Ctx.Style.FrameRounding);
         GetWindowDrawList()->AddText({ btnPos.x + g_Ctx.Style.FramePadding.x, btnPos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, keyName);
 
-        return *hotkey != 0 && g_Ctx.KeyStates[*hotkey];
+        return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && g_Ctx.KeyStates[*hotkey];
     }
 
     inline void HotKey(std::string_view name, int* hotkey, bool* is_active, HotkeyMode* hotkey_mode, ShadowHotkeyFlags flags = ShadowHotkeyFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
@@ -6414,11 +6507,12 @@ namespace Shadow {
         EndPopup();
         PopStyleVar();
 
+        bool validKey = (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT);
         switch (*hotkey_mode) {
         case HotkeyMode::None:      *is_active = false; break;
-        case HotkeyMode::HoldOn:    *is_active = (*hotkey != 0) && g_Ctx.KeyStates[*hotkey]; break;
-        case HotkeyMode::HoldOff:   *is_active = (*hotkey != 0) && !g_Ctx.KeyStates[*hotkey]; break;
-        case HotkeyMode::ToggleOn:  *is_active = (*hotkey != 0) && g_Ctx.HotkeyToggles[*hotkey]; break;
+        case HotkeyMode::HoldOn:    *is_active = validKey && g_Ctx.KeyStates[*hotkey]; break;
+        case HotkeyMode::HoldOff:   *is_active = validKey && !g_Ctx.KeyStates[*hotkey]; break;
+        case HotkeyMode::ToggleOn:  *is_active = validKey && g_Ctx.HotkeyToggles[*hotkey]; break;
         case HotkeyMode::AlwaysOn:  *is_active = true; break;
         }
 

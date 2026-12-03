@@ -4,6 +4,8 @@
 
 #include "../../external/MinHook/include/MinHook.h"
 #include "../../src/Shadow.h"
+#include "../../src/Platform_Win32.h"
+#include "../../src/Platform_Win32_MinHook.h"
 #include "../../src/Backend_DX12.h"
 #include "../../src/Shadow_Demo.h"
 #include "../../misc/fonts/CangErShuYuanTi_W03.h"
@@ -86,7 +88,7 @@ namespace DX12Hook {
     }
 
     LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-        Shadow::ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
+        Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
         if (uMsg == WM_KEYDOWN && wParam == TOGGLE_MENU_KEY && !Shadow::g_Ctx.AssigningHotkey) {
             bool isFirstPress = ((HIWORD(lParam) & KF_REPEAT) == 0);
@@ -96,6 +98,14 @@ namespace DX12Hook {
         }
 
         if (g_ShowMenu || g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
+            if (uMsg == WM_SETCURSOR) {
+                if (Shadow::Win32_Input(hwnd, uMsg, wParam, lParam)) {
+                    return TRUE;
+                }
+                Shadow::ScopedWin32CursorBypass cursorBypass;
+                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
 
@@ -105,11 +115,11 @@ namespace DX12Hook {
                 if (vk == TOGGLE_MENU_KEY) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
-                if (Shadow::IsHotkeyRegistered(vk)) {
+                if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 if (Shadow::IsKeyAllowed(vk)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
@@ -118,12 +128,12 @@ namespace DX12Hook {
             }
 
             if (uMsg == WM_CHAR) {
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
                 return 0;
             }
 
             if (Shadow::IsMouseMessage(uMsg)) {
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 if (!Shadow::IsMouseMsgAllowed(uMsg)) {
                     if (uMsg == WM_INPUT) {
@@ -138,7 +148,7 @@ namespace DX12Hook {
             return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
         }
 
-        Shadow::Input(hwnd, uMsg, wParam, lParam);
+        Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
         return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
     }
 
@@ -196,7 +206,8 @@ namespace DX12Hook {
             }
 
             CreateRenderTarget(pSwapChain);
-            Shadow::DX12_Init(g_Hwnd, g_Device, g_CommandQueue, g_ActualBufferCount, g_ActualRtvFormat);
+            Shadow::Win32_Init(g_Hwnd);
+            Shadow::DX12_Init(g_Device, g_CommandQueue, g_ActualBufferCount, g_ActualRtvFormat);
         }
 
         if (!g_RenderTargetResources[0]) {
@@ -219,7 +230,15 @@ namespace DX12Hook {
                 WaitForSingleObject(g_FenceEvent, INFINITE);
             }
 
+            if (g_ShowMenu || g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
+                Shadow::GetIO().ConfigFlags &= ~Shadow::ShadowConfigFlags_NoMouseCursorChange;
+            }
+            else {
+                Shadow::GetIO().ConfigFlags |= Shadow::ShadowConfigFlags_NoMouseCursorChange;
+            }
+
             Shadow::SetAllowedKeys({ 'W', 'A', 'S', 'D', VK_SPACE });
+            Shadow::Win32_NewFrame();
             Shadow::DX12_NewFrame();
             Shadow::NewFrame();
             Shadow::UpdateAllHotkeyStates();
@@ -367,6 +386,7 @@ namespace DX12Hook {
 
 void InitializationThread(LPVOID lpParam) {
     if (MH_Initialize() != MH_OK) return;
+    Shadow::Win32_InstallCursorHooks();
     DX12Hook::HookDX12();
 }
 
@@ -379,6 +399,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         }
         break;
     case DLL_PROCESS_DETACH:
+        Shadow::Win32_UninstallCursorHooks();
         if (DX12Hook::g_Hwnd && DX12Hook::g_OriginalWndProc) {
             SetWindowLongPtr(DX12Hook::g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(DX12Hook::g_OriginalWndProc));
         }
@@ -387,6 +408,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
         DX12Hook::CleanupRenderTarget();
         Shadow::DX12_Shutdown();
+        Shadow::Win32_Shutdown();
 
         if (DX12Hook::g_CommandList) DX12Hook::g_CommandList->Release();
         for (UINT i = 0; i < DX12Hook::MAX_FRAME_CONTEXTS; ++i) {

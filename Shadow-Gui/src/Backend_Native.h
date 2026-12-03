@@ -630,8 +630,7 @@ namespace Shadow {
         if (LocalMousePos.X >= 0 && LocalMousePos.Y >= 0 &&
             LocalMousePos.X <= Viewport->GetSizeXY().X &&
             LocalMousePos.Y <= Viewport->GetSizeXY().Y) {
-            Shadow::g_Ctx.MousePos.x = static_cast<float>(LocalMousePos.X);
-            Shadow::g_Ctx.MousePos.y = static_cast<float>(LocalMousePos.Y);
+            Shadow::AddMousePosEvent(static_cast<float>(LocalMousePos.X), static_cast<float>(LocalMousePos.Y));
             return;
         }
 
@@ -640,65 +639,8 @@ namespace Shadow {
             FVector2D CursorPos = FSlateApplication::Get().GetCursorPos();
             FIntPoint DesktopPoint(FMath::RoundToInt(CursorPos.X), FMath::RoundToInt(CursorPos.Y));
             FVector2D ViewportLocalPos = Viewport->VirtualDesktopPixelToViewport(DesktopPoint);
-            Shadow::g_Ctx.MousePos.x = static_cast<float>(ViewportLocalPos.X);
-            Shadow::g_Ctx.MousePos.y = static_cast<float>(ViewportLocalPos.Y);
+            Shadow::AddMousePosEvent(static_cast<float>(ViewportLocalPos.X), static_cast<float>(ViewportLocalPos.Y));
         }
-    }
-
-    // 稳健键码映射函数 (保证英文字母/数字/功能键精确转换)
-    inline int32 Native_GetVirtualKey(const FKey& Key) {
-        // 0. 显式映射鼠标按键，确保与 Windows VK 码绝对一致
-        if (Key == EKeys::LeftMouseButton)   return VK_LBUTTON;
-        if (Key == EKeys::RightMouseButton)  return VK_RBUTTON;
-        if (Key == EKeys::MiddleMouseButton) return VK_MBUTTON;
-        if (Key == EKeys::ThumbMouseButton)  return VK_XBUTTON1;
-        if (Key == EKeys::ThumbMouseButton2) return VK_XBUTTON2;
-
-        // 1. 优先从 FInputKeyManager 获取官方映射
-        const uint32* KeyCode = nullptr;
-        const uint32* CharCode = nullptr;
-        FInputKeyManager::Get().GetCodesFromKey(Key, KeyCode, CharCode);
-        if (KeyCode && *KeyCode != 0) {
-            return static_cast<int32>(*KeyCode);
-        }
-        if (CharCode && *CharCode != 0) {
-            uint32 Code = *CharCode;
-            if (Code >= 'a' && Code <= 'z') {
-                Code = Code - 'a' + 'A';
-            }
-            return static_cast<int32>(Code);
-        }
-
-        // 2. 单字符键 (A~Z, 0~9) 兜底提取并转为标准虚拟键码
-        FString NameStr = Key.GetFName().ToString();
-        if (NameStr.Len() == 1) {
-            TCHAR Ch = NameStr[0];
-            if (Ch >= 'a' && Ch <= 'z') {
-                return static_cast<int32>(Ch - 'a' + 'A');
-            }
-            if ((Ch >= 'A' && Ch <= 'Z') || (Ch >= '0' && Ch <= '9')) {
-                return static_cast<int32>(Ch);
-            }
-        }
-
-        // 3. 常见控制键兜底
-        if (Key == EKeys::LeftControl || Key == EKeys::RightControl) return VK_CONTROL;
-        if (Key == EKeys::LeftShift || Key == EKeys::RightShift)     return VK_SHIFT;
-        if (Key == EKeys::LeftAlt || Key == EKeys::RightAlt)         return VK_MENU;
-        if (Key == EKeys::BackSpace) return VK_BACK;
-        if (Key == EKeys::Tab)       return VK_TAB;
-        if (Key == EKeys::Enter)     return VK_RETURN;
-        if (Key == EKeys::Escape)    return VK_ESCAPE;
-        if (Key == EKeys::SpaceBar)  return VK_SPACE;
-        if (Key == EKeys::Delete)    return VK_DELETE;
-        if (Key == EKeys::Home)      return VK_HOME;
-        if (Key == EKeys::End)       return VK_END;
-        if (Key == EKeys::Left)      return VK_LEFT;
-        if (Key == EKeys::Right)     return VK_RIGHT;
-        if (Key == EKeys::Up)        return VK_UP;
-        if (Key == EKeys::Down)      return VK_DOWN;
-
-        return 0;
     }
 
     // 后端生命周期绑定
@@ -731,9 +673,35 @@ namespace Shadow {
         // 每一帧持续同步修饰键（Ctrl、Shift、Alt），杜绝快捷键判断失灵
         if (FSlateApplication::IsInitialized()) {
             const FModifierKeysState& ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-            Shadow::g_Ctx.KeyStates[VK_CONTROL] = ModifierKeys.IsControlDown();
-            Shadow::g_Ctx.KeyStates[VK_SHIFT] = ModifierKeys.IsShiftDown();
-            Shadow::g_Ctx.KeyStates[VK_MENU] = ModifierKeys.IsAltDown();
+            if (ModifierKeys.IsControlDown()) {
+                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl]) {
+                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = true;
+                }
+            }
+            else {
+                Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = false;
+                Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl] = false;
+            }
+
+            if (ModifierKeys.IsShiftDown()) {
+                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightShift]) {
+                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = true;
+                }
+            }
+            else {
+                Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = false;
+                Shadow::g_Ctx.KeyStates[ShadowKey_RightShift] = false;
+            }
+
+            if (ModifierKeys.IsAltDown()) {
+                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt]) {
+                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = true;
+                }
+            }
+            else {
+                Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = false;
+                Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt] = false;
+            }
         }
 
         Shadow::g_Ctx.RealTimeSeconds = s_NativeRealTimeSeconds;
@@ -812,18 +780,163 @@ namespace Shadow {
         }
     }
 
+    // Native 后端透传按键列表与配置常量
+    inline std::vector<ShadowKey> s_NativeAllowedKeys;
+
+    inline void Native_SetAllowedKeys(const std::vector<ShadowKey>& keys) {
+        s_NativeAllowedKeys = keys;
+    }
+
+    inline bool Native_IsKeyAllowed(ShadowKey key) {
+        return std::find(s_NativeAllowedKeys.begin(), s_NativeAllowedKeys.end(), key) != s_NativeAllowedKeys.end();
+    }
+
+    // 稳健键码映射函数 (直接将 UE FKey 转换为平台无关 ShadowKey)
+    inline ShadowKey Native_GetShadowKey(const FKey& Key) {
+        if (Key == EKeys::LeftMouseButton)   return ShadowKey_MouseLeft;
+        if (Key == EKeys::RightMouseButton)  return ShadowKey_MouseRight;
+        if (Key == EKeys::MiddleMouseButton) return ShadowKey_MouseMiddle;
+        if (Key == EKeys::ThumbMouseButton)  return ShadowKey_MouseX1;
+        if (Key == EKeys::ThumbMouseButton2) return ShadowKey_MouseX2;
+
+        if (Key == EKeys::Tab)               return ShadowKey_Tab;
+        if (Key == EKeys::Left)              return ShadowKey_LeftArrow;
+        if (Key == EKeys::Right)             return ShadowKey_RightArrow;
+        if (Key == EKeys::Up)                return ShadowKey_UpArrow;
+        if (Key == EKeys::Down)              return ShadowKey_DownArrow;
+        if (Key == EKeys::PageUp)            return ShadowKey_PageUp;
+        if (Key == EKeys::PageDown)          return ShadowKey_PageDown;
+        if (Key == EKeys::Home)              return ShadowKey_Home;
+        if (Key == EKeys::End)               return ShadowKey_End;
+        if (Key == EKeys::Insert)            return ShadowKey_Insert;
+        if (Key == EKeys::Delete)            return ShadowKey_Delete;
+        if (Key == EKeys::BackSpace)         return ShadowKey_Backspace;
+        if (Key == EKeys::SpaceBar)          return ShadowKey_Space;
+        if (Key == EKeys::Enter)             return ShadowKey_Enter;
+        if (Key == EKeys::Escape)            return ShadowKey_Escape;
+
+        if (Key == EKeys::LeftControl)       return ShadowKey_LeftCtrl;
+        if (Key == EKeys::RightControl)      return ShadowKey_RightCtrl;
+        if (Key == EKeys::LeftShift)         return ShadowKey_LeftShift;
+        if (Key == EKeys::RightShift)        return ShadowKey_RightShift;
+        if (Key == EKeys::LeftAlt)           return ShadowKey_LeftAlt;
+        if (Key == EKeys::RightAlt)          return ShadowKey_RightAlt;
+        if (Key == EKeys::LeftCommand)       return ShadowKey_LeftSuper;
+        if (Key == EKeys::RightCommand)      return ShadowKey_RightSuper;
+        if (Key == EKeys::CapsLock)          return ShadowKey_CapsLock;
+        if (Key == EKeys::ScrollLock)        return ShadowKey_ScrollLock;
+        if (Key == EKeys::NumLock)           return ShadowKey_NumLock;
+        if (Key == EKeys::Pause)             return ShadowKey_Pause;
+
+        if (Key == EKeys::Zero)              return ShadowKey_0;
+        if (Key == EKeys::One)               return ShadowKey_1;
+        if (Key == EKeys::Two)               return ShadowKey_2;
+        if (Key == EKeys::Three)             return ShadowKey_3;
+        if (Key == EKeys::Four)              return ShadowKey_4;
+        if (Key == EKeys::Five)              return ShadowKey_5;
+        if (Key == EKeys::Six)               return ShadowKey_6;
+        if (Key == EKeys::Seven)             return ShadowKey_7;
+        if (Key == EKeys::Eight)             return ShadowKey_8;
+        if (Key == EKeys::Nine)              return ShadowKey_9;
+
+        if (Key == EKeys::A)                 return ShadowKey_A;
+        if (Key == EKeys::B)                 return ShadowKey_B;
+        if (Key == EKeys::C)                 return ShadowKey_C;
+        if (Key == EKeys::D)                 return ShadowKey_D;
+        if (Key == EKeys::E)                 return ShadowKey_E;
+        if (Key == EKeys::F)                 return ShadowKey_F;
+        if (Key == EKeys::G)                 return ShadowKey_G;
+        if (Key == EKeys::H)                 return ShadowKey_H;
+        if (Key == EKeys::I)                 return ShadowKey_I;
+        if (Key == EKeys::J)                 return ShadowKey_J;
+        if (Key == EKeys::K)                 return ShadowKey_K;
+        if (Key == EKeys::L)                 return ShadowKey_L;
+        if (Key == EKeys::M)                 return ShadowKey_M;
+        if (Key == EKeys::N)                 return ShadowKey_N;
+        if (Key == EKeys::O)                 return ShadowKey_O;
+        if (Key == EKeys::P)                 return ShadowKey_P;
+        if (Key == EKeys::Q)                 return ShadowKey_Q;
+        if (Key == EKeys::R)                 return ShadowKey_R;
+        if (Key == EKeys::S)                 return ShadowKey_S;
+        if (Key == EKeys::T)                 return ShadowKey_T;
+        if (Key == EKeys::U)                 return ShadowKey_U;
+        if (Key == EKeys::V)                 return ShadowKey_V;
+        if (Key == EKeys::W)                 return ShadowKey_W;
+        if (Key == EKeys::X)                 return ShadowKey_X;
+        if (Key == EKeys::Y)                 return ShadowKey_Y;
+        if (Key == EKeys::Z)                 return ShadowKey_Z;
+
+        if (Key == EKeys::F1)                return ShadowKey_F1;
+        if (Key == EKeys::F2)                return ShadowKey_F2;
+        if (Key == EKeys::F3)                return ShadowKey_F3;
+        if (Key == EKeys::F4)                return ShadowKey_F4;
+        if (Key == EKeys::F5)                return ShadowKey_F5;
+        if (Key == EKeys::F6)                return ShadowKey_F6;
+        if (Key == EKeys::F7)                return ShadowKey_F7;
+        if (Key == EKeys::F8)                return ShadowKey_F8;
+        if (Key == EKeys::F9)                return ShadowKey_F9;
+        if (Key == EKeys::F10)               return ShadowKey_F10;
+        if (Key == EKeys::F11)               return ShadowKey_F11;
+        if (Key == EKeys::F12)               return ShadowKey_F12;
+
+        if (Key == EKeys::NumPadZero)        return ShadowKey_Keypad0;
+        if (Key == EKeys::NumPadOne)         return ShadowKey_Keypad1;
+        if (Key == EKeys::NumPadTwo)         return ShadowKey_Keypad2;
+        if (Key == EKeys::NumPadThree)       return ShadowKey_Keypad3;
+        if (Key == EKeys::NumPadFour)        return ShadowKey_Keypad4;
+        if (Key == EKeys::NumPadFive)        return ShadowKey_Keypad5;
+        if (Key == EKeys::NumPadSix)         return ShadowKey_Keypad6;
+        if (Key == EKeys::NumPadSeven)       return ShadowKey_Keypad7;
+        if (Key == EKeys::NumPadEight)       return ShadowKey_Keypad8;
+        if (Key == EKeys::NumPadNine)        return ShadowKey_Keypad9;
+        if (Key == EKeys::Decimal)           return ShadowKey_KeypadDecimal;
+        if (Key == EKeys::Divide)            return ShadowKey_KeypadDivide;
+        if (Key == EKeys::Multiply)          return ShadowKey_KeypadMultiply;
+        if (Key == EKeys::Subtract)          return ShadowKey_KeypadSubtract;
+        if (Key == EKeys::Add)               return ShadowKey_KeypadAdd;
+
+        if (Key == EKeys::Apostrophe)        return ShadowKey_Apostrophe;
+        if (Key == EKeys::Comma)             return ShadowKey_Comma;
+        if (Key == EKeys::Hyphen)            return ShadowKey_Minus;
+        if (Key == EKeys::Period)            return ShadowKey_Period;
+        if (Key == EKeys::Slash)             return ShadowKey_Slash;
+        if (Key == EKeys::Semicolon)         return ShadowKey_Semicolon;
+        if (Key == EKeys::Equals)            return ShadowKey_Equal;
+        if (Key == EKeys::LeftBracket)       return ShadowKey_LeftBracket;
+        if (Key == EKeys::Backslash)         return ShadowKey_Backslash;
+        if (Key == EKeys::RightBracket)      return ShadowKey_RightBracket;
+        if (Key == EKeys::Tilde)             return ShadowKey_GraveAccent;
+
+        // 单字符键名兜底映射
+        FString NameStr = Key.GetFName().ToString();
+        if (NameStr.Len() == 1) {
+            TCHAR Ch = NameStr[0];
+            if (Ch >= 'a' && Ch <= 'z') {
+                return ShadowKey_A + static_cast<ShadowKey>(Ch - 'a');
+            }
+            if (Ch >= 'A' && Ch <= 'Z') {
+                return ShadowKey_A + static_cast<ShadowKey>(Ch - 'A');
+            }
+            if (Ch >= '0' && Ch <= '9') {
+                return ShadowKey_0 + static_cast<ShadowKey>(Ch - '0');
+            }
+        }
+
+        return ShadowKey_None;
+    }
+
     // 原生统一输入处理实现
     inline bool Native_InputKey(const FInputKeyEventArgs& EventArgs, bool bMenuOpen) {
-        int32 WinVK = Native_GetVirtualKey(EventArgs.Key);
+        ShadowKey key = Native_GetShadowKey(EventArgs.Key);
 
         // 菜单关闭时，响应已注册的全局热键状态更新并放行给游戏
         if (!bMenuOpen) {
-            if (WinVK != 0 && WinVK < 256 && IsHotkeyRegistered(WinVK)) {
+            if (key != ShadowKey_None && IsHotkeyRegistered(key)) {
                 if (EventArgs.Event == IE_Pressed || EventArgs.Event == IE_Repeat) {
-                    HandleKeyDown(WinVK, EventArgs.Event == IE_Repeat);
+                    Shadow::AddKeyEvent(key, true, EventArgs.Event == IE_Repeat);
                 }
                 else if (EventArgs.Event == IE_Released) {
-                    HandleKeyUp(WinVK);
+                    Shadow::AddKeyEvent(key, false);
                 }
             }
             return false;
@@ -832,9 +945,35 @@ namespace Shadow {
         // 同步修饰键
         if (FSlateApplication::IsInitialized()) {
             const FModifierKeysState& ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-            Shadow::g_Ctx.KeyStates[VK_CONTROL] = ModifierKeys.IsControlDown();
-            Shadow::g_Ctx.KeyStates[VK_SHIFT] = ModifierKeys.IsShiftDown();
-            Shadow::g_Ctx.KeyStates[VK_MENU] = ModifierKeys.IsAltDown();
+            if (ModifierKeys.IsControlDown()) {
+                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl]) {
+                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = true;
+                }
+            }
+            else {
+                Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = false;
+                Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl] = false;
+            }
+
+            if (ModifierKeys.IsShiftDown()) {
+                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightShift]) {
+                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = true;
+                }
+            }
+            else {
+                Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = false;
+                Shadow::g_Ctx.KeyStates[ShadowKey_RightShift] = false;
+            }
+
+            if (ModifierKeys.IsAltDown()) {
+                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt]) {
+                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = true;
+                }
+            }
+            else {
+                Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = false;
+                Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt] = false;
+            }
         }
 
         bool bIsMouseKey = (EventArgs.Key == EKeys::LeftMouseButton ||
@@ -845,95 +984,40 @@ namespace Shadow {
 
         // 鼠标按键处理
         if (bIsMouseKey) {
+            ShadowMouseButton mouseBtn = ShadowMouseButton_Left;
+            if (EventArgs.Key == EKeys::RightMouseButton)       mouseBtn = ShadowMouseButton_Right;
+            else if (EventArgs.Key == EKeys::MiddleMouseButton) mouseBtn = ShadowMouseButton_Middle;
+            else if (EventArgs.Key == EKeys::ThumbMouseButton)  mouseBtn = 3;
+            else if (EventArgs.Key == EKeys::ThumbMouseButton2) mouseBtn = 4;
+
             if (EventArgs.Event == IE_Pressed || EventArgs.Event == IE_DoubleClick) {
                 Native_UpdateMousePos(EventArgs.Viewport);
-
-                // 先由 HandleKeyDown 处理；若当前处于分配热键状态，绑定成功后返回 true，直接吞掉本次点击
-                bool bKeyAssigned = (WinVK != 0 && WinVK < 256) ? HandleKeyDown(WinVK) : false;
-                if (bKeyAssigned) {
-                    return true;
-                }
-
-                if (EventArgs.Key == EKeys::LeftMouseButton) {
-                    bool wasDown = Shadow::g_Ctx.MouseDown;
-                    Shadow::g_Ctx.MouseDown = true;
-                    if (!wasDown) {
-                        Shadow::g_Ctx.MouseClicked = true;
-                    }
-                }
-                else if (EventArgs.Key == EKeys::RightMouseButton) {
-                    bool wasDown = Shadow::g_Ctx.RightMouseDown;
-                    Shadow::g_Ctx.RightMouseDown = true;
-                    if (!wasDown) {
-                        Shadow::g_Ctx.RightMouseClicked = true;
-                    }
-                }
-                else if (EventArgs.Key == EKeys::MiddleMouseButton) {
-                    bool wasDown = Shadow::g_Ctx.MiddleMouseDown;
-                    Shadow::g_Ctx.MiddleMouseDown = true;
-                    if (!wasDown) {
-                        Shadow::g_Ctx.MiddleMouseClicked = true;
-                    }
-                }
+                Shadow::AddMouseButtonEvent(mouseBtn, true);
             }
             else if (EventArgs.Event == IE_Released) {
-                if (WinVK != 0 && WinVK < 256) {
-                    HandleKeyUp(WinVK);
-                }
-
-                if (EventArgs.Key == EKeys::LeftMouseButton) {
-                    Shadow::g_Ctx.MouseDown = false;
-                    Shadow::g_Ctx.IsDragging = false;
-                    Shadow::g_Ctx.IsResizing = false;
-                }
-                else if (EventArgs.Key == EKeys::RightMouseButton) {
-                    Shadow::g_Ctx.RightMouseDown = false;
-                }
-                else if (EventArgs.Key == EKeys::MiddleMouseButton) {
-                    Shadow::g_Ctx.MiddleMouseDown = false;
-                }
+                Shadow::AddMouseButtonEvent(mouseBtn, false);
             }
 
             return true;
         }
 
         // 键盘按键与连击事件处理
-        if (WinVK != 0 && WinVK < 256) {
+        if (key != ShadowKey_None) {
             if (EventArgs.Event == IE_Pressed || EventArgs.Event == IE_Repeat) {
                 bool isRepeat = (EventArgs.Event == IE_Repeat);
-                bool bKeyAssigned = HandleKeyDown(WinVK, isRepeat);
-                if (WinVK == VK_LCONTROL || WinVK == VK_RCONTROL) HandleKeyDown(VK_CONTROL, isRepeat);
-                if (WinVK == VK_LSHIFT || WinVK == VK_RSHIFT) HandleKeyDown(VK_SHIFT, isRepeat);
-                if (WinVK == VK_LMENU || WinVK == VK_RMENU) HandleKeyDown(VK_MENU, isRepeat);
-
-                if (bKeyAssigned) {
+                if (Shadow::AddKeyEvent(key, true, isRepeat)) {
                     return true;
                 }
 
-                if (IsKeyAllowed(WinVK)) {
+                if (Native_IsKeyAllowed(key)) {
                     return false;
                 }
                 return true;
             }
             else if (EventArgs.Event == IE_Released) {
-                HandleKeyUp(WinVK);
-                if (WinVK == VK_LCONTROL || WinVK == VK_RCONTROL) {
-                    if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().GetModifierKeys().IsControlDown()) {
-                        HandleKeyUp(VK_CONTROL);
-                    }
-                }
-                if (WinVK == VK_LSHIFT || WinVK == VK_RSHIFT) {
-                    if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().GetModifierKeys().IsShiftDown()) {
-                        HandleKeyUp(VK_SHIFT);
-                    }
-                }
-                if (WinVK == VK_LMENU || WinVK == VK_RMENU) {
-                    if (FSlateApplication::IsInitialized() && !FSlateApplication::Get().GetModifierKeys().IsAltDown()) {
-                        HandleKeyUp(VK_MENU);
-                    }
-                }
+                Shadow::AddKeyEvent(key, false);
 
-                if (IsKeyAllowed(WinVK)) {
+                if (Native_IsKeyAllowed(key)) {
                     return false;
                 }
                 return true;
@@ -944,13 +1028,19 @@ namespace Shadow {
     }
 
     inline bool Native_InputAxis(FViewport* InViewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad, bool bMenuOpen) {
+        (void)InViewport;
+        (void)InputDevice;
+        (void)DeltaTime;
+        (void)NumSamples;
+        (void)bGamepad;
+
         if (!bMenuOpen) {
             return false;
         }
 
         // 鼠标滚轮响应
         if (Key == EKeys::MouseWheelAxis) {
-            Shadow::g_Ctx.MouseWheel += Delta;
+            Shadow::AddMouseWheelEvent(Delta);
             return true;
         }
 
@@ -958,13 +1048,16 @@ namespace Shadow {
     }
 
     inline bool Native_InputChar(FViewport* InViewport, int32 ControllerId, TCHAR Character, bool bMenuOpen) {
+        (void)InViewport;
+        (void)ControllerId;
+
         if (!bMenuOpen) {
             return false;
         }
 
         // 传递可打印字符
         if (Character >= NATIVE_MIN_PRINTABLE_CHAR && Character <= NATIVE_MAX_PRINTABLE_CHAR) {
-            Shadow::g_Ctx.InputChars.push_back(static_cast<char>(Character));
+            Shadow::AddInputCharacter(static_cast<unsigned int>(Character));
         }
 
         return true;

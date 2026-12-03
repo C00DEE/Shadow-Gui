@@ -6,6 +6,8 @@
 #include "../../external/CppSDK/SDK/CoreUObject_classes.hpp"
 #include "../../external/CppSDK/SDK/Engine_classes.hpp"
 #include "../../src/Shadow.h"
+#include "../../src/Platform_Win32.h"
+#include "../../src/Platform_Win32_MinHook.h"
 #include "../../src/Backend_Dumper7.h"
 #include "../../src/Shadow_Demo.h"
 #include "../../examples/legacy/Example.h"
@@ -39,7 +41,7 @@ namespace Hook {
 
     LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
         // 始终处理全局热键（菜单打开或关闭都需要）
-        Shadow::ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
+        Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
         // 菜单切换键处理（如果正在分配热键，则不切换菜单）
         if (uMsg == WM_KEYDOWN && wParam == keyMenu && !Shadow::g_Ctx.AssigningHotkey) {
@@ -50,6 +52,15 @@ namespace Hook {
         }
 
         if (bShowMenu || currentAlpha > MIN_VISIBLE_ALPHA) {
+            // 光标样式与可见性控制
+            if (uMsg == WM_SETCURSOR) {
+                if (Shadow::Win32_Input(hwnd, uMsg, wParam, lParam)) {
+                    return TRUE;
+                }
+                Shadow::ScopedWin32CursorBypass cursorBypass;
+                return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             // 键盘虚拟键消息处理
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
@@ -65,16 +76,16 @@ namespace Hook {
                 }
 
                 // 如果是已注册的全局热键，放行给游戏（热键状态已在 ProcessGlobalHotkeys 中更新）
-                if (Shadow::IsHotkeyRegistered(vk)) {
+                if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
                 // 先让框架处理按键（更新 KeyPressed, KeyStates 等）
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 // 如果是允许放行的按键，再转发给游戏
                 if (Shadow::IsKeyAllowed(vk)) {
-                    // 注意：这里不能再次调用 Shadow::Input，因为上面已经调用过了
+                    // 注意：这里不能再次调用 Shadow::Win32_Input，因为上面已经调用过了
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
@@ -84,13 +95,13 @@ namespace Hook {
 
             // 字符输入消息（WM_CHAR 的 wParam 为字符码而非 VK 虚拟键码，需单独处理）
             if (uMsg == WM_CHAR) {
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
                 return 0;
             }
 
             // 仅拦截真正属于鼠标的消息，非鼠标系统消息（WM_PAINT/WM_CLOSE/WM_SYSCOMMAND/WM_ACTIVATE 等）必须放行
             if (Shadow::IsMouseMessage(uMsg)) {
-                Shadow::Input(hwnd, uMsg, wParam, lParam);
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 // 如果是鼠标消息，且不在白名单里，直接阻塞
                 if (!Shadow::IsMouseMsgAllowed(uMsg)) {
@@ -108,7 +119,7 @@ namespace Hook {
         }
 
         // 菜单关闭时，也要处理输入以更新全局鼠标状态
-        Shadow::Input(hwnd, uMsg, wParam, lParam);
+        Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
         return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
     }
 
@@ -118,7 +129,15 @@ namespace Hook {
     void __fastcall hkPostRender(SDK::UGameViewportClient* rcx, SDK::UCanvas* canvas) {
         oPostRender(rcx, canvas);
 
+        if (bShowMenu || currentAlpha > MIN_VISIBLE_ALPHA) {
+            Shadow::GetIO().ConfigFlags &= ~Shadow::ShadowConfigFlags_NoMouseCursorChange;
+        }
+        else {
+            Shadow::GetIO().ConfigFlags |= Shadow::ShadowConfigFlags_NoMouseCursorChange;
+        }
+
         Shadow::SetAllowedKeys({ 'W', 'A', 'S', 'D', VK_SPACE }); // 放行常用移动按键
+        Shadow::Win32_NewFrame();
         Shadow::Dumper7_NewFrame(canvas);
         Shadow::NewFrame();
         Shadow::UpdateAllHotkeyStates();
@@ -146,7 +165,7 @@ namespace Hook {
             */
 
             /*
-			Shadow::PushTextPixelSnap(true);
+            Shadow::PushTextPixelSnap(true);
             Shadow::StyleColorsDark();
             Shadow::PushFont(Shadow::DefaultFont, G_SIZE);
             Example::DrawGUI(); // 不知道为啥在某些游戏会杀死FPS，不过标准控件并没有问题。
@@ -157,11 +176,11 @@ namespace Hook {
             }
             */
 
-			// Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03));
+            // Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03));
 
             // Shadow::StyleColorsOcean();
             // Shadow::PushFont(font, G_SIZE);
-			// Shadow::DefaultFont = font;
+            // Shadow::DefaultFont = font;
 
             // Shadow::PushFont(font, 1.5f);
             Shadow::PushTextPixelSnap();
@@ -175,7 +194,7 @@ namespace Hook {
             // Shadow::PushFont(Shadow::DefaultFont, G_SIZE);
             // Example_Nav::DrawGUI();
             // Shadow::PopFont();
-			// Shadow::PopTextPixelSnap();
+            // Shadow::PopTextPixelSnap();
 
             // bInit = true;
 
@@ -187,7 +206,7 @@ namespace Hook {
             drawList->AddRectFilled({ 150.f, 150.f }, { 200.f, 100.f }, { 1.f, 1.f, 1.f, 1.f });   // 3. 中间矩形连接两端
             */
 
-			// 圆角填充矩形和圆角矩形边框测试
+            // 圆角填充矩形和圆角矩形边框测试
             /*
             drawList->AddRectFilled({ 150.f, 150.f }, { 200.f, 100.f }, { 1.f, 1.f, 1.f, 0.5f }, 55.f, Shadow::ShadowDrawFlags_RoundCornersTop);
             drawList->AddRectFilled({ 550.f, 150.f }, { 200.f, 100.f }, { 1.f, 0.f, 0.f, 0.25f }, 25.f, Shadow::ShadowDrawFlags_RoundCornersLeft);
@@ -198,7 +217,7 @@ namespace Hook {
             drawList->AddRectFilled({ 550.f, 350.f }, { 200.f, 100.f }, { 1.f, 0.f, 0.f, 0.25f });
             drawList->AddRectFilled({ 1050.f, 350.f }, { 200.f, 100.f }, { 1.f, 0.f, 0.f, 1.f }, 0.f);
 
-			drawList->AddRect({ 150.f, 550.f }, { 200.f, 100.f }, { 1.f, 1.f, 1.f, 0.5f }, 1.f, 55.f, Shadow::ShadowDrawFlags_RoundCornersTop);
+            drawList->AddRect({ 150.f, 550.f }, { 200.f, 100.f }, { 1.f, 1.f, 1.f, 0.5f }, 1.f, 55.f, Shadow::ShadowDrawFlags_RoundCornersTop);
             drawList->AddRect({ 550.f, 550.f }, { 200.f, 100.f }, { 1.f, 0.f, 0.f, 0.25f }, 1.f, 25.f, Shadow::ShadowDrawFlags_RoundCornersLeft);
             drawList->AddRect({ 1050.f, 550.f }, { 200.f, 100.f }, { 1.f, 0.f, 0.f, 1.f }, 1.f, 5.f, Shadow::ShadowDrawFlags_RoundCornersBottom);
             drawList->AddRect({ 1550.f, 550.f }, { 200.f, 100.f }, { 1.f, 0.f, 0.f, 1.f }, 1.f, 10.f);
@@ -237,6 +256,7 @@ namespace Hook {
     void HookWndProc() {
         EnumWindows(EnumWindowsProc, 0);
         if (g_hwnd) {
+            Shadow::Win32_Init(g_hwnd);
             oWndProc = (WNDPROC)SetWindowLongPtr(g_hwnd, GWLP_WNDPROC, (LONG_PTR)WndProcHook);
         }
     }
@@ -258,6 +278,7 @@ namespace Hook {
 
 void MT(LPVOID lpParam) {
     if (MH_Initialize() != MH_OK) return;
+    Shadow::Win32_InstallCursorHooks();
     Hook::StartAllHooks();
 }
 
@@ -270,6 +291,8 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         }
         break;
     case DLL_PROCESS_DETACH:
+        Shadow::Win32_UninstallCursorHooks();
+        Shadow::Win32_Shutdown();
         if (Hook::g_hwnd && Hook::oWndProc) {
             SetWindowLongPtr(Hook::g_hwnd, GWLP_WNDPROC, (LONG_PTR)Hook::oWndProc);
         }

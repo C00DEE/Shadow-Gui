@@ -43,14 +43,14 @@
     <Filter Include="Shadow-Gui\misc\textures">
       <UniqueIdentifier>{eff9bb65-40b4-4083-81e2-d9a52987fb9e}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Shadow-Gui\examples\desktop">
-      <UniqueIdentifier>{06104a05-b06b-4783-9054-5c3293bb3476}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Shadow-Gui\examples\dll">
       <UniqueIdentifier>{7492f9d9-fd28-42fd-b842-6175bfcc3a61}</UniqueIdentifier>
     </Filter>
     <Filter Include="Shadow-Gui\examples\legacy">
       <UniqueIdentifier>{79a88d8c-9d56-47e5-b3cd-b20b557eccdb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shadow-Gui\examples\ue">
+      <UniqueIdentifier>{06104a05-b06b-4783-9054-5c3293bb3476}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -78,9 +78,6 @@
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp">
       <Filter>Shadow-Gui\external\CppSDK\SDK</Filter>
     </ClCompile>
-    <ClCompile Include="examples\desktop\ZClientViewport.cpp">
-      <Filter>Shadow-Gui\examples\desktop</Filter>
-    </ClCompile>
     <ClCompile Include="examples\dll\dllmain_Dumper7.cpp">
       <Filter>Shadow-Gui\examples\dll</Filter>
     </ClCompile>
@@ -95,6 +92,9 @@
     </ClCompile>
     <ClCompile Include="examples\dll\dllmain_Vulkan.cpp">
       <Filter>Shadow-Gui\examples\dll</Filter>
+    </ClCompile>
+    <ClCompile Include="examples\ue\ZClientViewport.cpp">
+      <Filter>Shadow-Gui\examples\ue</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -167,8 +167,14 @@
     <ClInclude Include="examples\legacy\Example_Nav.h">
       <Filter>Shadow-Gui\examples\legacy</Filter>
     </ClInclude>
-    <ClInclude Include="examples\desktop\ZClientViewport.h">
-      <Filter>Shadow-Gui\examples\desktop</Filter>
+    <ClInclude Include="src\Platform_Win32.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform_Win32_MinHook.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
+    <ClInclude Include="examples\ue\ZClientViewport.h">
+      <Filter>Shadow-Gui\examples\ue</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

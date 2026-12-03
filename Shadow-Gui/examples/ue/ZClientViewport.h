@@ -12,15 +12,18 @@ class WORLDLESS_API UZClientViewport : public UGameViewportClient
     GENERATED_BODY()
 
 public:
+    virtual void BeginDestroy() override;
     virtual void PostRender(UCanvas* Canvas) override;
     virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
     virtual bool InputAxis(FViewport* InViewport, FInputDeviceId InputDevice, FKey Key, float Delta, float DeltaTime, int32 NumSamples, bool bGamepad) override;
     virtual bool InputChar(FViewport* InViewport, int32 ControllerId, TCHAR Character) override;
+    virtual EMouseCursor::Type GetCursor(FViewport* InViewport, int32 X, int32 Y) override;
 
     void SetMenuVisible(bool bVisible);
     bool IsMenuVisible() const { return bShowMenu; }
 
 private:
+    void EnsureWin32BackendInitialized();
     void UpdateMouseCursorState();
     void RenderShadowUI();
 
@@ -35,4 +38,7 @@ private:
 
     // 菜单开闭状态
     bool bShowMenu = true;
+
+    // 上一帧通知 Slate 的光标样式缓存
+    int32 LastSlateMouseCursor = -2;
 };

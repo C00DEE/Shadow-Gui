@@ -40,6 +40,13 @@ namespace Shadow {
         }
     }
 
+    inline std::string_view GetBackendPlatformName(BackendPlatform platform) {
+        switch (platform) {
+        case BackendPlatform::Win32: return "Win32";
+        default:                     return "None";
+        }
+    }
+
     // HelpMarker
     inline void HelpMarker(std::string_view desc, float TextWrap = 200.f) {
         Shadow::SameLine();
@@ -388,37 +395,37 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Hotkeys")) {
-                        static int hk_simple = 0;
+                        static int hk_simple = Shadow::ShadowKey_None;
 
-                        static int hk_advanced = 0x41; // 'A'
+                        static int hk_advanced = Shadow::ShadowKey_A; // 'A'
                         static bool hk_advanced_active = false;
                         static Shadow::HotkeyMode hk_advanced_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_notext = 0x41; // 'A'
+                        static int hk_notext = Shadow::ShadowKey_A; // 'A'
                         static bool hk_notext_active = false;
                         static Shadow::HotkeyMode hk_notext_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_noright = 0x41; // 'A'
+                        static int hk_noright = Shadow::ShadowKey_A; // 'A'
                         static bool hk_noright_active = false;
                         static Shadow::HotkeyMode hk_noright_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_nostate = 0x41; // 'A'
+                        static int hk_nostate = Shadow::ShadowKey_A; // 'A'
                         static bool hk_nostate_active = false;
                         static Shadow::HotkeyMode hk_nostate_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_notext_noright = 0x41; // 'A'
+                        static int hk_notext_noright = Shadow::ShadowKey_A; // 'A'
                         static bool hk_notext_noright_active = false;
                         static Shadow::HotkeyMode hk_notext_noright_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_notext_nostate = 0x41; // 'A'
+                        static int hk_notext_nostate = Shadow::ShadowKey_A; // 'A'
                         static bool hk_notext_nostate_active = false;
                         static Shadow::HotkeyMode hk_notext_nostate_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_noright_nostate = 0x41; // 'A'
+                        static int hk_noright_nostate = Shadow::ShadowKey_A; // 'A'
                         static bool hk_noright_nostate_active = false;
                         static Shadow::HotkeyMode hk_noright_nostate_mode = Shadow::HotkeyMode::ToggleOn;
 
-                        static int hk_all = 0x41; // 'A'
+                        static int hk_all = Shadow::ShadowKey_A; // 'A'
                         static bool hk_all_active = false;
                         static Shadow::HotkeyMode hk_all_mode = Shadow::HotkeyMode::ToggleOn;
 
@@ -656,6 +663,7 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Input Allowed Keys & Mouse")) {
+#if defined(SHADOW_HAS_PLATFORM_WIN32)
                         static bool allow_w = false;
                         static bool allow_a = false;
                         static bool allow_mouse = false;
@@ -674,6 +682,9 @@ namespace Shadow {
 
                         Shadow::Text(std::format("IsKeyAllowed('W'): {}", Shadow::IsKeyAllowed('W') ? "TRUE" : "FALSE"));
                         Shadow::Text(std::format("IsMouseMsgAllowed(WM_MOUSEMOVE): {}", Shadow::IsMouseMsgAllowed(WM_MOUSEMOVE) ? "TRUE" : "FALSE"));
+#else
+                        Shadow::TextDisabled("Win32 platform backend (Platform_Win32.h) is not included.");
+#endif
                     }
                     Shadow::TreePop();
 
@@ -1534,10 +1545,15 @@ namespace Shadow {
                         std::string screen_size_str = std::format("Screen: {} / {}", screen_w, screen_h);
                         Shadow::Text(screen_size_str);
 
-                        std::string_view backend_name = Shadow::GetBackendRendererName(IO.BackendRenderer);
-                        std::string backend_str = std::format("Backend Renderer: {} (ID: {})", backend_name, static_cast<int>(IO.BackendRenderer));
-                        Shadow::Text(backend_str);
+                        std::string_view renderer_name = Shadow::GetBackendRendererName(IO.BackendRenderer);
+                        std::string renderer_str = std::format("Backend Renderer: {} (ID: {})", renderer_name, static_cast<int>(IO.BackendRenderer));
+                        Shadow::Text(renderer_str);
                         Shadow::HelpMarker("using Shadow::GetIO().BackendRenderer.");
+
+                        std::string_view platform_name = Shadow::GetBackendPlatformName(IO.BackendPlatform);
+                        std::string platform_str = std::format("Backend Platform: {} (ID: {})", platform_name, static_cast<int>(IO.BackendPlatform));
+                        Shadow::Text(platform_str);
+                        Shadow::HelpMarker("using Shadow::GetIO().BackendPlatform.");
                     }
                     Shadow::TreePop();
 

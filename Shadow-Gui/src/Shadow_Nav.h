@@ -39,7 +39,7 @@ namespace Shadow {
             int TreeNodeStack = 0;
 
             // 按键连发计时：进入连发状态每 100ms 触发一次
-            double NextRepeatTime[256] = { 0.0 };
+            double NextRepeatTime[ShadowKey_COUNT] = { 0.0 };
             double RepeatDelay = 0.25; // 首次连击延迟 250ms
             double RepeatRate = 0.10;  // 连击频率 100ms
 
@@ -94,45 +94,69 @@ namespace Shadow {
 
             if (clippedWstr.empty()) return "";
 
-            int size_needed = WideCharToMultiByte(CP_UTF8, 0, clippedWstr.c_str(), static_cast<int>(clippedWstr.size()), nullptr, 0, nullptr, nullptr);
-            std::string result(size_needed, 0);
-            WideCharToMultiByte(CP_UTF8, 0, clippedWstr.c_str(), static_cast<int>(clippedWstr.size()), &result[0], size_needed, nullptr, nullptr);
-            return result;
+            return ToUTF8(clippedWstr);
         }
 
-        inline bool IsNavKey(int vk, bool allowRepeat = true) {
-            if (g_Ctx.KeyPressed[vk]) {
-                g_Nav.NextRepeatTime[vk] = g_Ctx.RealTimeSeconds + g_Nav.RepeatDelay;
-                return true;
-            }
-
-            if (!allowRepeat || !g_Ctx.KeyStates[vk]) {
+        inline bool IsNavKey(ShadowKey key, bool allowRepeat = true) {
+            if (key <= ShadowKey_None || key >= ShadowKey_COUNT) {
                 return false;
             }
 
-            if (g_Ctx.RealTimeSeconds >= g_Nav.NextRepeatTime[vk]) {
-                g_Nav.NextRepeatTime[vk] = g_Ctx.RealTimeSeconds + g_Nav.RepeatRate;
+            if (g_Ctx.KeyPressed[key]) {
+                g_Nav.NextRepeatTime[key] = g_Ctx.RealTimeSeconds + g_Nav.RepeatDelay;
+                return true;
+            }
+
+            if (!allowRepeat || !g_Ctx.KeyStates[key]) {
+                return false;
+            }
+
+            if (g_Ctx.RealTimeSeconds >= g_Nav.NextRepeatTime[key]) {
+                g_Nav.NextRepeatTime[key] = g_Ctx.RealTimeSeconds + g_Nav.RepeatRate;
                 return true;
             }
 
             return false;
         }
 
-        inline bool IsNavKeyJustPressed(int vk) {
-            return g_Ctx.KeyPressed[vk];
+        inline bool IsNavKeyJustPressed(ShadowKey key) {
+            if (key <= ShadowKey_None || key >= ShadowKey_COUNT) {
+                return false;
+            }
+            return g_Ctx.KeyPressed[key];
+        }
+
+        inline bool IsNavConfirmPressed() {
+            return IsNavKeyJustPressed(ShadowKey_Enter) || IsNavKeyJustPressed(ShadowKey_KeypadEnter);
+        }
+
+        inline bool IsNavConfirmDown() {
+            return g_Ctx.KeyStates[ShadowKey_Enter] || g_Ctx.KeyStates[ShadowKey_KeypadEnter];
+        }
+
+        inline void ConsumeNavConfirmPressed() {
+            g_Ctx.KeyPressed[ShadowKey_Enter] = false;
+            g_Ctx.KeyPressed[ShadowKey_KeypadEnter] = false;
+        }
+
+        inline void ConsumeNavConfirm() {
+            ConsumeNavConfirmPressed();
+            g_Ctx.KeyStates[ShadowKey_Enter] = false;
+            g_Ctx.KeyStates[ShadowKey_KeypadEnter] = false;
         }
 
         // 获取按键在当前帧的平滑移动量（支持点按细腻单步，长按平滑加速）
-        inline float GetNavKeyMoveDelta(int vk, float baseStep = 0.005f, float minSpeed = 0.15f, float maxSpeed = 2.0f, float accelDuration = 1.2f) {
-            if (!g_Ctx.KeyStates[vk]) return 0.0f;
+        inline float GetNavKeyMoveDelta(ShadowKey key, float baseStep = 0.005f, float minSpeed = 0.15f, float maxSpeed = 2.0f, float accelDuration = 1.2f) {
+            if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return 0.0f;
+            if (!g_Ctx.KeyStates[key]) return 0.0f;
 
             // 点按初次按下第一帧：直接触发细腻基础步长
-            if (g_Ctx.KeyPressed[vk]) {
+            if (g_Ctx.KeyPressed[key]) {
                 return baseStep;
             }
 
             // 长按状态检测
-            double pressTime = g_Ctx.KeyPressTime[vk];
+            double pressTime = g_Ctx.KeyPressTime[key];
             if (pressTime > 0.0) {
                 float holdDuration = static_cast<float>(g_Ctx.RealTimeSeconds - pressTime);
                 float delay = static_cast<float>(g_Nav.RepeatDelay);
@@ -368,7 +392,7 @@ namespace Shadow {
             bool visible = BeginItem(disabled, pos, size, isFocused);
 
             if (isFocused) {
-                if (IsNavKeyJustPressed(VK_RETURN)) {
+                if (IsNavConfirmPressed()) {
                     *value = !(*value);
                 }
             }
@@ -406,7 +430,7 @@ namespace Shadow {
 
             bool triggered = false;
             if (isFocused && !disabled) {
-                if (g_Ctx.KeyStates[VK_RETURN]) {
+                if (IsNavConfirmDown()) {
                     triggered = true;
                 }
             }
@@ -434,10 +458,10 @@ namespace Shadow {
                 g_Nav.CurrentItemConsumesLeftRight = true;
 
                 if (g_Nav.State != NavState::Interacting) {
-                    if (IsNavKey(VK_LEFT))  *value = std::clamp(*value - step, min_val, max_val);
-                    if (IsNavKey(VK_RIGHT)) *value = std::clamp(*value + step, min_val, max_val);
+                    if (IsNavKey(ShadowKey_LeftArrow))  *value = std::clamp(*value - step, min_val, max_val);
+                    if (IsNavKey(ShadowKey_RightArrow)) *value = std::clamp(*value + step, min_val, max_val);
 
-                    if (IsNavKeyJustPressed(VK_RETURN)) {
+                    if (IsNavConfirmPressed()) {
                         g_Nav.State = NavState::Interacting;
                         g_Nav.SliderInputBuf = std::format("{:.2f}", *value);
                     }
@@ -448,15 +472,15 @@ namespace Shadow {
                             g_Nav.SliderInputBuf += c;
                         }
                     }
-                    if (IsNavKeyJustPressed(VK_BACK)) {
+                    if (IsNavKeyJustPressed(ShadowKey_Backspace)) {
                         if (!g_Nav.SliderInputBuf.empty()) {
                             g_Nav.SliderInputBuf.pop_back();
                         }
                     }
-                    if (IsNavKeyJustPressed(VK_ESCAPE)) {
+                    if (IsNavKeyJustPressed(ShadowKey_Escape)) {
                         g_Nav.State = NavState::Browsing;
                     }
-                    if (IsNavKeyJustPressed(VK_RETURN)) {
+                    if (IsNavConfirmPressed()) {
                         if (!g_Nav.SliderInputBuf.empty()) {
                             float parsed = 0.f;
                             auto [ptr, ec] = std::from_chars(g_Nav.SliderInputBuf.data(), g_Nav.SliderInputBuf.data() + g_Nav.SliderInputBuf.size(), parsed);
@@ -521,7 +545,7 @@ namespace Shadow {
                 (g_Nav.ColumnStack[parentColIdx + 1].Id == id);
 
             if (isFocused && !disabled) {
-                if (IsNavKeyJustPressed(VK_RETURN)) {
+                if (IsNavConfirmPressed()) {
                     if (!isSubmenuOpen) {
                         g_Nav.ColumnStack.resize(parentColIdx + 1);
 
@@ -541,14 +565,12 @@ namespace Shadow {
                         isSubmenuOpen = true;
 
                         // 吞掉当前帧的回车事件，避免新激活子菜单的首个控件同帧触发
-                        g_Ctx.KeyPressed[VK_RETURN] = false;
-                        g_Ctx.KeyStates[VK_RETURN] = false;
+                        ConsumeNavConfirm();
                     }
                     else {
                         g_Nav.ActiveColumnIdx = parentColIdx + 1;
                         // 吞掉当前帧的回车事件
-                        g_Ctx.KeyPressed[VK_RETURN] = false;
-                        g_Ctx.KeyStates[VK_RETURN] = false;
+                        ConsumeNavConfirm();
                     }
                 }
             }
@@ -593,10 +615,10 @@ namespace Shadow {
                 g_Nav.CurrentItemConsumesLeftRight = true;
 
                 if (g_Nav.State != NavState::BindingKey) {
-                    if (IsNavKeyJustPressed(VK_LEFT))  g_Nav.SubFocus = 0;
-                    if (IsNavKeyJustPressed(VK_RIGHT)) g_Nav.SubFocus = 1;
+                    if (IsNavKeyJustPressed(ShadowKey_LeftArrow))  g_Nav.SubFocus = 0;
+                    if (IsNavKeyJustPressed(ShadowKey_RightArrow)) g_Nav.SubFocus = 1;
 
-                    if (IsNavKeyJustPressed(VK_RETURN)) {
+                    if (IsNavConfirmPressed()) {
                         if (g_Nav.SubFocus == 0) {
                             g_Nav.State = NavState::BindingKey;
                             g_Nav.HK_AssignTarget = hotkey;
@@ -608,11 +630,11 @@ namespace Shadow {
                     }
                 }
                 else {
-                    for (int vk = 1; vk < 256; ++vk) {
-                        if (vk == VK_RETURN) continue;
-                        if (g_Ctx.KeyPressed[vk]) {
-                            if (vk == VK_ESCAPE) *hotkey = 0;
-                            else *hotkey = vk;
+                    for (ShadowKey key = 1; key < ShadowKey_COUNT; ++key) {
+                        if (key == ShadowKey_Enter || key == ShadowKey_KeypadEnter) continue;
+                        if (g_Ctx.KeyPressed[key]) {
+                            if (key == ShadowKey_Escape) *hotkey = ShadowKey_None;
+                            else *hotkey = key;
                             g_Nav.State = NavState::Browsing;
                             g_Nav.HK_AssignTarget = nullptr;
                             break;
@@ -670,7 +692,7 @@ namespace Shadow {
             bool visible = BeginItem(disabled, pos, size, isFocused);
 
             if (isFocused && !disabled) {
-                if (IsNavKeyJustPressed(VK_RETURN)) {
+                if (IsNavConfirmPressed()) {
                     g_Nav.CP_Open = !g_Nav.CP_Open;
                     if (g_Nav.CP_Open) {
                         g_Nav.CP_ActiveId = id;
@@ -690,7 +712,7 @@ namespace Shadow {
                             g_Ctx.ActiveInputId = 0;
                         }
                     }
-                    g_Ctx.KeyPressed[VK_RETURN] = false;
+                    ConsumeNavConfirmPressed();
                 }
             }
 
@@ -800,7 +822,7 @@ namespace Shadow {
 
                 // 导航按键逻辑
                 if (isActiveCol && g_Nav.State != NavState::BindingKey && !g_Nav.CP_Open) {
-                    if (IsNavKey(VK_UP)) {
+                    if (IsNavKey(ShadowKey_UpArrow)) {
                         if (!col.SelectableIndices.empty()) {
                             auto it = std::lower_bound(col.SelectableIndices.begin(), col.SelectableIndices.end(), col.FocusIndex);
                             if (it == col.SelectableIndices.begin() || it == col.SelectableIndices.end()) {
@@ -811,7 +833,7 @@ namespace Shadow {
                             }
                         }
                     }
-                    if (IsNavKey(VK_DOWN)) {
+                    if (IsNavKey(ShadowKey_DownArrow)) {
                         if (!col.SelectableIndices.empty()) {
                             auto it = std::upper_bound(col.SelectableIndices.begin(), col.SelectableIndices.end(), col.FocusIndex);
                             if (it == col.SelectableIndices.end()) {
@@ -825,12 +847,12 @@ namespace Shadow {
 
                     if (!g_Nav.CurrentItemConsumesLeftRight) {
                         if (colIdx == 0) {
-                            if (IsNavKeyJustPressed(VK_LEFT) && g_Nav.TabCount > 0 && g_Nav.ColumnStack.size() == 1) {
+                            if (IsNavKeyJustPressed(ShadowKey_LeftArrow) && g_Nav.TabCount > 0 && g_Nav.ColumnStack.size() == 1) {
                                 g_Nav.ActiveTabIdx = (g_Nav.ActiveTabIdx - 1 + g_Nav.TabCount) % g_Nav.TabCount;
                                 col.FocusIndex = 0;
                                 col.ScrollOffset = 0;
                             }
-                            if (IsNavKeyJustPressed(VK_RIGHT)) {
+                            if (IsNavKeyJustPressed(ShadowKey_RightArrow)) {
                                 if (g_Nav.ColumnStack.size() > 1) {
                                     g_Nav.ActiveColumnIdx = 1;
                                 }
@@ -842,10 +864,10 @@ namespace Shadow {
                             }
                         }
                         else {
-                            if (IsNavKeyJustPressed(VK_LEFT)) {
+                            if (IsNavKeyJustPressed(ShadowKey_LeftArrow)) {
                                 g_Nav.ActiveColumnIdx = colIdx - 1;
                             }
-                            if (IsNavKeyJustPressed(VK_RIGHT)) {
+                            if (IsNavKeyJustPressed(ShadowKey_RightArrow)) {
                                 if (colIdx + 1 < static_cast<int>(g_Nav.ColumnStack.size())) {
                                     g_Nav.ActiveColumnIdx = colIdx + 1;
                                 }
@@ -853,7 +875,7 @@ namespace Shadow {
                         }
                     }
 
-                    if (IsNavKeyJustPressed(VK_TAB) && g_Nav.TabCount > 0) {
+                    if (IsNavKeyJustPressed(ShadowKey_Tab) && g_Nav.TabCount > 0) {
                         g_Nav.ActiveTabIdx = (g_Nav.ActiveTabIdx + 1) % g_Nav.TabCount;
                         col.FocusIndex = 0;
                         col.ScrollOffset = 0;
@@ -861,7 +883,7 @@ namespace Shadow {
                         g_Nav.ActiveColumnIdx = 0;
                     }
 
-                    if (IsNavKeyJustPressed(VK_BACK)) {
+                    if (IsNavKeyJustPressed(ShadowKey_Backspace)) {
                         if (g_Nav.ColumnStack.size() > 1) {
                             g_Nav.ColumnStack.pop_back();
                             g_Nav.ActiveColumnIdx = std::min(g_Nav.ActiveColumnIdx, static_cast<int>(g_Nav.ColumnStack.size()) - 1);
@@ -998,7 +1020,7 @@ namespace Shadow {
                 if (g_Nav.CP_Focus == hexFocusIdx) GetWindowDrawList()->AddRect({ hexPos.x - 2.f, hexPos.y - 2.f }, { hexSize.x + 4.f, hexSize.y + 4.f }, g_Ctx.Style.Colors[GuiCol_TextHighlight], 1.5f);
 
                 // 按键逻辑
-                if (IsNavKeyJustPressed(VK_TAB)) {
+                if (IsNavKeyJustPressed(ShadowKey_Tab)) {
                     g_Nav.CP_Focus = (g_Nav.CP_Focus + 1) % totalCPFocus;
                     if (g_Nav.CP_Focus == hexFocusIdx) {
                         g_Ctx.ActiveInputId = hexId;
@@ -1013,8 +1035,8 @@ namespace Shadow {
 
                 bool isHexFocus = (g_Nav.CP_Focus == hexFocusIdx);
 
-                // 当焦点在 Hex 输入框时，VK_BACK 仅用于文本退格删除，不关闭调色盘；非 Hex 焦点时 VK_BACK 正常作为返回键关闭调色盘
-                if (IsNavKeyJustPressed(VK_ESCAPE) || (!isHexFocus && (IsNavKeyJustPressed(VK_BACK) || IsNavKeyJustPressed(VK_RETURN)))) {
+                // 当焦点在 Hex 输入框时，ShadowKey_Backspace 仅用于文本退格删除，不关闭调色盘；非 Hex 焦点时 ShadowKey_Backspace 正常作为返回键关闭调色盘
+                if (IsNavKeyJustPressed(ShadowKey_Escape) || (!isHexFocus && (IsNavKeyJustPressed(ShadowKey_Backspace) || IsNavConfirmPressed()))) {
                     g_Nav.CP_Open = false;
                     if (g_Ctx.ActiveInputId == hexId) g_Ctx.ActiveInputId = 0;
                 }
@@ -1022,8 +1044,8 @@ namespace Shadow {
                 // 各轴调整步长
                 static float moveStep = 0.005f;
                 if (g_Nav.CP_Focus == 0) { // SV
-                    float deltaS = GetNavKeyMoveDelta(VK_RIGHT, moveStep) - GetNavKeyMoveDelta(VK_LEFT, moveStep);
-                    float deltaV = GetNavKeyMoveDelta(VK_UP, moveStep) - GetNavKeyMoveDelta(VK_DOWN, moveStep);
+                    float deltaS = GetNavKeyMoveDelta(ShadowKey_RightArrow, moveStep) - GetNavKeyMoveDelta(ShadowKey_LeftArrow, moveStep);
+                    float deltaV = GetNavKeyMoveDelta(ShadowKey_UpArrow, moveStep) - GetNavKeyMoveDelta(ShadowKey_DownArrow, moveStep);
 
                     if (deltaS != 0.0f || deltaV != 0.0f) {
                         g_Ctx.ColorPickerS = std::clamp(g_Ctx.ColorPickerS + deltaS, 0.f, 1.f);
@@ -1032,8 +1054,8 @@ namespace Shadow {
                     }
                 }
                 else if (g_Nav.CP_Focus == 1) { // Hue
-                    float dec = std::max(GetNavKeyMoveDelta(VK_UP, moveStep), GetNavKeyMoveDelta(VK_LEFT, moveStep));
-                    float inc = std::max(GetNavKeyMoveDelta(VK_DOWN, moveStep), GetNavKeyMoveDelta(VK_RIGHT, moveStep));
+                    float dec = std::max(GetNavKeyMoveDelta(ShadowKey_UpArrow, moveStep), GetNavKeyMoveDelta(ShadowKey_LeftArrow, moveStep));
+                    float inc = std::max(GetNavKeyMoveDelta(ShadowKey_DownArrow, moveStep), GetNavKeyMoveDelta(ShadowKey_RightArrow, moveStep));
                     float deltaH = inc - dec;
 
                     if (deltaH != 0.0f) {
@@ -1042,8 +1064,8 @@ namespace Shadow {
                     }
                 }
                 else if (g_Nav.CP_Focus == 2 && g_Nav.CP_TargetA) { // Alpha
-                    float inc = std::max(GetNavKeyMoveDelta(VK_UP, moveStep), GetNavKeyMoveDelta(VK_RIGHT, moveStep));
-                    float dec = std::max(GetNavKeyMoveDelta(VK_DOWN, moveStep), GetNavKeyMoveDelta(VK_LEFT, moveStep));
+                    float inc = std::max(GetNavKeyMoveDelta(ShadowKey_UpArrow, moveStep), GetNavKeyMoveDelta(ShadowKey_RightArrow, moveStep));
+                    float dec = std::max(GetNavKeyMoveDelta(ShadowKey_DownArrow, moveStep), GetNavKeyMoveDelta(ShadowKey_LeftArrow, moveStep));
                     float deltaA = inc - dec;
 
                     if (deltaA != 0.0f) {

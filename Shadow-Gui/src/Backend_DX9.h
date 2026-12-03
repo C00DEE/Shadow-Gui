@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+// #define WIN32_LEAN_AND_MEAN
+// #include <windows.h>
 #include <d3d9.h>
 #include <d3dcompiler.h>
 #pragma comment(lib, "d3dcompiler.lib")
@@ -151,7 +151,6 @@ namespace Shadow {
     };
 
     // 后端全局状态
-    inline HWND g_DX9_Hwnd = nullptr;
     inline IDirect3DDevice9* g_DX9_Device = nullptr;
     inline IDirect3DPixelShader9* g_DX9_PixelShader = nullptr;
 
@@ -169,10 +168,6 @@ namespace Shadow {
     inline std::vector<IDirect3DTexture9*> g_DX9_TexturePool;
     inline std::unordered_map<std::wstring, ShadowTexture> g_DX9_FileTextureCache;
     inline std::unordered_map<const void*, ShadowTexture> g_DX9_BufferTextureCache;
-
-    inline double g_DX9_Time = 0.0;
-    inline LARGE_INTEGER g_DX9_PerfFrequency = { 0 };
-    inline LARGE_INTEGER g_DX9_PerfCounter = { 0 };
 
     // 颜色转换：Color (浮点 RGBA) 转换为 D3DCOLOR (0xAARRGGBB)
     inline D3DCOLOR DX9_ToD3DColor(Color col) {
@@ -587,12 +582,8 @@ namespace Shadow {
         if (g_DX9_PixelShader) { g_DX9_PixelShader->Release(); g_DX9_PixelShader = nullptr; }
     }
 
-    inline bool DX9_Init(HWND hWnd, IDirect3DDevice9* device) {
-        g_DX9_Hwnd = hWnd;
+    inline bool DX9_Init(IDirect3DDevice9* device) {
         g_DX9_Device = device;
-
-        QueryPerformanceFrequency(&g_DX9_PerfFrequency);
-        QueryPerformanceCounter(&g_DX9_PerfCounter);
 
         DX9_RegisterBackendCallbacks();
         return DX9_CreateDeviceObjects();
@@ -614,7 +605,6 @@ namespace Shadow {
         g_DX9_BufferTextureCache.clear();
 
         g_DX9_Device = nullptr;
-        g_DX9_Hwnd = nullptr;
     }
 
     inline void DX9_NewFrame() {
@@ -624,24 +614,8 @@ namespace Shadow {
 
         DX9_RegisterBackendCallbacks();
 
-        LARGE_INTEGER currentCounter;
-        QueryPerformanceCounter(&currentCounter);
-        double dt = static_cast<double>(currentCounter.QuadPart - g_DX9_PerfCounter.QuadPart) / static_cast<double>(g_DX9_PerfFrequency.QuadPart);
-        g_DX9_PerfCounter = currentCounter;
-        g_DX9_Time += dt;
-
-        RECT rect{ 0, 0, 0, 0 };
-        if (g_DX9_Hwnd) {
-            GetClientRect(g_DX9_Hwnd, &rect);
-        }
-
         ShadowIO& io = Shadow::GetIO();
-        io.DisplaySize = { static_cast<float>(rect.right - rect.left), static_cast<float>(rect.bottom - rect.top) };
-        io.DeltaTime = static_cast<float>(dt);
         io.BackendRenderer = BackendRenderer::DX9;
-
-        Shadow::g_Ctx.RealTimeSeconds = g_DX9_Time;
-        Shadow::g_Ctx.DeltaTime = dt;
 
         if (!Shadow::g_Ctx.DefaultFont) {
             Shadow::g_Ctx.DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
