@@ -936,7 +936,8 @@ namespace Shadow {
         Native,
         DX9,
         DX11,
-        DX12
+        DX12,
+        Vulkan
     };
 
     struct ShadowIO {

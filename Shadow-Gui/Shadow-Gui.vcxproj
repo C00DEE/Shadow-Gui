@@ -19,7 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="dllmain_Dumper7.cpp" />
+    <ClCompile Include="dllmain_Vulkan.cpp" />
     <ClCompile Include="external\CppSDK\SDK\Basic.cpp" />
     <ClCompile Include="external\CppSDK\SDK\CoreUObject_functions.cpp" />
     <ClCompile Include="external\CppSDK\SDK\Engine_functions.cpp" />
@@ -48,6 +48,7 @@
     <ClInclude Include="src\Backend_DX12.h" />
     <ClInclude Include="src\Backend_DX9.h" />
     <ClInclude Include="src\Backend_Native.h" />
+    <ClInclude Include="src\Backend_Vulkan.h" />
     <ClInclude Include="src\Shadow.h" />
     <ClInclude Include="src\Shadow_Demo.h" />
     <ClInclude Include="src\Shadow_Nav.h" />
@@ -183,6 +184,7 @@
       <EnableParallelCodeGeneration>true</EnableParallelCodeGeneration>
       <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
       <FloatingPointModel>Fast</FloatingPointModel>
+      <AdditionalIncludeDirectories>$(VULKAN_SDK)\Include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>

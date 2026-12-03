@@ -35,6 +35,7 @@ namespace Shadow {
         case BackendRenderer::DX9:     return "DirectX 9";
         case BackendRenderer::DX11:    return "DirectX 11";
         case BackendRenderer::DX12:    return "DirectX 12";
+        case BackendRenderer::Vulkan:  return "Vulkan";
         default:                       return "None";
         }
     }
