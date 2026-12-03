@@ -237,20 +237,23 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             CloseHandle(hThread);
         }
         break;
-    case DLL_PROCESS_DETACH:
-        if (DX9Hook::g_Hwnd && DX9Hook::g_OriginalWndProc) {
-            SetWindowLongPtr(DX9Hook::g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(DX9Hook::g_OriginalWndProc));
-        }
-        MH_DisableHook(MH_ALL_HOOKS);
-        MH_Uninitialize();
+        /*
+        case DLL_PROCESS_DETACH:
+            if (DX9Hook::g_Hwnd && DX9Hook::g_OriginalWndProc) {
+                SetWindowLongPtr(DX9Hook::g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(DX9Hook::g_OriginalWndProc));
+            }
+            MH_DisableHook(MH_ALL_HOOKS);
+            MH_Uninitialize();
 
-        if (DX9Hook::g_StateBlock) {
-            DX9Hook::g_StateBlock->Release();
-            DX9Hook::g_StateBlock = nullptr;
-        }
+            if (DX9Hook::g_StateBlock) {
+                DX9Hook::g_StateBlock->Release();
+                DX9Hook::g_StateBlock = nullptr;
+            }
 
-        Shadow::DX9_Shutdown();
-        break;
+            Shadow::DX9_Shutdown();
+            break;
+        }
+        */
     }
     return TRUE;
 }
