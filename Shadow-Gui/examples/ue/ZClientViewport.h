@@ -39,6 +39,7 @@ private:
     // 菜单开闭状态
     bool bShowMenu = true;
 
-    // 上一帧通知 Slate 的光标样式缓存
-    int32 LastSlateMouseCursor = -2;
+    // 当前菜单激活时生效的 Shadow 光标样式（由每帧渲染确定，防止被 NewFrame 重置冲刷）
+    int32 CurrentShadowCursorType = 0; // 对应 ShadowMouseCursor_Arrow
+    int32 LastNotifiedSlateCursor = -2;
 };

@@ -40,8 +40,11 @@ void UZClientViewport::EnsureWin32BackendInitialized() {
 EMouseCursor::Type UZClientViewport::GetCursor(FViewport* InViewport, int32 X, int32 Y) {
     if (bShowMenu) {
         Shadow::ShadowIO& IO = Shadow::GetIO();
-        Shadow::ShadowMouseCursor Cursor = IO.MouseDrawCursor ? Shadow::ShadowMouseCursor_None : Shadow::GetMouseCursor();
-        switch (Cursor) {
+        if (IO.MouseDrawCursor) {
+            return EMouseCursor::None;
+        }
+
+        switch (CurrentShadowCursorType) {
         case Shadow::ShadowMouseCursor_None:       return EMouseCursor::None;
         case Shadow::ShadowMouseCursor_Arrow:      return EMouseCursor::Default;
         case Shadow::ShadowMouseCursor_TextInput:  return EMouseCursor::TextEditBeam;
@@ -61,7 +64,8 @@ EMouseCursor::Type UZClientViewport::GetCursor(FViewport* InViewport, int32 X, i
 
 void UZClientViewport::SetMenuVisible(bool bVisible) {
     bShowMenu = bVisible;
-    LastSlateMouseCursor = ViewportConfig::INVALID_CURSOR_CACHE;
+    CurrentShadowCursorType = Shadow::ShadowMouseCursor_Arrow;
+    LastNotifiedSlateCursor = ViewportConfig::INVALID_CURSOR_CACHE;
     UpdateMouseCursorState();
     if (FSlateApplication::IsInitialized()) {
         FSlateApplication::Get().OnCursorSet();
@@ -142,7 +146,7 @@ void UZClientViewport::PostRender(UCanvas* Canvas) {
     Shadow::UpdateAllHotkeyStates();
 
     // 加载自定义字体
-    Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 14);
+    Shadow::ShadowFont font = Shadow::DefaultFont;
 
     // 3. 组装性能统计文本
     std::string PerfStatsText = std::format("FPS: {:.1f}\nDeltaTime: {:.3f} ms\nDrawCalls: {}", CachedFPS, CachedDeltaTime, RealtimeDrawCalls);
@@ -180,9 +184,11 @@ void UZClientViewport::PostRender(UCanvas* Canvas) {
     Shadow::Native_RenderDrawData(Shadow::GetDrawData());
 
     if (bShowMenu) {
-        Shadow::ShadowMouseCursor CurrentCursor = Shadow::GetIO().MouseDrawCursor ? Shadow::ShadowMouseCursor_None : Shadow::GetMouseCursor();
-        if (LastSlateMouseCursor != CurrentCursor) {
-            LastSlateMouseCursor = CurrentCursor;
+        Shadow::ShadowMouseCursor ResolvedCursor = Shadow::GetIO().MouseDrawCursor ? Shadow::ShadowMouseCursor_None : Shadow::GetMouseCursor();
+        CurrentShadowCursorType = static_cast<int32>(ResolvedCursor);
+
+        if (LastNotifiedSlateCursor != CurrentShadowCursorType) {
+            LastNotifiedSlateCursor = CurrentShadowCursorType;
             if (FSlateApplication::IsInitialized()) {
                 FSlateApplication::Get().OnCursorSet();
             }
