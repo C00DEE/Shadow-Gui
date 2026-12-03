@@ -25,14 +25,6 @@
 
 ---
 
-### ☕ 赞助
-
-* 您可以通过赞助支持我们的开发，感谢大家的支持！
-* If this project helps you, feel free to support my work!
-* **USDT (TRC-20):** `THzBDDbBkDh3nXRkCEeG4p5r733tWeAdib`
-
----
-
 ## Credits
 
 * [ocornut/imgui](https://github.com/ocornut/imgui)
@@ -45,45 +37,102 @@
 
 ## 使用方法
 
-从 `v1.9.0` 开始，Shadow GUI 变更为 **后端无关** 的工作模式：
-* **UE 原生工程后端 (`Backend_Native.h`)**：直接编译打包进虚幻引擎项目，适用于游戏开发。集成方法请参考[ZClientViewport.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.cpp)、[ZClientViewport.h](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.h)  
-* **Dumper-7 后端 (`Backend_Dumper7.h`)**：搭配 `Dumper-7` 生成的 `CppSDK` 使用，适用于 DLL 注入、Mod 开发等场景。集成方法请参考[dllmain_Dumper7.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_Dumper7.cpp.cpp) 
-* **DX9 后端 (`Backend_DX9.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX9.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX9.cpp) 
-* **DX11 后端 (`Backend_DX11.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX11.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX11.cpp) 
-* **DX12 后端 (`Backend_DX12.h`)**：适用于使用该图形API的项目，集成方法请参考[dllmain_DX12.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX12.cpp) 
+Shadow GUI 采用 **平台后端 + 图形后端** 分离架构：
+
+### 平台后端
+* **Win32 平台后端 (`Platform_Win32.h`)**：负责 Win32 输入事件转发、剪贴板、`DisplaySize` / `DeltaTime` 更新以及鼠标光标可见性与样式管理。
+* **Win32 光标 Hook 扩展 (`Platform_Win32_MinHook.h`，可选)**：面向 DLL 注入场景，搭配 `MinHook` 拦截游戏对 `SetCursor` / `ShowCursor` / `ClipCursor` / `SetCursorPos` 的调用，防止菜单打开时出现光标闪烁、样式混乱等问题，并在菜单关闭时恢复光标状态。
+
+### 图形后端
+* **UE 原生工程后端 (`Backend_Native.h`)**：直接编译打包进虚幻引擎项目，适用于游戏开发。集成方法请参考 [ZClientViewport.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.cpp)、[ZClientViewport.h](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.h)
+* **Dumper-7 后端 (`Backend_Dumper7.h`)**：搭配 `Dumper-7` 生成的 `CppSDK` 使用，适用于 DLL 注入、Mod 开发等场景。集成方法请参考 [dllmain_Dumper7.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_Dumper7.cpp)
+* **DX9 后端 (`Backend_DX9.h`)**：适用于使用该图形 API 的项目，集成方法请参考 [dllmain_DX9.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX9.cpp)
+* **DX11 后端 (`Backend_DX11.h`)**：适用于使用该图形 API 的项目，集成方法请参考 [dllmain_DX11.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX11.cpp)
+* **DX12 后端 (`Backend_DX12.h`)**：适用于使用该图形 API 的项目，集成方法请参考 [dllmain_DX12.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_DX12.cpp)
+* **Vulkan 后端 (`Backend_Vulkan.h`)**：适用于使用该图形 API 的项目，集成方法请参考 [dllmain_Vulkan.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/dllmain_Vulkan.cpp)
+
 ---
 
 ## 快速开始
 
 ### 包含文件
 * `#include "src/Shadow.h"`
-* `#include "src/Backend_<后端名称>.h" // 替换为需要使用的后端`
-* `#include "src/Shadow_Nav.h" // 如果需要 Nav UI`
-* `#include "src/Shadow_Demo.h" // 如果需要 Demo Menu`
+* `#include "src/Platform_Win32.h"` // 平台后端（必须引入，或通过 Shadow::Add*Event 手动接入自定义平台）
+* `#include "src/Platform_Win32_MinHook.h"` // 可选：DLL 注入时用于接管游戏鼠标光标状态
+* `#include "src/Backend_<后端名称>.h"` // 替换为需要使用的图形后端
+* `#include "src/Shadow_Nav.h"` // 如果需要 Nav UI
+* `#include "src/Shadow_Demo.h"` // 如果需要 Demo Menu
 
-### 初始化
-在各个引擎对应的渲染事件（比如 `PostRender`、`Present` ）中调用： 
-* `Shadow::<后端名称>_NewFrame(Canvas);`
-* `Shadow::NewFrame();`
-* `在这里绘制所有内容`;
-* `Shadow::Render();`
-* `Shadow::<后端名称>_RenderDrawData(Shadow::GetDrawData());`
+> [!NOTE]
+> 在 **UE Native** 工程中，`Backend_Native.h` 必须在 `Platform_Win32.h` 之前包含（`Backend_Native.h` 会定义 `SHADOW_USE_UE_NATIVE`，使 `Platform_Win32.h` 自动包裹 UE 的 `AllowWindowsPlatformTypes.h` / `HideWindowsPlatformTypes.h`）。  
+> 在 **Vulkan** 动态加载（未链接 `vulkan-1.lib`）场景中，必须在 `#include <vulkan/vulkan.h>` 前定义 `#define VK_NO_PROTOTYPES`，并向 `Shadow::Vulkan_Init` 传入自定义 `customLoader`。
+
+### 初始化与卸载
+首次初始化时分别初始化平台后端与图形后端：
+```cpp
+// 1. （可选）DLL 注入在 MH_Initialize() 之后安装光标 Hook
+Shadow::Win32_InstallCursorHooks();
+
+// 2. 初始化平台后端
+Shadow::Win32_Init(hWnd);
+// UE Native 环境下使用 void* 窗口句柄：
+// Shadow::Win32_InitWithHandle(WindowHandle);
+
+// 3. 初始化对应的图形后端
+// Shadow::DX9_Init(pDevice);
+// Shadow::DX11_Init(pDevice, pContext);
+// Shadow::DX12_Init(pDevice, pCommandQueue, numFramesInFlight, rtvFormat);
+// Shadow::Vulkan_Init(instance, physicalDevice, device, queue, queueFamily, renderPass, numFramesInFlight, swapchainFormat, &CustomLoader, device);
+// （Dumper-7 与 Native 无需额外 Init）
+```
+
+卸载清理时按逆序释放：
+```cpp
+Shadow::Win32_UninstallCursorHooks(); // 若启用了 MinHook 光标接管
+Shadow::<图形后端>_Shutdown();         // DX9 / DX11 / DX12 / Vulkan
+Shadow::Win32_Shutdown();
+```
+
+### 每帧调用顺序
+在各个引擎对应的渲染事件（比如 PostRender、Present、QueuePresentKHR）中调用：
+```cpp
+// 菜单关闭时关闭光标接管，避免影响游戏原生光标；菜单打开时自动接管样式与可见性
+if (bShowMenu || currentAlpha > MIN_VISIBLE_ALPHA) {
+    Shadow::GetIO().ConfigFlags &= ~Shadow::ShadowConfigFlags_NoMouseCursorChange;
+}
+else {
+    Shadow::GetIO().ConfigFlags |= Shadow::ShadowConfigFlags_NoMouseCursorChange;
+}
+
+Shadow::Win32_NewFrame();
+Shadow::<图形后端>_NewFrame(...);
+Shadow::NewFrame();
+Shadow::UpdateAllHotkeyStates();
+
+// 在这里绘制所有内容
+
+Shadow::Render();
+Shadow::<图形后端>_RenderDrawData(Shadow::GetDrawData(), ...);
+```
 
 ---
 
 ## 绑定热键
 
+> [!WARNING]
+> `Shadow::HotKey`、`Shadow::RegisterHotkey`、`Shadow::IsHotkeyRegistered`、`Shadow::GetKeyName` 以及 `Shadow_Nav` 现已完全脱离 Win32 虚拟键码（`VK_*`），改用平台无关的 **`Shadow::ShadowKey_*`** 枚举（例如 `Shadow::ShadowKey_A`、`Shadow::ShadowKey_F1`、`Shadow::ShadowKey_Space`）。此前传入的 `0x41`、`VK_F1` 等数值**不再对应原按键**，必须替换为 `Shadow::ShadowKey_*`。
+
 <details>
 <summary>Show code</summary>
 
 ```cpp
+// 例如：g_Config::kTestKey 初始值应使用 Shadow::ShadowKey_*（如 Shadow::ShadowKey_F2），而非 VK_F2
 // 初始化 Shadow GUI 的时候需要先 RegisterHotkey，否则在上下文执行到 Shadow::HotKey 之前无法使用对应热键
 Shadow::RegisterHotkey(&g_Config::kTestKey, &g_Config::eTestKey, &g_Config::bTestKey);
 
 // 与 RegisterHotkey 保持一致，正常声明即可
 Shadow::HotKey("TestKey", &g_Config::kTestKey, &g_Config::bTestKey, &g_Config::eTestKey);
 ```
-
 </details>
 
 ---
@@ -96,54 +145,84 @@ Shadow::HotKey("TestKey", &g_Config::kTestKey, &g_Config::bTestKey, &g_Config::e
 ```cpp
 LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     // 始终处理全局热键（菜单打开或关闭都需要）
-    Shadow::ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
+    Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
     // 菜单切换键处理（如果正在分配热键，则不切换菜单）
     if (uMsg == WM_KEYDOWN && wParam == keyMenu && !Shadow::g_Ctx.AssigningHotkey) {
-        bool isFirstPress = ((lParam & (1 << 30)) == 0);
+        bool isFirstPress = ((HIWORD(lParam) & KF_REPEAT) == 0);
         if (isFirstPress) {
             bShowMenu = !bShowMenu;
         }
     }
 
     if (bShowMenu || currentAlpha > 0.001f) {
-        // 键盘消息处理
-        if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP || uMsg == WM_CHAR) {
-            // 如果是切换键本身，放行给游戏（防止菜单无法关闭）
-            if (wParam == keyMenu) {
+        // 客户区光标由 Shadow 接管；非客户区（边框/标题栏）使用 ScopedWin32CursorBypass 放行给系统处理
+        if (uMsg == WM_SETCURSOR) {
+            if (Shadow::Win32_Input(hwnd, uMsg, wParam, lParam)) {
+                return TRUE;
+            }
+            Shadow::ScopedWin32CursorBypass cursorBypass;
+            return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+        }
+
+        // 键盘虚拟键消息处理
+        if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
+            const int vk = static_cast<int>(wParam);
+
+            // 始终放行 ALT+F4 系统关闭快捷键
+            if ((uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) && vk == VK_F4 && (HIWORD(lParam) & KF_ALTDOWN) != 0) {
                 return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
             }
 
-            // 如果是已注册的全局热键，放行给游戏（热键状态已在 ProcessGlobalHotkeys 中更新）
-            if (Shadow::IsHotkeyRegistered(static_cast<int>(wParam))) {
+            // 如果是切换键本身，放行给游戏（防止菜单无法关闭）
+            if (vk == keyMenu) {
+                return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
+            // 如果是已注册的全局热键，放行给游戏（热键状态已在 Win32_ProcessGlobalHotkeys 中更新）
+            if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                 return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
             }
 
             // 先让框架处理按键（更新 KeyPressed, KeyStates 等）
-            Shadow::Input(hwnd, uMsg, wParam, lParam);
+            Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
             // 如果是允许放行的按键，再转发给游戏
-            if (Shadow::IsKeyAllowed(static_cast<int>(wParam))) {
+            if (Shadow::IsKeyAllowed(vk)) {
                 return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
             }
 
             // 非允许按键，被菜单吃掉
-            return 1;
+            return 0;
         }
 
-        // 如果是鼠标消息，且不在白名单里，直接阻塞
-        if (!Shadow::IsMouseMsgAllowed(uMsg)) {
-            Shadow::Input(hwnd, uMsg, wParam, lParam);
-            return 1;
+        // 字符输入消息（WM_CHAR 的 wParam 为字符码而非 VK 虚拟键码，需单独处理）
+        if (uMsg == WM_CHAR) {
+            Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
+            return 0;
         }
 
-        // 鼠标消息在白名单里，也需要先处理，再放行
-        Shadow::Input(hwnd, uMsg, wParam, lParam);
+        // 仅拦截真正属于鼠标的消息，非鼠标系统消息必须放行
+        if (Shadow::IsMouseMessage(uMsg)) {
+            Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
+
+            // 如果是鼠标消息，且不在白名单里，直接阻塞
+            if (!Shadow::IsMouseMsgAllowed(uMsg)) {
+                if (uMsg == WM_INPUT) {
+                    return DefWindowProc(hwnd, uMsg, wParam, lParam);
+                }
+                return 0;
+            }
+
+            // 鼠标消息在白名单里，也需要先处理，再放行
+            return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+        }
+
         return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
     }
 
-    // 菜单关闭时，也要处理输入以更新全局鼠标状态
-    Shadow::Input(hwnd, uMsg, wParam, lParam);
+    // 菜单关闭时，也要处理输入以更新全局鼠标状态并触发光标恢复
+    Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
 }
 ```
