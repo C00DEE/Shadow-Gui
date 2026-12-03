@@ -1,8 +1,10 @@
 ﻿/*
 Credit:
     https://github.com/ocornut/imgui
+    https://github.com/Sh0ckFR/Universal-Dear-ImGui-Hook
     https://github.com/Encryqed/Dumper-7
     https://aistudio.google.com/
+    https://tsanger.cn/
 */
 
 #pragma once
