@@ -1,13 +1,4 @@
-﻿/*
-    目前无法完全适配 UE5.8+
-    在 UE5.8 及以上版本 GC 时，
-    *reinterpret_cast<FScriptArrayHelper*>(&NewFont->CompositeFont.DefaultTypeface.Fonts) = { &Entry, 1, 1 };
-    会导致游戏崩溃。
-    且纹理加载处于不确定状态。
-	避免在 UE5.8 及以上版本使用 LoadFont / LoadTexture
-*/
-
-#pragma once
+﻿#pragma once
 // #include <windows.h>
 #include <string>
 #include <string_view>
@@ -19,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
+#include <atomic>
 
 #include "../external/CppSDK/SDK/Basic.hpp"
 #include "../external/CppSDK/SDK/CoreUObject_classes.hpp"
@@ -50,6 +42,15 @@ namespace Shadow {
         INTERNAL_FLAG_GARBAGE |
         INTERNAL_FLAG_PERSISTENT_GARBAGE |
         INTERNAL_FLAG_PENDING_KILL;
+
+    // UE5.8+ 检测与 EInternalObjectFlags 标志位定义
+    constexpr int32_t UE58_INTERNAL_FLAG_GARBAGE = 1 << 21;     // 0x00200000
+    constexpr int32_t UE58_INTERNAL_FLAG_UNREACHABLE = 1 << 28; // 0x10000000
+    constexpr int32_t UE58_INTERNAL_FLAG_ROOTSET = 1 << 30;     // 0x40000000
+
+    constexpr int32_t UE58_INTERNAL_FLAGS_GARBAGE_MASK =
+        UE58_INTERNAL_FLAG_GARBAGE |
+        UE58_INTERNAL_FLAG_UNREACHABLE;
 
     // 几何数学常量
     constexpr float MATH_PI = 3.14159265358979323846f;
@@ -84,6 +85,18 @@ namespace Shadow {
 
     static_assert(sizeof(FUObjectItemInternal) == sizeof(SDK::FUObjectItem),
         "FUObjectItem size mismatch! Please verify SDK::FUObjectItem");
+
+    // UE5.8+ 底层 FUObjectItem 内存布局映射 (24 字节)
+    struct FUObjectItemUE58 {
+        int32_t       RefCount;
+        int32_t       Flags;
+        SDK::UObject* Object;
+        int32_t       SerialNumber;
+        int32_t       ClusterRootIndex;
+    };
+
+    static_assert(sizeof(FUObjectItemUE58) == sizeof(SDK::FUObjectItem),
+        "FUObjectItemUE58 size mismatch! Please verify SDK::FUObjectItem");
 
     // 虚幻引擎原生底层 FScriptArray 内存布局映射 (16 字节)
     struct FScriptArrayHelper {
@@ -160,7 +173,7 @@ namespace Shadow {
         return Parms.ReturnValue;
     }
 
-    inline FUObjectItemInternal* GetObjectItem(SDK::UObject* Obj) {
+    inline SDK::FUObjectItem* GetRawObjectItem(SDK::UObject* Obj) {
         if (!Obj) {
             return nullptr;
         }
@@ -192,7 +205,70 @@ namespace Shadow {
             return nullptr;
         }
 
-        return reinterpret_cast<FUObjectItemInternal*>(&ChunkPtr[InChunkIdx]);
+        return &ChunkPtr[InChunkIdx];
+    }
+
+    inline FUObjectItemInternal* GetObjectItem(SDK::UObject* Obj) {
+        return reinterpret_cast<FUObjectItemInternal*>(GetRawObjectItem(Obj));
+    }
+
+    inline FUObjectItemUE58* GetObjectItemUE58(SDK::UObject* Obj) {
+        return reinterpret_cast<FUObjectItemUE58*>(GetRawObjectItem(Obj));
+    }
+
+    enum class UObjectItemLayout : int32_t {
+        Unknown = 0,
+        Classic = 1,
+        ModernUE58 = 2
+    };
+
+    inline std::atomic<int32_t> s_ObjectItemLayout{ static_cast<int32_t>(UObjectItemLayout::Unknown) };
+
+    inline UObjectItemLayout TryProbeObjectItemLayout(SDK::UObject* Candidate) {
+        if (!Candidate) {
+            return UObjectItemLayout::Unknown;
+        }
+
+        SDK::FUObjectItem* Raw = GetRawObjectItem(Candidate);
+        if (!Raw) {
+            return UObjectItemLayout::Unknown;
+        }
+
+        const auto* Classic = reinterpret_cast<const FUObjectItemInternal*>(Raw);
+        if (Classic->Object == Candidate) {
+            return UObjectItemLayout::Classic;
+        }
+
+        const auto* Modern = reinterpret_cast<const FUObjectItemUE58*>(Raw);
+        if (Modern->Object == Candidate) {
+            return UObjectItemLayout::ModernUE58;
+        }
+
+        return UObjectItemLayout::Unknown;
+    }
+
+    inline bool IsUE58UObjectItemLayout(SDK::UObject* HintObj = nullptr) {
+        const int32_t Cached = s_ObjectItemLayout.load(std::memory_order_acquire);
+        if (Cached != static_cast<int32_t>(UObjectItemLayout::Unknown)) {
+            return Cached == static_cast<int32_t>(UObjectItemLayout::ModernUE58);
+        }
+
+        SDK::UObject* Candidates[] = {
+            HintObj,
+            static_cast<SDK::UObject*>(SDK::UFont::StaticClass()),
+            static_cast<SDK::UObject*>(SDK::UEngine::GetEngine()),
+            static_cast<SDK::UObject*>(SDK::UWorld::GetWorld())
+        };
+
+        for (SDK::UObject* Candidate : Candidates) {
+            const UObjectItemLayout Detected = TryProbeObjectItemLayout(Candidate);
+            if (Detected != UObjectItemLayout::Unknown) {
+                s_ObjectItemLayout.store(static_cast<int32_t>(Detected), std::memory_order_release);
+                return Detected == UObjectItemLayout::ModernUE58;
+            }
+        }
+
+        return false;
     }
 
     // 判断 Texture 是否处于存活可渲染状态
@@ -204,6 +280,21 @@ namespace Shadow {
         const uint32_t ObjFlags = *reinterpret_cast<uint32_t*>(&Obj->Flags);
         if (ObjFlags & OBJECT_FLAG_DESTROYED_MASK) {
             return false;
+        }
+
+        if (IsUE58UObjectItemLayout(Obj)) {
+            FUObjectItemUE58* Item = GetObjectItemUE58(Obj);
+            if (Item) {
+                // 如果对象被 GhostObject 隐藏过，Item->Object 会变为 nullptr。
+                // 只要它没有被其他新对象占用，我们就认为该对象依然存活。
+                if (Item->Object != nullptr && Item->Object != Obj) {
+                    return false;
+                }
+                if (Item->Flags & UE58_INTERNAL_FLAGS_GARBAGE_MASK) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         FUObjectItemInternal* Item = GetObjectItem(Obj);
@@ -230,6 +321,15 @@ namespace Shadow {
         *(uint32_t*)(&Obj->Flags) &= ~(OBJECT_FLAG_TRANSIENT | OBJECT_FLAG_TAG_GARBAGE_TEMP);
         *(uint32_t*)(&Obj->Flags) |= (OBJECT_FLAG_PUBLIC | OBJECT_FLAG_STANDALONE);
 
+        if (IsUE58UObjectItemLayout(Obj)) {
+            FUObjectItemUE58* Item = GetObjectItemUE58(Obj);
+            if (Item && Item->Object == Obj) {
+                Item->Flags &= ~UE58_INTERNAL_FLAGS_GARBAGE_MASK;
+                Item->Flags |= UE58_INTERNAL_FLAG_ROOTSET;
+            }
+            return;
+        }
+
         FUObjectItemInternal* Item = GetObjectItem(Obj);
         if (Item && Item->Object == Obj) {
             Item->Flags &= ~INTERNAL_FLAGS_GARBAGE_MASK;
@@ -240,6 +340,16 @@ namespace Shadow {
     // 将对象从全局池中抹除，使引擎在退出时彻底忽略它，阻止 FMemory::Free 释放 CRT 内存
     inline void GhostObject(SDK::UObject* Obj) {
         if (!Obj) {
+            return;
+        }
+
+        if (IsUE58UObjectItemLayout(Obj)) {
+            FUObjectItemUE58* Item = GetObjectItemUE58(Obj);
+            if (Item && Item->Object == Obj) {
+                Item->Object = nullptr; // 引擎从此失去对该对象的记忆
+                Item->Flags = 0;
+                Item->RefCount = 0;
+            }
             return;
         }
 
@@ -273,6 +383,14 @@ namespace Shadow {
 
         *(uint32_t*)(&Obj->Flags) &= ~(OBJECT_FLAG_PUBLIC | OBJECT_FLAG_STANDALONE);
         *(uint32_t*)(&Obj->Flags) |= OBJECT_FLAG_TRANSIENT;
+
+        if (IsUE58UObjectItemLayout(Obj)) {
+            FUObjectItemUE58* Item = GetObjectItemUE58(Obj);
+            if (Item && Item->Object == Obj) {
+                Item->Flags &= ~UE58_INTERNAL_FLAG_ROOTSET;
+            }
+            return;
+        }
 
         FUObjectItemInternal* Item = GetObjectItem(Obj);
         if (Item && Item->Object == Obj) {
