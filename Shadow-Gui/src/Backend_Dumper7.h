@@ -57,6 +57,20 @@ namespace Shadow {
     constexpr float TRIANGLE_LINE_EPSILON = 0.5f;
     constexpr float TRIANGLE_INTERPOLATE_EPSILON = 0.001f;
 
+    // CPU 抗锯齿配置常量
+    constexpr float AA_FRINGE_SIZE = 1.0f;
+    constexpr float AA_HALF_FRINGE_SIZE = 0.5f;
+    constexpr float AA_GEOM_EPSILON = 1e-4f;
+    constexpr float AA_AXIS_ALIGN_EPSILON = 1e-3f;
+    constexpr float AA_COVERAGE_EPSILON = 1e-3f;
+    constexpr float AA_FULL_COVERAGE_THRESHOLD = 1.0f - 1e-3f;
+    constexpr float AA_TRIANGLE_QUANT_STEP = 1.0f / 32.0f;
+    constexpr float AA_LINE_QUANT_STEP = 1.0f / 32.0f;
+    constexpr float AA_TRIANGLE_MITER_MIN_DOT = 0.1f;
+    constexpr float AA_TRIANGLE_MITER_MAX_LIMIT = 2.5f;
+    constexpr float AA_THICKNESS_HALF_RATIO = 0.5f;
+    constexpr int AA_MAX_CLIP_POLY_VERTS = 12;
+
     constexpr float DUMPER7_DEFAULT_GAMMA = 1.0f;
     constexpr float DUMPER7_MIN_GAMMA_DIFF = 0.0001f;
 
@@ -561,20 +575,643 @@ namespace Shadow {
         }
     }
 
-    inline void InternalDrawLine(Vec2 start, Vec2 end, Color color, float thickness, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, SDK::UTexture* texture = nullptr) {
-        if (!s_CurrentCanvas) return;
-        SDK::UTexture* tex = texture ? texture : (s_CurrentCanvas ? s_CurrentCanvas->DefaultTexture : nullptr);
+    // 按覆盖率缩放颜色 Alpha
+    inline Color Dumper7_ScaleColorAlpha(Color color, float coverage) {
+        Color out = color;
+        out.a *= std::clamp(coverage, 0.0f, 1.0f);
+        return out;
+    }
+
+    // 使用覆盖率直接发射无纹理纯色矩形（调用链最终进入 InternalDrawRectFilled）
+    inline void InternalDrawAACoverageRect(float x, float y, float w, float h, Color color, float coverage, bool clipEnabled, Vec2 clipMin, Vec2 clipMax) {
+        if (!s_CurrentCanvas || w <= 0.0f || h <= 0.0f || coverage <= AA_COVERAGE_EPSILON) return;
+        SDK::UTexture* tex = s_CurrentCanvas->DefaultTexture;
         if (!tex) return;
 
+        Color drawCol = (coverage >= AA_FULL_COVERAGE_THRESHOLD) ? color : Dumper7_ScaleColorAlpha(color, coverage);
+        if (drawCol.a <= AA_COVERAGE_EPSILON) return;
+
         if (clipEnabled) {
+            if (x + w <= clipMin.x || x >= clipMax.x || y + h <= clipMin.y || y >= clipMax.y) return;
+            if (x < clipMin.x) { w -= (clipMin.x - x); x = clipMin.x; }
+            if (y < clipMin.y) { h -= (clipMin.y - y); y = clipMin.y; }
+            if (x + w > clipMax.x) w = clipMax.x - x;
+            if (y + h > clipMax.y) h = clipMax.y - y;
+            if (w <= 0.0f || h <= 0.0f) return;
+        }
+
+        SDK::FLinearColor ueColor{ drawCol.r, drawCol.g, drawCol.b, drawCol.a };
+        SDK::FVector2D uePos{ x, y };
+        SDK::FVector2D ueSize{ w, h };
+
+        s_CurrentCanvas->K2_DrawTexture(
+            tex, uePos, ueSize,
+            SDK::FVector2D{ 0.0f, 0.0f }, SDK::FVector2D{ 1.0f, 1.0f },
+            ueColor, SDK::EBlendMode::BLEND_Translucent, 0.0f, SDK::FVector2D{ 0.0f, 0.0f }
+        );
+    }
+
+    // 水平/垂直无旋转直线（支持子像素位置与 <1px 线宽抗锯齿，整像素对齐时仅 1 次调用）
+    inline void InternalDrawAxisAlignedLineAA(bool isHorizontal, float startAxis, float endAxis, float fixedCenter, float thickness, Color color, bool clipEnabled, Vec2 clipMin, Vec2 clipMax) {
+        if (thickness <= 0.0f) return;
+        if (startAxis > endAxis) std::swap(startAxis, endAxis);
+        float len = endAxis - startAxis;
+        if (len <= AA_GEOM_EPSILON) return;
+
+        float halfThick = thickness * AA_THICKNESS_HALF_RATIO;
+        float fringeExtent = (thickness >= AA_FRINGE_SIZE) ? (halfThick + AA_HALF_FRINGE_SIZE) : AA_FRINGE_SIZE;
+
+        int perpStart = static_cast<int>(std::floor(fixedCenter - fringeExtent));
+        int perpEnd = static_cast<int>(std::ceil(fixedCenter + fringeExtent));
+
+        if (clipEnabled) {
+            if (isHorizontal) {
+                startAxis = std::max(startAxis, clipMin.x);
+                endAxis = std::min(endAxis, clipMax.x);
+                perpStart = std::max(perpStart, static_cast<int>(std::floor(clipMin.y)));
+                perpEnd = std::min(perpEnd, static_cast<int>(std::ceil(clipMax.y)));
+            }
+            else {
+                startAxis = std::max(startAxis, clipMin.y);
+                endAxis = std::min(endAxis, clipMax.y);
+                perpStart = std::max(perpStart, static_cast<int>(std::floor(clipMin.x)));
+                perpEnd = std::min(perpEnd, static_cast<int>(std::ceil(clipMax.x)));
+            }
+            len = endAxis - startAxis;
+            if (len <= 0.0f || perpStart >= perpEnd) return;
+        }
+
+        int coreStart = perpEnd;
+        int coreEnd = perpStart;
+
+        for (int p = perpStart; p < perpEnd; ++p) {
+            float dPerp = std::abs((static_cast<float>(p) + 0.5f) - fixedCenter);
+            float cov = (thickness >= AA_FRINGE_SIZE)
+                ? std::clamp(halfThick + AA_HALF_FRINGE_SIZE - dPerp, 0.0f, 1.0f)
+                : (std::clamp(AA_FRINGE_SIZE - dPerp, 0.0f, 1.0f) * (thickness / AA_FRINGE_SIZE));
+
+            if (cov >= AA_FULL_COVERAGE_THRESHOLD) {
+                coreStart = std::min(coreStart, p);
+                coreEnd = std::max(coreEnd, p + 1);
+            }
+            else if (cov > AA_COVERAGE_EPSILON) {
+                if (isHorizontal) {
+                    InternalDrawAACoverageRect(startAxis, static_cast<float>(p), len, 1.0f, color, cov, clipEnabled, clipMin, clipMax);
+                }
+                else {
+                    InternalDrawAACoverageRect(static_cast<float>(p), startAxis, 1.0f, len, color, cov, clipEnabled, clipMin, clipMax);
+                }
+            }
+        }
+
+        if (coreStart < coreEnd) {
+            float coreSpan = static_cast<float>(coreEnd - coreStart);
+            if (isHorizontal) {
+                InternalDrawAACoverageRect(startAxis, static_cast<float>(coreStart), len, coreSpan, color, 1.0f, clipEnabled, clipMin, clipMax);
+            }
+            else {
+                InternalDrawAACoverageRect(static_cast<float>(coreStart), startAxis, coreSpan, len, color, 1.0f, clipEnabled, clipMin, clipMax);
+            }
+        }
+    }
+
+    // 圆角象限圆环解析抗锯齿光栅化（彻底消除圆弧分段棱角与接缝叠色）
+    inline void InternalDrawCornerArcAA(Vec2 center, float radius, float thickness, Color color, int xMin, int xMax, int yMin, int yMax, bool clipEnabled, Vec2 clipMin, Vec2 clipMax) {
+        if (radius <= 0.0f || thickness <= 0.0f) return;
+
+        if (clipEnabled) {
+            xMin = std::max(xMin, static_cast<int>(std::floor(clipMin.x)));
+            xMax = std::min(xMax, static_cast<int>(std::ceil(clipMax.x)));
+            yMin = std::max(yMin, static_cast<int>(std::floor(clipMin.y)));
+            yMax = std::min(yMax, static_cast<int>(std::ceil(clipMax.y)));
+        }
+        if (xMin >= xMax || yMin >= yMax) return;
+
+        float halfThick = thickness * AA_THICKNESS_HALF_RATIO;
+        bool thinStroke = (thickness < AA_FRINGE_SIZE);
+        float alphaScale = thinStroke ? (thickness / AA_FRINGE_SIZE) : 1.0f;
+
+        for (int y = yMin; y < yMax; ++y) {
+            float dy = (static_cast<float>(y) + 0.5f) - center.y;
+            float dy2 = dy * dy;
+
+            int runStart = xMin;
+            float runCov = 0.0f;
+            bool hasRun = false;
+
+            for (int x = xMin; x < xMax; ++x) {
+                float dx = (static_cast<float>(x) + 0.5f) - center.x;
+                float d = std::sqrt(dx * dx + dy2);
+
+                float cov = 0.0f;
+                if (thinStroke) {
+                    cov = std::clamp(AA_FRINGE_SIZE - std::abs(d - radius), 0.0f, 1.0f) * alphaScale;
+                }
+                else {
+                    float dOut = (radius + halfThick) - d;
+                    float dIn = d - (radius - halfThick);
+                    float signedDist = (radius > halfThick) ? std::min(dOut, dIn) : dOut;
+                    cov = std::clamp(signedDist + AA_HALF_FRINGE_SIZE, 0.0f, 1.0f);
+                }
+
+                if (cov <= AA_COVERAGE_EPSILON) cov = 0.0f;
+                else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+
+                if (hasRun) {
+                    bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
+                    bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                    if (bothFull || closeCov) {
+                        continue;
+                    }
+                    InternalDrawAACoverageRect(static_cast<float>(runStart), static_cast<float>(y), static_cast<float>(x - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                    hasRun = false;
+                }
+
+                if (cov > 0.0f) {
+                    runStart = x;
+                    runCov = cov;
+                    hasRun = true;
+                }
+            }
+
+            if (hasRun) {
+                InternalDrawAACoverageRect(static_cast<float>(runStart), static_cast<float>(y), static_cast<float>(xMax - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+            }
+        }
+    }
+
+    // 凸多边形单半平面裁剪（用于扫描带像素精确覆盖面积求解）
+    inline int ClipConvexPolyAgainstAxisHalfPlane(const Vec2* inPts, int inCount, Vec2* outPts, int axis, bool keepGreater, float planeVal) {
+        if (inCount < 3) return 0;
+        int outCount = 0;
+
+        auto Coord = [axis](const Vec2& p) -> float {
+            return (axis == 0) ? p.x : p.y;
+            };
+        auto IsInside = [keepGreater, planeVal](float v) -> bool {
+            return keepGreater ? (v >= planeVal) : (v <= planeVal);
+            };
+
+        Vec2 prev = inPts[inCount - 1];
+        float prevVal = Coord(prev);
+        bool prevIn = IsInside(prevVal);
+
+        for (int i = 0; i < inCount; ++i) {
+            Vec2 curr = inPts[i];
+            float currVal = Coord(curr);
+            bool currIn = IsInside(currVal);
+
+            if (currIn != prevIn) {
+                float denom = currVal - prevVal;
+                float t = (std::abs(denom) > AA_GEOM_EPSILON) ? ((planeVal - prevVal) / denom) : 0.0f;
+                t = std::clamp(t, 0.0f, 1.0f);
+                if (outCount < AA_MAX_CLIP_POLY_VERTS) {
+                    outPts[outCount++] = { prev.x + t * (curr.x - prev.x), prev.y + t * (curr.y - prev.y) };
+                }
+            }
+            if (currIn && outCount < AA_MAX_CLIP_POLY_VERTS) {
+                outPts[outCount++] = curr;
+            }
+
+            prev = curr;
+            prevVal = currVal;
+            prevIn = currIn;
+        }
+        return outCount;
+    }
+
+    inline float ComputeConvexPolyArea(const Vec2* pts, int count) {
+        if (count < 3) return 0.0f;
+        float sum = 0.0f;
+        for (int i = 0; i < count; ++i) {
+            int next = (i + 1 == count) ? 0 : (i + 1);
+            sum += pts[i].x * pts[next].y - pts[next].x * pts[i].y;
+        }
+        return std::abs(sum) * 0.5f;
+    }
+
+    // 计算凸多边形与水平线 y = lineY 相交的 X 区间 [outMinX, outMaxX]
+    inline bool IntersectConvexPolyHorizontalLine(const Vec2* pts, int count, float lineY, float& outMinX, float& outMaxX) {
+        if (count < 3) return false;
+        bool found = false;
+        float minX = 0.0f;
+        float maxX = 0.0f;
+
+        for (int i = 0; i < count; ++i) {
+            const Vec2& a = pts[i];
+            const Vec2& b = pts[(i + 1 == count) ? 0 : (i + 1)];
+            if ((a.y <= lineY && b.y >= lineY) || (b.y <= lineY && a.y >= lineY)) {
+                float dy = b.y - a.y;
+                if (std::abs(dy) <= AA_GEOM_EPSILON) {
+                    if (!found) {
+                        minX = std::min(a.x, b.x);
+                        maxX = std::max(a.x, b.x);
+                        found = true;
+                    }
+                    else {
+                        minX = std::min(minX, std::min(a.x, b.x));
+                        maxX = std::max(maxX, std::max(a.x, b.x));
+                    }
+                }
+                else {
+                    float t = std::clamp((lineY - a.y) / dy, 0.0f, 1.0f);
+                    float ix = a.x + t * (b.x - a.x);
+                    if (!found) {
+                        minX = maxX = ix;
+                        found = true;
+                    }
+                    else {
+                        minX = std::min(minX, ix);
+                        maxX = std::max(maxX, ix);
+                    }
+                }
+            }
+        }
+        if (found) {
+            outMinX = minX;
+            outMaxX = maxX;
+        }
+        return found;
+    }
+
+    // 计算某行裁剪后的凸多边形在单位像素列 [px, px + 1] 内的精确覆盖面积
+    inline float ComputeRowPolyPixelCoverage(const Vec2* rowPts, int rowCount, int px) {
+        if (rowCount < 3) return 0.0f;
+        Vec2 bufA[AA_MAX_CLIP_POLY_VERTS]{};
+        Vec2 bufB[AA_MAX_CLIP_POLY_VERTS]{};
+        int cA = ClipConvexPolyAgainstAxisHalfPlane(rowPts, rowCount, bufA, 0, true, static_cast<float>(px));
+        if (cA < 3) return 0.0f;
+        int cB = ClipConvexPolyAgainstAxisHalfPlane(bufA, cA, bufB, 0, false, static_cast<float>(px + 1));
+        if (cB < 3) return 0.0f;
+        return std::clamp(ComputeConvexPolyArea(bufB, cB), 0.0f, 1.0f);
+    }
+
+    // 构建三角形外扩凹陷-自由（Bevel 限幅）凸包，以及内心等距内缩内孔
+    inline void BuildTriangleStrokePolygons(
+        Vec2 p1, Vec2 p2, Vec2 p3, float halfThick,
+        Vec2* outOuterPoly, int& outOuterCount,
+        Vec2* outInnerTri, bool& outHasInner)
+    {
+        outOuterCount = 0;
+        outHasInner = false;
+
+        const Vec2 pts[3] = { p1, p2, p3 };
+        Vec2 edges[3] = {
+            { p2.x - p1.x, p2.y - p1.y },
+            { p3.x - p2.x, p3.y - p2.y },
+            { p1.x - p3.x, p1.y - p3.y }
+        };
+
+        float lens[3] = {
+            std::sqrt(edges[0].x * edges[0].x + edges[0].y * edges[0].y),
+            std::sqrt(edges[1].x * edges[1].x + edges[1].y * edges[1].y),
+            std::sqrt(edges[2].x * edges[2].x + edges[2].y * edges[2].y)
+        };
+        if (lens[0] <= AA_GEOM_EPSILON || lens[1] <= AA_GEOM_EPSILON || lens[2] <= AA_GEOM_EPSILON) return;
+
+        float cross = edges[0].x * edges[1].y - edges[0].y * edges[1].x;
+        float area2 = std::abs(cross);
+        float perimeter = lens[0] + lens[1] + lens[2];
+        if (area2 <= AA_GEOM_EPSILON || perimeter <= AA_GEOM_EPSILON) return;
+
+        float sign = (cross > 0.0f) ? 1.0f : -1.0f;
+        Vec2 unitEdges[3]{};
+        Vec2 outNormals[3]{};
+        for (int i = 0; i < 3; ++i) {
+            unitEdges[i] = { edges[i].x / lens[i], edges[i].y / lens[i] };
+            outNormals[i] = { sign * unitEdges[i].y, -sign * unitEdges[i].x };
+        }
+
+        float miterLimitDist = halfThick * AA_TRIANGLE_MITER_MAX_LIMIT;
+        for (int i = 0; i < 3; ++i) {
+            int prev = (i == 0) ? 2 : (i - 1);
+            float nx = outNormals[prev].x + outNormals[i].x;
+            float ny = outNormals[prev].y + outNormals[i].y;
+            float nlen = std::sqrt(nx * nx + ny * ny);
+            if (nlen <= AA_GEOM_EPSILON) {
+                outOuterPoly[outOuterCount++] = { pts[i].x + outNormals[prev].x * halfThick, pts[i].y + outNormals[prev].y * halfThick };
+                outOuterPoly[outOuterCount++] = { pts[i].x + outNormals[i].x * halfThick, pts[i].y + outNormals[i].y * halfThick };
+                continue;
+            }
+            nx /= nlen;
+            ny /= nlen;
+
+            float dot = nx * outNormals[i].x + ny * outNormals[i].y;
+            if (dot > AA_TRIANGLE_MITER_MIN_DOT && (1.0f / dot) <= AA_TRIANGLE_MITER_MAX_LIMIT) {
+                float miterDist = halfThick / dot;
+                outOuterPoly[outOuterCount++] = { pts[i].x + nx * miterDist, pts[i].y + ny * miterDist };
+            }
+            else {
+                // 超尖锐顶角采用连续 Bevel 切角，避免长尖刺与凹角
+                float projPrev = unitEdges[prev].x * nx + unitEdges[prev].y * ny;
+                float projCurr = unitEdges[i].x * nx + unitEdges[i].y * ny;
+                if (projPrev > AA_GEOM_EPSILON && projCurr < -AA_GEOM_EPSILON) {
+                    float tPrev = (miterLimitDist - halfThick * dot) / projPrev;
+                    float sCurr = (miterLimitDist - halfThick * dot) / projCurr;
+                    outOuterPoly[outOuterCount++] = {
+                        pts[i].x + outNormals[prev].x * halfThick + unitEdges[prev].x * tPrev,
+                        pts[i].y + outNormals[prev].y * halfThick + unitEdges[prev].y * tPrev
+                    };
+                    outOuterPoly[outOuterCount++] = {
+                        pts[i].x + outNormals[i].x * halfThick + unitEdges[i].x * sCurr,
+                        pts[i].y + outNormals[i].y * halfThick + unitEdges[i].y * sCurr
+                    };
+                }
+                else {
+                    outOuterPoly[outOuterCount++] = { pts[i].x + outNormals[prev].x * halfThick, pts[i].y + outNormals[prev].y * halfThick };
+                    outOuterPoly[outOuterCount++] = { pts[i].x + outNormals[i].x * halfThick, pts[i].y + outNormals[i].y * halfThick };
+                }
+            }
+        }
+
+        float inradius = area2 / perimeter;
+        if (inradius > halfThick + AA_GEOM_EPSILON) {
+            outHasInner = true;
+            Vec2 incenter{
+                (lens[1] * p1.x + lens[2] * p2.x + lens[0] * p3.x) / perimeter,
+                (lens[1] * p1.y + lens[2] * p2.y + lens[0] * p3.y) / perimeter
+            };
+            float k = (inradius - halfThick) / inradius;
+            outInnerTri[0] = { incenter.x + k * (p1.x - incenter.x), incenter.y + k * (p1.y - incenter.y) };
+            outInnerTri[1] = { incenter.x + k * (p2.x - incenter.x), incenter.y + k * (p2.y - incenter.y) };
+            outInnerTri[2] = { incenter.x + k * (p3.x - incenter.x), incenter.y + k * (p3.y - incenter.y) };
+        }
+    }
+
+    // 凸多边形（可选镂空内三角）解析抗锯齿扫描带光栅化
+    inline void InternalDrawConvexPolyWithOptionalHoleAA(
+        const Vec2* outerPoly, int outerCount,
+        const Vec2* innerTri, bool hasInner,
+        Color color, float alphaScale,
+        bool clipEnabled, Vec2 clipMin, Vec2 clipMax)
+    {
+        if (outerCount < 3 || alphaScale <= AA_COVERAGE_EPSILON) return;
+
+        float minY = outerPoly[0].y;
+        float maxY = outerPoly[0].y;
+        for (int i = 1; i < outerCount; ++i) {
+            minY = std::min(minY, outerPoly[i].y);
+            maxY = std::max(maxY, outerPoly[i].y);
+        }
+
+        int startY = static_cast<int>(std::floor(minY));
+        int endY = static_cast<int>(std::ceil(maxY));
+        if (clipEnabled) {
+            startY = std::max(startY, static_cast<int>(std::floor(clipMin.y)));
+            endY = std::min(endY, static_cast<int>(std::ceil(clipMax.y)));
+        }
+        if (startY >= endY) return;
+
+        for (int y = startY; y < endY; ++y) {
+            float yTop = static_cast<float>(y);
+            float yBot = static_cast<float>(y + 1);
+
+            Vec2 outerTmp[AA_MAX_CLIP_POLY_VERTS]{};
+            Vec2 outerRow[AA_MAX_CLIP_POLY_VERTS]{};
+            int c1 = ClipConvexPolyAgainstAxisHalfPlane(outerPoly, outerCount, outerTmp, 1, true, yTop);
+            if (c1 < 3) continue;
+            int outerRowCount = ClipConvexPolyAgainstAxisHalfPlane(outerTmp, c1, outerRow, 1, false, yBot);
+            if (outerRowCount < 3) continue;
+
+            float rowMinX = outerRow[0].x;
+            float rowMaxX = outerRow[0].x;
+            for (int i = 1; i < outerRowCount; ++i) {
+                rowMinX = std::min(rowMinX, outerRow[i].x);
+                rowMaxX = std::max(rowMaxX, outerRow[i].x);
+            }
+
+            int xStart = static_cast<int>(std::floor(rowMinX));
+            int xEnd = static_cast<int>(std::ceil(rowMaxX));
+            if (clipEnabled) {
+                xStart = std::max(xStart, static_cast<int>(std::floor(clipMin.x)));
+                xEnd = std::min(xEnd, static_cast<int>(std::ceil(clipMax.x)));
+            }
+            if (xStart >= xEnd) continue;
+
+            // 计算外包络在当前行垂直全覆盖区间 [outerCoreStart, outerCoreEnd)
+            float oTopL = 0.0f, oTopR = 0.0f, oBotL = 0.0f, oBotR = 0.0f;
+            int outerCoreStart = xEnd;
+            int outerCoreEnd = xStart;
+            if (IntersectConvexPolyHorizontalLine(outerPoly, outerCount, yTop, oTopL, oTopR) &&
+                IntersectConvexPolyHorizontalLine(outerPoly, outerCount, yBot, oBotL, oBotR)) {
+                int cL = static_cast<int>(std::ceil(std::max(oTopL, oBotL)));
+                int cR = static_cast<int>(std::floor(std::min(oTopR, oBotR)));
+                if (cL < cR) {
+                    outerCoreStart = std::clamp(cL, xStart, xEnd);
+                    outerCoreEnd = std::clamp(cR, xStart, xEnd);
+                }
+            }
+
+            // 计算内孔三角形在当前行的裁剪多边形与全空区间 [innerCoreStart, innerCoreEnd)
+            Vec2 innerRow[AA_MAX_CLIP_POLY_VERTS]{};
+            int innerRowCount = 0;
+            int innerMinPx = xEnd;
+            int innerMaxPx = xStart;
+            int innerCoreStart = xEnd;
+            int innerCoreEnd = xStart;
+
+            if (hasInner) {
+                Vec2 innerTmp[AA_MAX_CLIP_POLY_VERTS]{};
+                int ic1 = ClipConvexPolyAgainstAxisHalfPlane(innerTri, 3, innerTmp, 1, true, yTop);
+                if (ic1 >= 3) {
+                    innerRowCount = ClipConvexPolyAgainstAxisHalfPlane(innerTmp, ic1, innerRow, 1, false, yBot);
+                }
+                if (innerRowCount >= 3) {
+                    float iMinX = innerRow[0].x;
+                    float iMaxX = innerRow[0].x;
+                    for (int i = 1; i < innerRowCount; ++i) {
+                        iMinX = std::min(iMinX, innerRow[i].x);
+                        iMaxX = std::max(iMaxX, innerRow[i].x);
+                    }
+                    innerMinPx = std::clamp(static_cast<int>(std::floor(iMinX)), xStart, xEnd);
+                    innerMaxPx = std::clamp(static_cast<int>(std::ceil(iMaxX)), xStart, xEnd);
+
+                    float iTopL = 0.0f, iTopR = 0.0f, iBotL = 0.0f, iBotR = 0.0f;
+                    if (IntersectConvexPolyHorizontalLine(innerTri, 3, yTop, iTopL, iTopR) &&
+                        IntersectConvexPolyHorizontalLine(innerTri, 3, yBot, iBotL, iBotR)) {
+                        int icL = static_cast<int>(std::ceil(std::max(iTopL, iBotL)));
+                        int icR = static_cast<int>(std::floor(std::min(iTopR, iBotR)));
+                        if (icL < icR) {
+                            innerCoreStart = std::clamp(icL, xStart, xEnd);
+                            innerCoreEnd = std::clamp(icR, xStart, xEnd);
+                        }
+                    }
+                }
+            }
+
+            // 按水平区间发射边缘 AA 跨度（合并相近透明度像素）
+            auto EmitFringeRange = [&](int rxStart, int rxEnd) {
+                if (rxStart >= rxEnd) return;
+                int runStart = rxStart;
+                float runCov = 0.0f;
+                bool hasRun = false;
+
+                for (int px = rxStart; px < rxEnd; ++px) {
+                    float oArea = (px >= outerCoreStart && px < outerCoreEnd)
+                        ? 1.0f
+                        : ComputeRowPolyPixelCoverage(outerRow, outerRowCount, px);
+                    float iArea = 0.0f;
+                    if (innerRowCount >= 3 && px >= innerMinPx && px < innerMaxPx) {
+                        iArea = (px >= innerCoreStart && px < innerCoreEnd)
+                            ? 1.0f
+                            : ComputeRowPolyPixelCoverage(innerRow, innerRowCount, px);
+                    }
+
+                    float cov = std::clamp(oArea - iArea, 0.0f, 1.0f) * alphaScale;
+                    if (cov <= AA_COVERAGE_EPSILON) cov = 0.0f;
+                    else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+
+                    if (hasRun) {
+                        bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_TRIANGLE_QUANT_STEP);
+                        if (bothFull || closeCov) {
+                            continue;
+                        }
+                        InternalDrawAACoverageRect(static_cast<float>(runStart), yTop, static_cast<float>(px - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                        hasRun = false;
+                    }
+
+                    if (cov > 0.0f) {
+                        runStart = px;
+                        runCov = cov;
+                        hasRun = true;
+                    }
+                }
+
+                if (hasRun) {
+                    InternalDrawAACoverageRect(static_cast<float>(runStart), yTop, static_cast<float>(rxEnd - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                }
+                };
+
+            if (outerCoreStart < outerCoreEnd) {
+                EmitFringeRange(xStart, outerCoreStart);
+
+                if (innerRowCount < 3 || innerMaxPx <= outerCoreStart || innerMinPx >= outerCoreEnd) {
+                    InternalDrawAACoverageRect(static_cast<float>(outerCoreStart), yTop, static_cast<float>(outerCoreEnd - outerCoreStart), 1.0f, color, alphaScale, clipEnabled, clipMin, clipMax);
+                }
+                else {
+                    int solidLeftEnd = std::min(outerCoreEnd, innerMinPx);
+                    if (outerCoreStart < solidLeftEnd) {
+                        InternalDrawAACoverageRect(static_cast<float>(outerCoreStart), yTop, static_cast<float>(solidLeftEnd - outerCoreStart), 1.0f, color, alphaScale, clipEnabled, clipMin, clipMax);
+                    }
+
+                    int holeL = std::max(outerCoreStart, innerMinPx);
+                    int holeR = std::min(outerCoreEnd, innerMaxPx);
+                    if (innerCoreStart < innerCoreEnd) {
+                        int skipL = std::max(holeL, innerCoreStart);
+                        int skipR = std::min(holeR, innerCoreEnd);
+                        EmitFringeRange(holeL, std::min(holeR, skipL));
+                        // [skipL, skipR) 处于内外均 100% 覆盖的空心区（coverage = 0），直接 O(1) 跳过
+                        EmitFringeRange(std::max(holeL, skipR), holeR);
+                    }
+                    else {
+                        EmitFringeRange(holeL, holeR);
+                    }
+
+                    int solidRightStart = std::max(outerCoreStart, innerMaxPx);
+                    if (solidRightStart < outerCoreEnd) {
+                        InternalDrawAACoverageRect(static_cast<float>(solidRightStart), yTop, static_cast<float>(outerCoreEnd - solidRightStart), 1.0f, color, alphaScale, clipEnabled, clipMin, clipMax);
+                    }
+                }
+
+                EmitFringeRange(outerCoreEnd, xEnd);
+            }
+            else {
+                EmitFringeRange(xStart, xEnd);
+            }
+        }
+    }
+
+    inline void InternalDrawLine(Vec2 start, Vec2 end, Color color, float thickness, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, SDK::UTexture* texture = nullptr) {
+        if (!s_CurrentCanvas || thickness <= 0.0f) return;
+
+        // 自定义纹理线段保持原有的旋转贴图拉伸渲染路径
+        if (texture != nullptr) {
+            if (clipEnabled) {
+                float dx = end.x - start.x;
+                float dy = end.y - start.y;
+                float t0 = 0.0f, t1 = 1.0f;
+
+                auto ClipTest = [](float p, float q, float& t0, float& t1) -> bool {
+                    if (p == 0.0f) {
+                        return q >= 0.0f;
+                    }
+                    float r = q / p;
+                    if (p < 0.0f) {
+                        if (r > t1) return false;
+                        if (r > t0) t0 = r;
+                    }
+                    else {
+                        if (r < t0) return false;
+                        if (r < t1) t1 = r;
+                    }
+                    return true;
+                    };
+
+                if (!ClipTest(-dx, start.x - clipMin.x, t0, t1)) return;
+                if (!ClipTest(dx, clipMax.x - start.x, t0, t1)) return;
+                if (!ClipTest(-dy, start.y - clipMin.y, t0, t1)) return;
+                if (!ClipTest(dy, clipMax.y - start.y, t0, t1)) return;
+
+                if (t1 < 1.0f) {
+                    end.x = start.x + t1 * dx;
+                    end.y = start.y + t1 * dy;
+                }
+                if (t0 > 0.0f) {
+                    start.x += t0 * dx;
+                    start.y += t0 * dy;
+                }
+            }
+
             float dx = end.x - start.x;
             float dy = end.y - start.y;
-            float t0 = 0.0f, t1 = 1.0f;
+            float length = std::sqrt(dx * dx + dy * dy);
+            if (length <= 0.0f) return;
 
-            auto ClipTest = [](float p, float q, float& t0, float& t1) -> bool {
-                if (p == 0.0f) {
-                    return q >= 0.0f;
-                }
+            float angle = std::atan2(dy, dx) * RAD_TO_DEG;
+
+            SDK::FVector2D uePos{ static_cast<float>(start.x), static_cast<float>(start.y) };
+            SDK::FVector2D ueSize{ static_cast<float>(length), static_cast<float>(thickness) };
+            SDK::FLinearColor ueColor{ color.r, color.g, color.b, color.a };
+
+            s_CurrentCanvas->K2_DrawTexture(
+                texture,
+                uePos, ueSize,
+                SDK::FVector2D{ 0.0f, 0.0f }, SDK::FVector2D{ 1.0f, 1.0f },
+                ueColor, SDK::EBlendMode::BLEND_Translucent,
+                angle, SDK::FVector2D{ 0.0f, 0.5f }
+            );
+            return;
+        }
+
+        if (!s_CurrentCanvas->DefaultTexture) return;
+
+        float dx = end.x - start.x;
+        float dy = end.y - start.y;
+        float len = std::sqrt(dx * dx + dy * dy);
+        if (len <= AA_GEOM_EPSILON) return;
+
+        // 水平/垂直直线快速路径
+        if (std::abs(dy) <= AA_AXIS_ALIGN_EPSILON) {
+            InternalDrawAxisAlignedLineAA(true, start.x, end.x, (start.y + end.y) * AA_THICKNESS_HALF_RATIO, thickness, color, clipEnabled, clipMin, clipMax);
+            return;
+        }
+        if (std::abs(dx) <= AA_AXIS_ALIGN_EPSILON) {
+            InternalDrawAxisAlignedLineAA(false, start.y, end.y, (start.x + end.x) * AA_THICKNESS_HALF_RATIO, thickness, color, clipEnabled, clipMin, clipMax);
+            return;
+        }
+
+        // 先对包围盒/可视段按带裕量的裁剪矩形做 Liang-Barsky 裁剪，保持原始端点供距离计算
+        Vec2 visStart = start;
+        Vec2 visEnd = end;
+        float halfWidth = thickness * AA_THICKNESS_HALF_RATIO;
+        float outerDist = (thickness >= AA_FRINGE_SIZE) ? (halfWidth + AA_HALF_FRINGE_SIZE) : AA_FRINGE_SIZE;
+        float margin = outerDist + AA_HALF_FRINGE_SIZE;
+
+        if (clipEnabled) {
+            float t0 = 0.0f, t1 = 1.0f;
+            auto ClipTestMargin = [](float p, float q, float& t0, float& t1) -> bool {
+                if (p == 0.0f) return q >= 0.0f;
                 float r = q / p;
                 if (p < 0.0f) {
                     if (r > t1) return false;
@@ -587,48 +1224,179 @@ namespace Shadow {
                 return true;
                 };
 
-            if (!ClipTest(-dx, start.x - clipMin.x, t0, t1)) return;
-            if (!ClipTest(dx, clipMax.x - start.x, t0, t1)) return;
-            if (!ClipTest(-dy, start.y - clipMin.y, t0, t1)) return;
-            if (!ClipTest(dy, clipMax.y - start.y, t0, t1)) return;
+            if (!ClipTestMargin(-dx, start.x - (clipMin.x - margin), t0, t1)) return;
+            if (!ClipTestMargin(dx, (clipMax.x + margin) - start.x, t0, t1)) return;
+            if (!ClipTestMargin(-dy, start.y - (clipMin.y - margin), t0, t1)) return;
+            if (!ClipTestMargin(dy, (clipMax.y + margin) - start.y, t0, t1)) return;
 
             if (t1 < 1.0f) {
-                end.x = start.x + t1 * dx;
-                end.y = start.y + t1 * dy;
+                visEnd.x = start.x + t1 * dx;
+                visEnd.y = start.y + t1 * dy;
             }
             if (t0 > 0.0f) {
-                start.x += t0 * dx;
-                start.y += t0 * dy;
+                visStart.x = start.x + t0 * dx;
+                visStart.y = start.y + t0 * dy;
             }
         }
 
-        float dx = end.x - start.x;
-        float dy = end.y - start.y;
-        float length = std::sqrt(dx * dx + dy * dy);
-        if (length <= 0.0f) return;
+        float tx = dx / len;
+        float ty = dy / len;
+        float nx = -ty;
+        float ny = tx;
+        bool thinLine = (thickness < AA_FRINGE_SIZE);
+        float thinAlphaScale = thinLine ? (thickness / AA_FRINGE_SIZE) : 1.0f;
 
-        float angle = std::atan2(dy, dx) * RAD_TO_DEG;
+        if (std::abs(dx) >= std::abs(dy)) {
+            int xStart = static_cast<int>(std::floor(std::min(visStart.x, visEnd.x) - margin));
+            int xEnd = static_cast<int>(std::ceil(std::max(visStart.x, visEnd.x) + margin));
+            if (clipEnabled) {
+                xStart = std::max(xStart, static_cast<int>(std::floor(clipMin.x)));
+                xEnd = std::min(xEnd, static_cast<int>(std::ceil(clipMax.x)));
+            }
+            if (xStart >= xEnd) return;
 
-        SDK::FVector2D uePos{ static_cast<float>(start.x), static_cast<float>(start.y) };
-        SDK::FVector2D ueSize{ static_cast<float>(length), static_cast<float>(thickness) };
-        SDK::FLinearColor ueColor{ color.r, color.g, color.b, color.a };
+            float yReach = outerDist / std::abs(tx) + AA_FRINGE_SIZE;
+            for (int x = xStart; x < xEnd; ++x) {
+                float px = static_cast<float>(x) + 0.5f;
+                float tProj = std::clamp((px - start.x) / dx, 0.0f, 1.0f);
+                float yApprox = start.y + tProj * dy;
 
-        s_CurrentCanvas->K2_DrawTexture(
-            tex,
-            uePos, ueSize,
-            SDK::FVector2D{ 0.0f, 0.0f }, SDK::FVector2D{ 1.0f, 1.0f },
-            ueColor, SDK::EBlendMode::BLEND_Translucent,
-            angle, SDK::FVector2D{ 0.0f, 0.5f }
-        );
+                int yStart = static_cast<int>(std::floor(yApprox - yReach));
+                int yEnd = static_cast<int>(std::ceil(yApprox + yReach));
+                if (clipEnabled) {
+                    yStart = std::max(yStart, static_cast<int>(std::floor(clipMin.y)));
+                    yEnd = std::min(yEnd, static_cast<int>(std::ceil(clipMax.y)));
+                }
+                if (yStart >= yEnd) continue;
+
+                int runStart = yStart;
+                float runCov = 0.0f;
+                bool hasRun = false;
+
+                for (int y = yStart; y < yEnd; ++y) {
+                    float rx = px - start.x;
+                    float ry = (static_cast<float>(y) + 0.5f) - start.y;
+
+                    float dPerp = std::abs(rx * nx + ry * ny);
+                    float cov = 0.0f;
+                    if (dPerp < outerDist) {
+                        float dPara = rx * tx + ry * ty;
+                        float capDist = std::max(-dPara, dPara - len);
+                        if (capDist < AA_HALF_FRINGE_SIZE) {
+                            float perpCov = thinLine
+                                ? (std::clamp(AA_FRINGE_SIZE - dPerp, 0.0f, 1.0f) * thinAlphaScale)
+                                : std::clamp(halfWidth + AA_HALF_FRINGE_SIZE - dPerp, 0.0f, 1.0f);
+                            float capCov = std::clamp(AA_HALF_FRINGE_SIZE - capDist, 0.0f, 1.0f);
+                            cov = perpCov * capCov;
+                        }
+                    }
+
+                    if (cov <= AA_COVERAGE_EPSILON) cov = 0.0f;
+                    else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+
+                    if (hasRun) {
+                        bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                        if (bothFull || closeCov) {
+                            continue;
+                        }
+                        InternalDrawAACoverageRect(static_cast<float>(x), static_cast<float>(runStart), 1.0f, static_cast<float>(y - runStart), color, runCov, clipEnabled, clipMin, clipMax);
+                        hasRun = false;
+                    }
+
+                    if (cov > 0.0f) {
+                        runStart = y;
+                        runCov = cov;
+                        hasRun = true;
+                    }
+                }
+
+                if (hasRun) {
+                    InternalDrawAACoverageRect(static_cast<float>(x), static_cast<float>(runStart), 1.0f, static_cast<float>(yEnd - runStart), color, runCov, clipEnabled, clipMin, clipMax);
+                }
+            }
+        }
+        else {
+            int yStart = static_cast<int>(std::floor(std::min(visStart.y, visEnd.y) - margin));
+            int yEnd = static_cast<int>(std::ceil(std::max(visStart.y, visEnd.y) + margin));
+            if (clipEnabled) {
+                yStart = std::max(yStart, static_cast<int>(std::floor(clipMin.y)));
+                yEnd = std::min(yEnd, static_cast<int>(std::ceil(clipMax.y)));
+            }
+            if (yStart >= yEnd) return;
+
+            float xReach = outerDist / std::abs(ty) + AA_FRINGE_SIZE;
+            for (int y = yStart; y < yEnd; ++y) {
+                float py = static_cast<float>(y) + 0.5f;
+                float tProj = std::clamp((py - start.y) / dy, 0.0f, 1.0f);
+                float xApprox = start.x + tProj * dx;
+
+                int xStart = static_cast<int>(std::floor(xApprox - xReach));
+                int xEnd = static_cast<int>(std::ceil(xApprox + xReach));
+                if (clipEnabled) {
+                    xStart = std::max(xStart, static_cast<int>(std::floor(clipMin.x)));
+                    xEnd = std::min(xEnd, static_cast<int>(std::ceil(clipMax.x)));
+                }
+                if (xStart >= xEnd) continue;
+
+                int runStart = xStart;
+                float runCov = 0.0f;
+                bool hasRun = false;
+
+                for (int x = xStart; x < xEnd; ++x) {
+                    float rx = (static_cast<float>(x) + 0.5f) - start.x;
+                    float ry = py - start.y;
+
+                    float dPerp = std::abs(rx * nx + ry * ny);
+                    float cov = 0.0f;
+                    if (dPerp < outerDist) {
+                        float dPara = rx * tx + ry * ty;
+                        float capDist = std::max(-dPara, dPara - len);
+                        if (capDist < AA_HALF_FRINGE_SIZE) {
+                            float perpCov = thinLine
+                                ? (std::clamp(AA_FRINGE_SIZE - dPerp, 0.0f, 1.0f) * thinAlphaScale)
+                                : std::clamp(halfWidth + AA_HALF_FRINGE_SIZE - dPerp, 0.0f, 1.0f);
+                            float capCov = std::clamp(AA_HALF_FRINGE_SIZE - capDist, 0.0f, 1.0f);
+                            cov = perpCov * capCov;
+                        }
+                    }
+
+                    if (cov <= AA_COVERAGE_EPSILON) cov = 0.0f;
+                    else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+
+                    if (hasRun) {
+                        bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                        if (bothFull || closeCov) {
+                            continue;
+                        }
+                        InternalDrawAACoverageRect(static_cast<float>(runStart), static_cast<float>(y), static_cast<float>(x - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                        hasRun = false;
+                    }
+
+                    if (cov > 0.0f) {
+                        runStart = x;
+                        runCov = cov;
+                        hasRun = true;
+                    }
+                }
+
+                if (hasRun) {
+                    InternalDrawAACoverageRect(static_cast<float>(runStart), static_cast<float>(y), static_cast<float>(xEnd - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                }
+            }
+        }
     }
 
     inline void InternalDrawRect(Vec2 pos, Vec2 size, Color color, float thickness, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, float rounding, ShadowDrawFlags flags, SDK::UTexture* texture = nullptr) {
         if (!s_CurrentCanvas) return;
-        if (size.x <= 0.f || size.y <= 0.f) return;
+        if (size.x <= 0.f || size.y <= 0.f || thickness <= 0.f) return;
 
+        float halfThick = thickness * AA_THICKNESS_HALF_RATIO;
         if (clipEnabled) {
-            if (pos.x + size.x < clipMin.x || pos.x > clipMax.x ||
-                pos.y + size.y < clipMin.y || pos.y > clipMax.y)
+            float margin = halfThick + AA_FRINGE_SIZE;
+            if (pos.x + size.x + margin < clipMin.x || pos.x - margin > clipMax.x ||
+                pos.y + size.y + margin < clipMin.y || pos.y - margin > clipMax.y)
                 return;
         }
 
@@ -638,7 +1406,6 @@ namespace Shadow {
         bool roundBR = (flags & ShadowDrawFlags_RoundCornersBottomRight) && !(flags & ShadowDrawFlags_RoundCornersNone);
 
         if (rounding <= 0.0f || (!roundTL && !roundTR && !roundBL && !roundBR)) {
-            float halfThick = thickness * 0.5f;
             InternalDrawLine({ pos.x - halfThick, pos.y }, { pos.x + size.x + halfThick, pos.y }, color, thickness, clipEnabled, clipMin, clipMax, texture);
             InternalDrawLine({ pos.x - halfThick, pos.y + size.y }, { pos.x + size.x + halfThick, pos.y + size.y }, color, thickness, clipEnabled, clipMin, clipMax, texture);
             InternalDrawLine({ pos.x, pos.y + halfThick }, { pos.x, pos.y + size.y - halfThick }, color, thickness, clipEnabled, clipMin, clipMax, texture);
@@ -647,37 +1414,106 @@ namespace Shadow {
         }
 
         float r = std::min(rounding, std::min(size.x, size.y) * 0.5f);
-        float r_tl = roundTL ? r : 0.0f;
-        float r_tr = roundTR ? r : 0.0f;
-        float r_bl = roundBL ? r : 0.0f;
-        float r_br = roundBR ? r : 0.0f;
 
-        InternalDrawLine({ pos.x + r_tl, pos.y }, { pos.x + size.x - r_tr, pos.y }, color, thickness, clipEnabled, clipMin, clipMax, texture);
-        InternalDrawLine({ pos.x + r_bl, pos.y + size.y }, { pos.x + size.x - r_br, pos.y + size.y }, color, thickness, clipEnabled, clipMin, clipMax, texture);
-        InternalDrawLine({ pos.x, pos.y + r_tl }, { pos.x, pos.y + size.y - r_bl }, color, thickness, clipEnabled, clipMin, clipMax, texture);
-        InternalDrawLine({ pos.x + size.x, pos.y + r_tr }, { pos.x + size.x, pos.y + size.y - r_br }, color, thickness, clipEnabled, clipMin, clipMax, texture);
+        // 自定义纹理时沿用原折线路径
+        if (texture != nullptr) {
+            float r_tl = roundTL ? r : 0.0f;
+            float r_tr = roundTR ? r : 0.0f;
+            float r_bl = roundBL ? r : 0.0f;
+            float r_br = roundBR ? r : 0.0f;
 
-        int segments = RECT_ROUNDING_SEGMENTS;
+            InternalDrawLine({ pos.x + r_tl, pos.y }, { pos.x + size.x - r_tr, pos.y }, color, thickness, clipEnabled, clipMin, clipMax, texture);
+            InternalDrawLine({ pos.x + r_bl, pos.y + size.y }, { pos.x + size.x - r_br, pos.y + size.y }, color, thickness, clipEnabled, clipMin, clipMax, texture);
+            InternalDrawLine({ pos.x, pos.y + r_tl }, { pos.x, pos.y + size.y - r_bl }, color, thickness, clipEnabled, clipMin, clipMax, texture);
+            InternalDrawLine({ pos.x + size.x, pos.y + r_tr }, { pos.x + size.x, pos.y + size.y - r_br }, color, thickness, clipEnabled, clipMin, clipMax, texture);
 
-        auto DrawCorner = [&](Vec2 center, float radius, float startAngle, float endAngle) {
-            if (radius <= 0.f) return;
-            for (int i = 0; i < segments; ++i) {
-                float t0 = (float)i / segments;
-                float t1 = (float)(i + 1) / segments;
-                float a0 = startAngle + t0 * (endAngle - startAngle);
-                float a1 = startAngle + t1 * (endAngle - startAngle);
-                InternalDrawLine(
-                    { center.x + radius * std::cos(a0), center.y - radius * std::sin(a0) },
-                    { center.x + radius * std::cos(a1), center.y - radius * std::sin(a1) },
-                    color, thickness, clipEnabled, clipMin, clipMax, texture
-                );
-            }
-            };
+            int segments = RECT_ROUNDING_SEGMENTS;
 
-        if (roundTL) DrawCorner({ pos.x + r, pos.y + r }, r, MATH_PI / 2.0f, MATH_PI);
-        if (roundTR) DrawCorner({ pos.x + size.x - r, pos.y + r }, r, 0.0f, MATH_PI / 2.0f);
-        if (roundBL) DrawCorner({ pos.x + r, pos.y + size.y - r }, r, MATH_PI, 3.0f * MATH_PI / 2.0f);
-        if (roundBR) DrawCorner({ pos.x + size.x - r, pos.y + size.y - r }, r, 3.0f * MATH_PI / 2.0f, 2.0f * MATH_PI);
+            auto DrawCorner = [&](Vec2 center, float radius, float startAngle, float endAngle) {
+                if (radius <= 0.f) return;
+                for (int i = 0; i < segments; ++i) {
+                    float t0 = (float)i / segments;
+                    float t1 = (float)(i + 1) / segments;
+                    float a0 = startAngle + t0 * (endAngle - startAngle);
+                    float a1 = startAngle + t1 * (endAngle - startAngle);
+                    InternalDrawLine(
+                        { center.x + radius * std::cos(a0), center.y - radius * std::sin(a0) },
+                        { center.x + radius * std::cos(a1), center.y - radius * std::sin(a1) },
+                        color, thickness, clipEnabled, clipMin, clipMax, texture
+                    );
+                }
+                };
+
+            if (roundTL) DrawCorner({ pos.x + r, pos.y + r }, r, MATH_PI / 2.0f, MATH_PI);
+            if (roundTR) DrawCorner({ pos.x + size.x - r, pos.y + r }, r, 0.0f, MATH_PI / 2.0f);
+            if (roundBL) DrawCorner({ pos.x + r, pos.y + size.y - r }, r, MATH_PI, 3.0f * MATH_PI / 2.0f);
+            if (roundBR) DrawCorner({ pos.x + size.x - r, pos.y + size.y - r }, r, 3.0f * MATH_PI / 2.0f, 2.0f * MATH_PI);
+            return;
+        }
+
+        // 无自定义纹理时，直边与圆角弧线在整像素边界精确切分并按圆环解析抗锯齿光栅化
+        float outerExtent = r + ((thickness >= AA_FRINGE_SIZE) ? (halfThick + AA_HALF_FRINGE_SIZE) : AA_FRINGE_SIZE);
+
+        Vec2 cTL{ pos.x + r, pos.y + r };
+        Vec2 cTR{ pos.x + size.x - r, pos.y + r };
+        Vec2 cBR{ pos.x + size.x - r, pos.y + size.y - r };
+        Vec2 cBL{ pos.x + r, pos.y + size.y - r };
+
+        float splitX_TL = std::floor(cTL.x + 0.5f);
+        float splitY_TL = std::floor(cTL.y + 0.5f);
+        float splitX_TR = std::floor(cTR.x + 0.5f);
+        float splitY_TR = std::floor(cTR.y + 0.5f);
+        float splitX_BR = std::floor(cBR.x + 0.5f);
+        float splitY_BR = std::floor(cBR.y + 0.5f);
+        float splitX_BL = std::floor(cBL.x + 0.5f);
+        float splitY_BL = std::floor(cBL.y + 0.5f);
+
+        float topX0 = roundTL ? splitX_TL : (pos.x - halfThick);
+        float topX1 = roundTR ? splitX_TR : (pos.x + size.x + halfThick);
+        float botX0 = roundBL ? splitX_BL : (pos.x - halfThick);
+        float botX1 = roundBR ? splitX_BR : (pos.x + size.x + halfThick);
+        float leftY0 = roundTL ? splitY_TL : (pos.y + halfThick);
+        float leftY1 = roundBL ? splitY_BL : (pos.y + size.y - halfThick);
+        float rightY0 = roundTR ? splitY_TR : (pos.y + halfThick);
+        float rightY1 = roundBR ? splitY_BR : (pos.y + size.y - halfThick);
+
+        if (topX1 > topX0) {
+            InternalDrawAxisAlignedLineAA(true, topX0, topX1, pos.y, thickness, color, clipEnabled, clipMin, clipMax);
+        }
+        if (botX1 > botX0) {
+            InternalDrawAxisAlignedLineAA(true, botX0, botX1, pos.y + size.y, thickness, color, clipEnabled, clipMin, clipMax);
+        }
+        if (leftY1 > leftY0) {
+            InternalDrawAxisAlignedLineAA(false, leftY0, leftY1, pos.x, thickness, color, clipEnabled, clipMin, clipMax);
+        }
+        if (rightY1 > rightY0) {
+            InternalDrawAxisAlignedLineAA(false, rightY0, rightY1, pos.x + size.x, thickness, color, clipEnabled, clipMin, clipMax);
+        }
+
+        if (roundTL) {
+            InternalDrawCornerArcAA(cTL, r, thickness, color,
+                static_cast<int>(std::floor(cTL.x - outerExtent)), static_cast<int>(splitX_TL),
+                static_cast<int>(std::floor(cTL.y - outerExtent)), static_cast<int>(splitY_TL),
+                clipEnabled, clipMin, clipMax);
+        }
+        if (roundTR) {
+            InternalDrawCornerArcAA(cTR, r, thickness, color,
+                static_cast<int>(splitX_TR), static_cast<int>(std::ceil(cTR.x + outerExtent)),
+                static_cast<int>(std::floor(cTR.y - outerExtent)), static_cast<int>(splitY_TR),
+                clipEnabled, clipMin, clipMax);
+        }
+        if (roundBR) {
+            InternalDrawCornerArcAA(cBR, r, thickness, color,
+                static_cast<int>(splitX_BR), static_cast<int>(std::ceil(cBR.x + outerExtent)),
+                static_cast<int>(splitY_BR), static_cast<int>(std::ceil(cBR.y + outerExtent)),
+                clipEnabled, clipMin, clipMax);
+        }
+        if (roundBL) {
+            InternalDrawCornerArcAA(cBL, r, thickness, color,
+                static_cast<int>(std::floor(cBL.x - outerExtent)), static_cast<int>(splitX_BL),
+                static_cast<int>(splitY_BL), static_cast<int>(std::ceil(cBL.y + outerExtent)),
+                clipEnabled, clipMin, clipMax);
+        }
     }
 
     inline void InternalDrawRectFilled(Vec2 pos, Vec2 size, Color color, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, float rounding, ShadowDrawFlags flags, SDK::UTexture* texture = nullptr) {
@@ -828,40 +1664,70 @@ namespace Shadow {
     }
 
     inline void InternalDrawTriangleFilled(Vec2 p1, Vec2 p2, Vec2 p3, Color color, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, SDK::UTexture* texture = nullptr) {
-        Vec2 v[3] = { p1, p2, p3 };
-        if (v[0].y > v[1].y) std::swap(v[0], v[1]);
-        if (v[0].y > v[2].y) std::swap(v[0], v[2]);
-        if (v[1].y > v[2].y) std::swap(v[1], v[2]);
-        if (std::abs(v[0].y - v[2].y) < TRIANGLE_LINE_EPSILON) return;
+        if (!s_CurrentCanvas) return;
 
-        auto interpolateX = [](float y, const Vec2& a, const Vec2& b) {
-            if (std::abs(a.y - b.y) < TRIANGLE_INTERPOLATE_EPSILON) return (a.x + b.x) * 0.5f;
-            return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
-            };
+        // 自定义纹理保留原填充扫描线
+        if (texture != nullptr) {
+            Vec2 v[3] = { p1, p2, p3 };
+            if (v[0].y > v[1].y) std::swap(v[0], v[1]);
+            if (v[0].y > v[2].y) std::swap(v[0], v[2]);
+            if (v[1].y > v[2].y) std::swap(v[1], v[2]);
+            if (std::abs(v[0].y - v[2].y) < TRIANGLE_LINE_EPSILON) return;
 
-        int startY = static_cast<int>(std::round(v[0].y));
-        int endY = static_cast<int>(std::round(v[2].y));
+            auto interpolateX = [](float y, const Vec2& a, const Vec2& b) {
+                if (std::abs(a.y - b.y) < TRIANGLE_INTERPOLATE_EPSILON) return (a.x + b.x) * 0.5f;
+                return a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
+                };
 
-        for (int y = startY; y < endY; ++y) {
-            float fy = static_cast<float>(y) + 0.5f;
-            float xa = interpolateX(fy, v[0], v[2]);
-            float xb = (fy < v[1].y) ? interpolateX(fy, v[0], v[1]) : interpolateX(fy, v[1], v[2]);
-            if (xa > xb) std::swap(xa, xb);
+            int startY = static_cast<int>(std::round(v[0].y));
+            int endY = static_cast<int>(std::round(v[2].y));
 
-            float x_min = std::ceil(xa - 0.5f);
-            float x_max = std::floor(xb - 0.5f);
-            float w = x_max - x_min + 1.0f;
+            for (int y = startY; y < endY; ++y) {
+                float fy = static_cast<float>(y) + 0.5f;
+                float xa = interpolateX(fy, v[0], v[2]);
+                float xb = (fy < v[1].y) ? interpolateX(fy, v[0], v[1]) : interpolateX(fy, v[1], v[2]);
+                if (xa > xb) std::swap(xa, xb);
 
-            if (w > 0.0f) {
-                InternalDrawRectFilled({ x_min, static_cast<float>(y) }, { w, 1.0f }, color, clipEnabled, clipMin, clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, texture);
+                float x_min = std::ceil(xa - 0.5f);
+                float x_max = std::floor(xb - 0.5f);
+                float w = x_max - x_min + 1.0f;
+
+                if (w > 0.0f) {
+                    InternalDrawRectFilled({ x_min, static_cast<float>(y) }, { w, 1.0f }, color, clipEnabled, clipMin, clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, texture);
+                }
             }
+            return;
         }
+
+        float area2 = std::abs((p2.x - p1.x) * (p3.y - p1.y) - (p2.y - p1.y) * (p3.x - p1.x));
+        if (area2 <= AA_GEOM_EPSILON) return;
+
+        const Vec2 tri[3] = { p1, p2, p3 };
+        InternalDrawConvexPolyWithOptionalHoleAA(tri, 3, nullptr, false, color, 1.0f, clipEnabled, clipMin, clipMax);
     }
 
     inline void InternalDrawTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, SDK::UTexture* texture = nullptr) {
-        InternalDrawLine(p1, p2, color, thickness, clipEnabled, clipMin, clipMax, texture);
-        InternalDrawLine(p2, p3, color, thickness, clipEnabled, clipMin, clipMax, texture);
-        InternalDrawLine(p3, p1, color, thickness, clipEnabled, clipMin, clipMax, texture);
+        if (!s_CurrentCanvas || thickness <= 0.0f) return;
+
+        if (texture != nullptr) {
+            InternalDrawLine(p1, p2, color, thickness, clipEnabled, clipMin, clipMax, texture);
+            InternalDrawLine(p2, p3, color, thickness, clipEnabled, clipMin, clipMax, texture);
+            InternalDrawLine(p3, p1, color, thickness, clipEnabled, clipMin, clipMax, texture);
+            return;
+        }
+
+        float effectiveHalfThick = (thickness >= AA_FRINGE_SIZE) ? (thickness * AA_THICKNESS_HALF_RATIO) : AA_HALF_FRINGE_SIZE;
+        float alphaScale = (thickness >= AA_FRINGE_SIZE) ? 1.0f : (thickness / AA_FRINGE_SIZE);
+
+        Vec2 outerPoly[AA_MAX_CLIP_POLY_VERTS]{};
+        int outerCount = 0;
+        Vec2 innerTri[3]{};
+        bool hasInner = false;
+
+        BuildTriangleStrokePolygons(p1, p2, p3, effectiveHalfThick, outerPoly, outerCount, innerTri, hasInner);
+        if (outerCount < 3) return;
+
+        InternalDrawConvexPolyWithOptionalHoleAA(outerPoly, outerCount, innerTri, hasInner, color, alphaScale, clipEnabled, clipMin, clipMax);
     }
 
     // 后端函数注册表绑定
