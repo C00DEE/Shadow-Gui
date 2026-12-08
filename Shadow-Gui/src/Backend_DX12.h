@@ -26,7 +26,6 @@
 #include "Shadow.h"
 
 #pragma comment(lib, "d3d12.lib")
-#pragma comment(lib, "d3dcompiler.lib")
 
 namespace Shadow {
     // 渲染管线与资源配置常量
@@ -61,6 +60,22 @@ namespace Shadow {
     constexpr float DX12_MIN_GAMMA_DIFF = 0.0001f;
     constexpr float DX12_MIN_ALPHA_THRESHOLD = 0.001f;
     constexpr float DX12_TEXT_OUTLINE_OFFSET = 1.0f;
+
+    constexpr const wchar_t* DX12_COMPILER_DLL_NAME = L"d3dcompiler_47.dll";
+    constexpr const char* DX12_COMPILE_PROC_NAME = "D3DCompile";
+    using DX12_D3DCompileFn = HRESULT(WINAPI*)(
+        LPCVOID pSrcData,
+        SIZE_T SrcDataSize,
+        LPCSTR pSourceName,
+        const D3D_SHADER_MACRO* pDefines,
+        ID3DInclude* pInclude,
+        LPCSTR pEntrypoint,
+        LPCSTR pTarget,
+        UINT Flags1,
+        UINT Flags2,
+        ID3DBlob** ppCode,
+        ID3DBlob** ppErrorMsgs
+        );
 
     // DX12 顶点格式
     struct DX12Vertex {
@@ -883,7 +898,20 @@ namespace Shadow {
         }
         signatureBlob->Release();
 
-        // 4. 编译 Shader
+        // 4. 编译 Shader（运行时动态获取 D3DCompile，避免静态导入表在 Manual Map 下解析异常）
+        HMODULE hCompiler = ::GetModuleHandleW(DX12_COMPILER_DLL_NAME);
+        if (!hCompiler) {
+            hCompiler = ::LoadLibraryW(DX12_COMPILER_DLL_NAME);
+        }
+        if (!hCompiler) {
+            return false;
+        }
+
+        auto compileFn = reinterpret_cast<DX12_D3DCompileFn>(::GetProcAddress(hCompiler, DX12_COMPILE_PROC_NAME));
+        if (!compileFn) {
+            return false;
+        }
+
         const char* vertexShaderHLSL =
             "cbuffer ProjectionBuffer : register(b0) {\n"
             "    float4x4 ProjectionMatrix;\n"
@@ -925,12 +953,12 @@ namespace Shadow {
             "}\n";
 
         ID3DBlob* vsBlob = nullptr;
-        if (FAILED(D3DCompile(vertexShaderHLSL, strlen(vertexShaderHLSL), nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &vsBlob, nullptr))) {
+        if (FAILED(compileFn(vertexShaderHLSL, strlen(vertexShaderHLSL), nullptr, nullptr, nullptr, "main", "vs_5_0", 0, 0, &vsBlob, nullptr))) {
             return false;
         }
 
         ID3DBlob* psBlob = nullptr;
-        if (FAILED(D3DCompile(pixelShaderHLSL, strlen(pixelShaderHLSL), nullptr, nullptr, nullptr, "main", "ps_5_0", 0, 0, &psBlob, nullptr))) {
+        if (FAILED(compileFn(pixelShaderHLSL, strlen(pixelShaderHLSL), nullptr, nullptr, nullptr, "main", "ps_5_0", 0, 0, &psBlob, nullptr))) {
             vsBlob->Release();
             return false;
         }

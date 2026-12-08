@@ -1,6 +1,7 @@
 ﻿#include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
+#include <atomic>
 
 #include "../../external/MinHook/include/MinHook.h"
 #include "../../src/Shadow.h"
@@ -28,7 +29,7 @@ namespace DX12Hook {
     WNDPROC g_OriginalWndProc = nullptr;
 
     ID3D12Device* g_Device = nullptr;
-    ID3D12CommandQueue* g_CommandQueue = nullptr;
+    std::atomic<ID3D12CommandQueue*> g_CommandQueue{ nullptr };
     DXGI_FORMAT g_ActualRtvFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 
     ID3D12DescriptorHeap* g_RtvDescriptorHeap = nullptr;
@@ -43,7 +44,7 @@ namespace DX12Hook {
     HANDLE g_FenceEvent = nullptr;
     UINT64 g_CurrentFenceValue = 0;
     UINT64 g_FrameFenceValues[MAX_FRAME_CONTEXTS]{};
-    thread_local bool g_IsSelfExecute = false;
+    std::atomic<DWORD> g_SelfExecuteThreadId{ 0 };
 
     typedef HRESULT(__fastcall* tPresent)(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags);
     tPresent oPresent = nullptr;
@@ -56,9 +57,10 @@ namespace DX12Hook {
 
     // 阻塞刷新等待 GPU 全部任务执行完成 (单调递增，绝无死锁)
     void FlushGPU() {
-        if (!g_CommandQueue || !g_Fence || !g_FenceEvent) return;
+        ID3D12CommandQueue* queue = g_CommandQueue.load(std::memory_order_acquire);
+        if (!queue || !g_Fence || !g_FenceEvent) return;
         g_CurrentFenceValue++;
-        g_CommandQueue->Signal(g_Fence, g_CurrentFenceValue);
+        queue->Signal(g_Fence, g_CurrentFenceValue);
         if (g_Fence->GetCompletedValue() < g_CurrentFenceValue) {
             g_Fence->SetEventOnCompletion(g_CurrentFenceValue, g_FenceEvent);
             WaitForSingleObject(g_FenceEvent, INFINITE);
@@ -88,6 +90,11 @@ namespace DX12Hook {
     }
 
     LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+        auto CallOriginal = [&](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT {
+            WNDPROC orig = g_OriginalWndProc;
+            return orig ? CallWindowProc(orig, h, m, w, l) : DefWindowProc(h, m, w, l);
+            };
+
         Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
         if (uMsg == WM_KEYDOWN && wParam == TOGGLE_MENU_KEY && !Shadow::g_Ctx.AssigningHotkey) {
@@ -103,26 +110,26 @@ namespace DX12Hook {
                     return TRUE;
                 }
                 Shadow::ScopedWin32CursorBypass cursorBypass;
-                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                return CallOriginal(hwnd, uMsg, wParam, lParam);
             }
 
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
 
                 if ((uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) && vk == VK_F4 && (HIWORD(lParam) & KF_ALTDOWN) != 0) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
                 if (vk == TOGGLE_MENU_KEY) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
                 if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
 
                 Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 if (Shadow::IsKeyAllowed(vk)) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
                 return 0;
             }
@@ -142,27 +149,29 @@ namespace DX12Hook {
                     return 0;
                 }
 
-                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                return CallOriginal(hwnd, uMsg, wParam, lParam);
             }
 
-            return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            return CallOriginal(hwnd, uMsg, wParam, lParam);
         }
 
         Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
-        return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+        return CallOriginal(hwnd, uMsg, wParam, lParam);
     }
 
     void __fastcall hkExecuteCommandLists(ID3D12CommandQueue* pQueue, UINT NumCommandLists, ID3D12CommandList* const* ppCommandLists) {
         // 持续追踪最新驱动主画面的 DIRECT 渲染队列，避开自身提交与 UE5 流送辅助队列
-        if (!g_IsSelfExecute && pQueue && pQueue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) {
-            g_CommandQueue = pQueue;
+        if (g_SelfExecuteThreadId.load(std::memory_order_acquire) != ::GetCurrentThreadId() &&
+            pQueue && pQueue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) {
+            g_CommandQueue.store(pQueue, std::memory_order_release);
         }
         oExecuteCommandLists(pQueue, NumCommandLists, ppCommandLists);
     }
 
     HRESULT __fastcall hkPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags) {
         // 如果渲染队列尚未被 ExecuteCommandLists 捕获，安全放行给游戏，绝不过早初始化触发死锁
-        if (!g_CommandQueue) {
+        ID3D12CommandQueue* currentQueue = g_CommandQueue.load(std::memory_order_acquire);
+        if (!currentQueue) {
             return oPresent(pSwapChain, SyncInterval, Flags);
         }
 
@@ -182,8 +191,6 @@ namespace DX12Hook {
                 g_ActualRtvFormat = pFirstBuffer->GetDesc().Format;
                 pFirstBuffer->Release();
             }
-
-            g_OriginalWndProc = reinterpret_cast<WNDPROC>(SetWindowLongPtr(g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProcHook)));
 
             D3D12_DESCRIPTOR_HEAP_DESC rtvHeapDesc{};
             rtvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
@@ -207,14 +214,19 @@ namespace DX12Hook {
 
             CreateRenderTarget(pSwapChain);
             Shadow::Win32_Init(g_Hwnd);
-            Shadow::DX12_Init(g_Device, g_CommandQueue, g_ActualBufferCount, g_ActualRtvFormat);
+            Shadow::DX12_Init(g_Device, currentQueue, g_ActualBufferCount, g_ActualRtvFormat);
+
+            g_OriginalWndProc = reinterpret_cast<WNDPROC>(GetWindowLongPtr(g_Hwnd, GWLP_WNDPROC));
+            if (WNDPROC prevProc = reinterpret_cast<WNDPROC>(SetWindowLongPtr(g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProcHook)))) {
+                g_OriginalWndProc = prevProc;
+            }
         }
 
         if (!g_RenderTargetResources[0]) {
             CreateRenderTarget(pSwapChain);
         }
 
-        if (g_CommandQueue && g_RenderTargetResources[0]) {
+        if (currentQueue && g_RenderTargetResources[0]) {
             IDXGISwapChain3* pSwapChain3 = nullptr;
             pSwapChain->QueryInterface(IID_PPV_ARGS(&pSwapChain3));
             UINT backBufferIdx = pSwapChain3 ? pSwapChain3->GetCurrentBackBufferIndex() : 0;
@@ -300,17 +312,17 @@ namespace DX12Hook {
             g_CommandList->Close();
 
             // 动态确保后端队列与当前帧真实的渲染队列绝对一致
-            Shadow::g_DX12_CommandQueue = g_CommandQueue;
+            Shadow::g_DX12_CommandQueue = currentQueue;
 
             // 开启防重入保护，避免自身提交污染队列捕获
-            g_IsSelfExecute = true;
+            g_SelfExecuteThreadId.store(::GetCurrentThreadId(), std::memory_order_release);
             ID3D12CommandList* ppCommandLists[] = { g_CommandList };
-            g_CommandQueue->ExecuteCommandLists(1, ppCommandLists);
-            g_IsSelfExecute = false;
+            currentQueue->ExecuteCommandLists(1, ppCommandLists);
+            g_SelfExecuteThreadId.store(0, std::memory_order_release);
 
             // 全局 FenceValue 严格单调递增并记录到槽位
             g_CurrentFenceValue++;
-            g_CommandQueue->Signal(g_Fence, g_CurrentFenceValue);
+            currentQueue->Signal(g_Fence, g_CurrentFenceValue);
             g_FrameFenceValues[backBufferIdx] = g_CurrentFenceValue;
         }
 
@@ -339,10 +351,21 @@ namespace DX12Hook {
         D3D12_COMMAND_QUEUE_DESC queueDesc{};
         queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
         ID3D12CommandQueue* pDummyQueue = nullptr;
-        pDummyDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&pDummyQueue));
+        if (FAILED(pDummyDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&pDummyQueue))) || !pDummyQueue) {
+            pDummyDevice->Release();
+            DestroyWindow(hWnd);
+            UnregisterClass(wc.lpszClassName, wc.hInstance);
+            return;
+        }
 
         IDXGIFactory4* pFactory = nullptr;
-        CreateDXGIFactory1(IID_PPV_ARGS(&pFactory));
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&pFactory))) || !pFactory) {
+            pDummyQueue->Release();
+            pDummyDevice->Release();
+            DestroyWindow(hWnd);
+            UnregisterClass(wc.lpszClassName, wc.hInstance);
+            return;
+        }
 
         DXGI_SWAP_CHAIN_DESC scd{};
         scd.BufferCount = 2;
@@ -354,7 +377,14 @@ namespace DX12Hook {
         scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
         IDXGISwapChain* pDummySwapChain = nullptr;
-        pFactory->CreateSwapChain(pDummyQueue, &scd, &pDummySwapChain);
+        if (FAILED(pFactory->CreateSwapChain(pDummyQueue, &scd, &pDummySwapChain)) || !pDummySwapChain) {
+            pFactory->Release();
+            pDummyQueue->Release();
+            pDummyDevice->Release();
+            DestroyWindow(hWnd);
+            UnregisterClass(wc.lpszClassName, wc.hInstance);
+            return;
+        }
 
         void** pVMTQueue = *reinterpret_cast<void***>(pDummyQueue);
         void** pVMTSwapChain = *reinterpret_cast<void***>(pDummySwapChain);
@@ -363,17 +393,9 @@ namespace DX12Hook {
         void* targetPresent = pVMTSwapChain[8];
         void* targetResizeBuffers = pVMTSwapChain[13];
 
-        if (MH_CreateHook(targetExecuteCommandLists, reinterpret_cast<void*>(&hkExecuteCommandLists), reinterpret_cast<void**>(&oExecuteCommandLists)) == MH_OK) {
-            MH_EnableHook(targetExecuteCommandLists);
-        }
-
-        if (MH_CreateHook(targetPresent, reinterpret_cast<void*>(&hkPresent), reinterpret_cast<void**>(&oPresent)) == MH_OK) {
-            MH_EnableHook(targetPresent);
-        }
-
-        if (MH_CreateHook(targetResizeBuffers, reinterpret_cast<void*>(&hkResizeBuffers), reinterpret_cast<void**>(&oResizeBuffers)) == MH_OK) {
-            MH_EnableHook(targetResizeBuffers);
-        }
+        bool hookQueueOk = (MH_CreateHook(targetExecuteCommandLists, reinterpret_cast<void*>(&hkExecuteCommandLists), reinterpret_cast<void**>(&oExecuteCommandLists)) == MH_OK);
+        bool hookResizeOk = (MH_CreateHook(targetResizeBuffers, reinterpret_cast<void*>(&hkResizeBuffers), reinterpret_cast<void**>(&oResizeBuffers)) == MH_OK);
+        bool hookPresentOk = (MH_CreateHook(targetPresent, reinterpret_cast<void*>(&hkPresent), reinterpret_cast<void**>(&oPresent)) == MH_OK);
 
         pDummySwapChain->Release();
         pFactory->Release();
@@ -381,20 +403,32 @@ namespace DX12Hook {
         pDummyDevice->Release();
         DestroyWindow(hWnd);
         UnregisterClass(wc.lpszClassName, wc.hInstance);
+
+        if (hookQueueOk) {
+            MH_EnableHook(targetExecuteCommandLists);
+        }
+        if (hookResizeOk) {
+            MH_EnableHook(targetResizeBuffers);
+        }
+        if (hookPresentOk) {
+            MH_EnableHook(targetPresent);
+        }
     }
 } // namespace DX12Hook
 
-void InitializationThread(LPVOID lpParam) {
-    if (MH_Initialize() != MH_OK) return;
+DWORD WINAPI InitializationThread(LPVOID lpParam) {
+    (void)lpParam;
+    if (MH_Initialize() != MH_OK) return 0;
     Shadow::Win32_InstallCursorHooks();
     DX12Hook::HookDX12();
+    return 0;
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
     switch (ul_reason_for_call) {
     case DLL_PROCESS_ATTACH:
         DisableThreadLibraryCalls(hModule);
-        if (HANDLE hThread = CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(InitializationThread), hModule, 0, nullptr)) {
+        if (HANDLE hThread = CreateThread(nullptr, 0, InitializationThread, hModule, 0, nullptr)) {
             CloseHandle(hThread);
         }
         break;
