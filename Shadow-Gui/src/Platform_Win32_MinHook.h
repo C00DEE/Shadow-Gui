@@ -117,5 +117,7 @@ namespace Shadow {
         g_Win32_TrampolineClipCursor = nullptr;
         g_Win32_TrampolineSetCursorPos = nullptr;
         g_Win32_CursorHooksInstalled = false;
+
+        Win32_FreeBypassTlsIndex();
     }
 } // namespace Shadow

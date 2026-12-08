@@ -60,6 +60,43 @@ namespace Shadow {
         }
     }
 
+    struct DemoWindowState {
+        std::string txt_standard = "";
+        std::string txt_hint = "";
+        std::string txt_decimal = "123";
+        std::string txt_hexadecimal = "123";
+        std::string txt_scientific = "123";
+        std::string txt_uppercase = "123";
+        std::string txt_noblank = "123";
+        std::string txt_password = "secret";
+        std::string txt_readonly = "secret";
+        std::string txt_escape = "123";
+        std::string txt_autoselect = "123";
+        std::string txt_noname = "NoName";
+        std::string txt_align = "Center";
+        std::string txt_combo1 = "my_secret";
+        std::string txt_combo2 = "12345";
+        std::string txt_combo3 = "readonly";
+        std::string txt_combo4 = "UPPER_NO_SPACE";
+
+        std::string last_click_btn = "None";
+        std::string clip_text = "Shadow Clipboard";
+        std::string tex_path = "C:\\path\\to\\texture.png";
+        std::string font_path = "C:\\path\\to\\font.ttf";
+        std::vector<unsigned char> font_buffer;
+        std::string popupName = "my_popup##my_popup";
+
+        std::vector<Shadow::Color> customColors = {
+            { 1.0f, 0.0f, 0.0f, 1.0f },
+            { 0.0f, 1.0f, 0.0f, 1.0f },
+            { 0.0f, 0.0f, 1.0f, 1.0f },
+            { 1.0f, 1.0f, 0.0f, 1.0f },
+            { 0.0f, 1.0f, 1.0f, 1.0f }
+        };
+    };
+
+    inline DemoWindowState g_DemoState;
+
     // ShowDemoWindow
     inline void ShowDemoWindow() {
         static bool show_demo = true;
@@ -72,7 +109,7 @@ namespace Shadow {
         static Shadow::ShadowWindowFlags win_flags = Shadow::ShadowWindowFlags_MenuBar;
         static Shadow::ShadowTabBarFlags tab_flags = Shadow::ShadowTabBarFlags_Reorderable | Shadow::ShadowTabBarFlags_FittingPolicyScroll;
 
-		Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
+        Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
 
         Shadow::SetNextWindowSize({ screen_size.x * 0.5f, screen_size.y * 0.7f }, Shadow::ShadowCond_Once);
 
@@ -293,74 +330,56 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Inputs (Text & Float)")) {
-                        static std::string txt_standard = "";
-                        static std::string txt_hint = "";
-                        static std::string txt_decimal = "123";
-                        static std::string txt_hexadecimal = "123";
-                        static std::string txt_scientific = "123";
-                        static std::string txt_uppercase = "123";
-                        static std::string txt_noblank = "123";
-                        static std::string txt_password = "secret";
-                        static std::string txt_readonly = "secret";
-                        static std::string txt_escape = "123";
-                        static std::string txt_autoselect = "123";
-
-                        Shadow::InputText("Standard Input", txt_standard);
+                        Shadow::InputText("Standard Input", g_DemoState.txt_standard);
                         Shadow::HelpMarker("Standard text input (ShadowInputTextFlags_None).");
 
-                        Shadow::InputTextWithHint("Hint Input", "Enter your name...", txt_hint);
+                        Shadow::InputTextWithHint("Hint Input", "Enter your name...", g_DemoState.txt_hint);
                         Shadow::HelpMarker("Input with background hint text.");
 
-                        Shadow::InputText("Decimal Only", txt_decimal, Shadow::ShadowInputTextFlags_CharsDecimal);
+                        Shadow::InputText("Decimal Only", g_DemoState.txt_decimal, Shadow::ShadowInputTextFlags_CharsDecimal);
                         Shadow::HelpMarker("Only numbers allowed (ShadowInputTextFlags_CharsDecimal).");
 
-                        Shadow::InputText("Hexadecimal Only", txt_hexadecimal, Shadow::ShadowInputTextFlags_CharsHexadecimal);
+                        Shadow::InputText("Hexadecimal Only", g_DemoState.txt_hexadecimal, Shadow::ShadowInputTextFlags_CharsHexadecimal);
                         Shadow::HelpMarker("Only hex allowed (ShadowInputTextFlags_CharsHexadecimal).");
 
-                        Shadow::InputText("Scientific Only", txt_scientific, Shadow::ShadowInputTextFlags_CharsScientific);
+                        Shadow::InputText("Scientific Only", g_DemoState.txt_scientific, Shadow::ShadowInputTextFlags_CharsScientific);
                         Shadow::HelpMarker("Scientific numbers (ShadowInputTextFlags_CharsScientific).");
 
-                        Shadow::InputText("Uppercase Only", txt_uppercase, Shadow::ShadowInputTextFlags_CharsUppercase);
+                        Shadow::InputText("Uppercase Only", g_DemoState.txt_uppercase, Shadow::ShadowInputTextFlags_CharsUppercase);
                         Shadow::HelpMarker("Auto converts to uppercase (ShadowInputTextFlags_CharsUppercase).");
 
-                        Shadow::InputText("No Blanks", txt_noblank, Shadow::ShadowInputTextFlags_CharsNoBlank);
+                        Shadow::InputText("No Blanks", g_DemoState.txt_noblank, Shadow::ShadowInputTextFlags_CharsNoBlank);
                         Shadow::HelpMarker("Spaces restricted (ShadowInputTextFlags_CharsNoBlank).");
 
-                        Shadow::InputText("Password", txt_password, Shadow::ShadowInputTextFlags_Password);
+                        Shadow::InputText("Password", g_DemoState.txt_password, Shadow::ShadowInputTextFlags_Password);
                         Shadow::HelpMarker("Text obfuscated with * (ShadowInputTextFlags_Password).");
 
-                        Shadow::InputText("Read Only", txt_readonly, Shadow::ShadowInputTextFlags_ReadOnly);
+                        Shadow::InputText("Read Only", g_DemoState.txt_readonly, Shadow::ShadowInputTextFlags_ReadOnly);
                         Shadow::HelpMarker("Cannot be modified (ShadowInputTextFlags_ReadOnly).");
 
-                        Shadow::InputText("Escape Clears", txt_escape, Shadow::ShadowInputTextFlags_EscapeClearsAll);
+                        Shadow::InputText("Escape Clears", g_DemoState.txt_escape, Shadow::ShadowInputTextFlags_EscapeClearsAll);
                         Shadow::HelpMarker("Press Esc to clear text (ShadowInputTextFlags_EscapeClearsAll).");
 
-                        Shadow::InputText("Auto Select All", txt_autoselect, Shadow::ShadowInputTextFlags_AutoSelectAll);
+                        Shadow::InputText("Auto Select All", g_DemoState.txt_autoselect, Shadow::ShadowInputTextFlags_AutoSelectAll);
                         Shadow::HelpMarker("Highlights all text on click (ShadowInputTextFlags_AutoSelectAll).");
 
-                        static std::string txt_noname = "NoName";
-                        Shadow::InputText("##NoNameInput", txt_noname, Shadow::ShadowInputTextFlags_NoName);
+                        Shadow::InputText("##NoNameInput", g_DemoState.txt_noname, Shadow::ShadowInputTextFlags_NoName);
                         Shadow::HelpMarker("InputText with NoName flag, no label drawn (ShadowInputTextFlags_NoName).");
 
-                        static std::string txt_align = "Center";
-                        Shadow::InputText("Align Center", txt_align, Shadow::ShadowInputTextFlags_AlignCenter);
+                        Shadow::InputText("Align Center", g_DemoState.txt_align, Shadow::ShadowInputTextFlags_AlignCenter);
                         Shadow::HelpMarker("InputText with AlignCenter flag (ShadowInputTextFlags_AlignCenter).");
 
                         // InputText Flags combined demos
-                        static std::string txt_combo1 = "my_secret";
-                        Shadow::InputText("Pwd+AutoSel+EscClr", txt_combo1, Shadow::ShadowInputTextFlags_Password | Shadow::ShadowInputTextFlags_AutoSelectAll | Shadow::ShadowInputTextFlags_EscapeClearsAll);
+                        Shadow::InputText("Pwd+AutoSel+EscClr", g_DemoState.txt_combo1, Shadow::ShadowInputTextFlags_Password | Shadow::ShadowInputTextFlags_AutoSelectAll | Shadow::ShadowInputTextFlags_EscapeClearsAll);
                         Shadow::HelpMarker("Combines Password, AutoSelectAll, and EscapeClearsAll.");
 
-                        static std::string txt_combo2 = "12345";
-                        Shadow::InputText("Dec+NoBlank+AutoSel", txt_combo2, Shadow::ShadowInputTextFlags_CharsDecimal | Shadow::ShadowInputTextFlags_CharsNoBlank | Shadow::ShadowInputTextFlags_AutoSelectAll);
+                        Shadow::InputText("Dec+NoBlank+AutoSel", g_DemoState.txt_combo2, Shadow::ShadowInputTextFlags_CharsDecimal | Shadow::ShadowInputTextFlags_CharsNoBlank | Shadow::ShadowInputTextFlags_AutoSelectAll);
                         Shadow::HelpMarker("Combines CharsDecimal, CharsNoBlank, and AutoSelectAll.");
 
-                        static std::string txt_combo3 = "readonly";
-                        Shadow::InputText("ReadOnly+AutoSel", txt_combo3, Shadow::ShadowInputTextFlags_ReadOnly | Shadow::ShadowInputTextFlags_AutoSelectAll);
+                        Shadow::InputText("ReadOnly+AutoSel", g_DemoState.txt_combo3, Shadow::ShadowInputTextFlags_ReadOnly | Shadow::ShadowInputTextFlags_AutoSelectAll);
                         Shadow::HelpMarker("Combines ReadOnly and AutoSelectAll.");
 
-                        static std::string txt_combo4 = "UPPER_NO_SPACE";
-                        Shadow::InputText("Upper+NoBlank", txt_combo4, Shadow::ShadowInputTextFlags_CharsUppercase | Shadow::ShadowInputTextFlags_CharsNoBlank);
+                        Shadow::InputText("Upper+NoBlank", g_DemoState.txt_combo4, Shadow::ShadowInputTextFlags_CharsUppercase | Shadow::ShadowInputTextFlags_CharsNoBlank);
                         Shadow::HelpMarker("Combines CharsUppercase and CharsNoBlank.");
 
                         static float f_input = 3.14f;
@@ -990,21 +1009,19 @@ namespace Shadow {
 
                         // --- 2. IsItemClicked with Left, Right, Middle buttons ---
                         if (Shadow::TreeNode("IsItemClicked (Left / Right / Middle)")) {
-                            static std::string last_click_btn = "None";
-
                             Shadow::Button("Click Me (Left / Right / Middle)##MultiClickBtn", { 250.f, 0.f });
 
                             if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Left)) {
-                                last_click_btn = "Left Mouse Button";
+                                g_DemoState.last_click_btn = "Left Mouse Button";
                             }
                             else if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Right)) {
-                                last_click_btn = "Right Mouse Button";
+                                g_DemoState.last_click_btn = "Right Mouse Button";
                             }
                             else if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Middle)) {
-                                last_click_btn = "Middle Mouse Button";
+                                g_DemoState.last_click_btn = "Middle Mouse Button";
                             }
 
-                            Shadow::Text(std::format("Last Clicked With: {}", last_click_btn));
+                            Shadow::Text(std::format("Last Clicked With: {}", g_DemoState.last_click_btn));
                             Shadow::HelpMarker("Shadow::IsItemClicked supports querying ShadowMouseButton_Left (0), Right (1), and Middle (2).");
                         }
                         Shadow::TreePop();
@@ -1162,7 +1179,7 @@ namespace Shadow {
 
                         Shadow::Separator();
                         Shadow::Text("Rounding Metrics");
-						static float rounding_min = 0.f, rounding_max = 90.f;
+                        static float rounding_min = 0.f, rounding_max = 90.f;
                         Shadow::Slider("WindowRounding", &style.WindowRounding, rounding_min, rounding_max, 1.f);
                         Shadow::Slider("ChildRounding", &style.ChildRounding, rounding_min, rounding_max, 1.f);
                         Shadow::Slider("PopupRounding", &style.PopupRounding, rounding_min, rounding_max, 1.f);
@@ -1176,14 +1193,13 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Clipboard")) {
-                        static std::string clip_text = "Shadow Clipboard";
-                        Shadow::InputText("Clipboard Text", clip_text);
+                        Shadow::InputText("Clipboard Text", g_DemoState.clip_text);
                         if (Shadow::Button("Copy to Clipboard")) {
-                            Shadow::SetClipboardText(clip_text);
+                            Shadow::SetClipboardText(g_DemoState.clip_text);
                         }
                         Shadow::SameLine();
                         if (Shadow::Button("Paste from Clipboard")) {
-                            clip_text = Shadow::GetClipboardText();
+                            g_DemoState.clip_text = Shadow::GetClipboardText();
                         }
                         Shadow::HelpMarker("SetClipboardText / GetClipboardText demo.");
                     }
@@ -1349,12 +1365,10 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Load Texture & Font from File")) {
-                        static std::string tex_path = "C:\\path\\to\\texture.png";
-                        static std::string font_path = "C:\\path\\to\\font.ttf";
-                        Shadow::InputText("Texture Path", tex_path);
-                        Shadow::InputText("Font Path", font_path);
+                        Shadow::InputText("Texture Path", g_DemoState.tex_path);
+                        Shadow::InputText("Font Path", g_DemoState.font_path);
                         if (Shadow::Button("Load Texture")) {
-                            Shadow::ShadowTexture tex = Shadow::LoadTextureFromFile(Shadow::ToWString(tex_path).c_str());
+                            Shadow::ShadowTexture tex = Shadow::LoadTextureFromFile(Shadow::ToWString(g_DemoState.tex_path).c_str());
                             if (tex) {
                                 Shadow::Text("Texture loaded!");
                             }
@@ -1364,7 +1378,7 @@ namespace Shadow {
                         }
                         Shadow::SameLine();
                         if (Shadow::Button("Load Font")) {
-                            Shadow::ShadowFont font = Shadow::LoadFontFromFile(Shadow::ToWString(font_path).c_str());
+                            Shadow::ShadowFont font = Shadow::LoadFontFromFile(Shadow::ToWString(g_DemoState.font_path).c_str());
                             if (font) {
                                 Shadow::Text("Font loaded!");
                             }
@@ -1372,10 +1386,9 @@ namespace Shadow {
                                 Shadow::Text("Failed to load font.");
                             }
                         }
-                        static std::vector<unsigned char> font_buffer;
                         if (Shadow::Button("Load Font from Buffer")) {
-                            if (!font_buffer.empty()) {
-                                Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(font_buffer.data(), font_buffer.size());
+                            if (!g_DemoState.font_buffer.empty()) {
+                                Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_DemoState.font_buffer.data(), g_DemoState.font_buffer.size());
                                 if (font) {
                                     Shadow::Text("Font from buffer loaded!");
                                 }
@@ -1418,17 +1431,16 @@ namespace Shadow {
 
                     if (Shadow::TreeNode("Popup Examples")) {
                         static int popup_counter = 0;
-                        static std::string popupName = "my_popup##my_popup";
 
                         if (Shadow::Button("Open Popup")) {
                             Shadow::SetNextWindowPos({ Shadow::g_Ctx.MousePos.x + 20, Shadow::g_Ctx.MousePos.y + 20 });
-                            Shadow::OpenPopup(Shadow::HashString(popupName));
+                            Shadow::OpenPopup(Shadow::HashString(g_DemoState.popupName));
                         }
                         Shadow::SameLine();
                         Shadow::TextColored(Shadow::g_Ctx.Style.Colors[Shadow::GuiCol_TextDisabled],
                             "(Click to open a popup at mouse position)");
 
-                        bool is_open = Shadow::IsPopupOpen(Shadow::HashString(popupName));
+                        bool is_open = Shadow::IsPopupOpen(Shadow::HashString(g_DemoState.popupName));
                         std::string status_text = std::format("Popup is currently: {}", is_open ? "Open" : "Closed");
 
                         Shadow::Text(status_text);
@@ -1438,7 +1450,7 @@ namespace Shadow {
                             Shadow::CloseCurrentPopup();
                         }
 
-                        if (Shadow::BeginPopup(popupName, Shadow::ShadowWindowFlags_None)) {
+                        if (Shadow::BeginPopup(g_DemoState.popupName, Shadow::ShadowWindowFlags_None)) {
                             Shadow::Text("This is a popup!");
 
                             std::string counter_text = std::format("Counter: {}", popup_counter);
@@ -1486,13 +1498,13 @@ namespace Shadow {
                             };
 
                             std::vector<ColorEntry> colors = {
-                                { "Red",    { 1.0f, 0.0f, 0.0f, 1.0f } },
-                                { "Green",  { 0.0f, 1.0f, 0.0f, 1.0f } },
-                                { "Blue",   { 0.0f, 0.0f, 1.0f, 1.0f } },
-                                { "Yellow", { 1.0f, 1.0f, 0.0f, 1.0f } },
-                                { "Cyan",   { 0.0f, 1.0f, 1.0f, 1.0f } },
+                                { "Red",{ 1.0f, 0.0f, 0.0f, 1.0f } },
+                                { "Green",{ 0.0f, 1.0f, 0.0f, 1.0f } },
+                                { "Blue",{ 0.0f, 0.0f, 1.0f, 1.0f } },
+                                { "Yellow",{ 1.0f, 1.0f, 0.0f, 1.0f } },
+                                { "Cyan",{ 0.0f, 1.0f, 1.0f, 1.0f } },
                                 { "Magenta",{ 1.0f, 0.0f, 1.0f, 1.0f } },
-                                { "Orange", { 1.0f, 0.5f, 0.0f, 1.0f } }
+                                { "Orange",{ 1.0f, 0.5f, 0.0f, 1.0f } }
                             };
 
                             if (Shadow::BeginListBox("ColorTextListBox", { 200.f, 150.f })) {
@@ -1506,22 +1518,14 @@ namespace Shadow {
                         Shadow::TreePop();
 
                         if (Shadow::TreeNode("ListBox with Color Pickers")) {
-                            static std::vector<Shadow::Color> customColors = {
-                                { 1.0f, 0.0f, 0.0f, 1.0f },
-                                { 0.0f, 1.0f, 0.0f, 1.0f },
-                                { 0.0f, 0.0f, 1.0f, 1.0f },
-                                { 1.0f, 1.0f, 0.0f, 1.0f },
-                                { 0.0f, 1.0f, 1.0f, 1.0f }
-                            };
-
                             if (Shadow::BeginListBox("ColorPickerListBox", { 300.f, 180.f })) {
-                                for (int i = 0; i < static_cast<int>(customColors.size()); i++) {
+                                for (int i = 0; i < static_cast<int>(g_DemoState.customColors.size()); i++) {
                                     Shadow::ColorPicker(
                                         std::string("Color ") + std::to_string(i + 1) + "##cp",
-                                        &customColors[i].r,
-                                        &customColors[i].g,
-                                        &customColors[i].b,
-                                        &customColors[i].a
+                                        &g_DemoState.customColors[i].r,
+                                        &g_DemoState.customColors[i].g,
+                                        &g_DemoState.customColors[i].b,
+                                        &g_DemoState.customColors[i].a
                                     );
                                 }
                             }

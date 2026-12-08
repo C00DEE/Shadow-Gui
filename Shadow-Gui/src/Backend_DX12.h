@@ -1641,6 +1641,8 @@ namespace Shadow {
         }
     };
 
+    inline DX12MeshBuilder g_DX12_MeshBuilder;
+
     // 渲染后端核心执行逻辑 (frameIndex 严格与外部受 Fence 同步的 BackBuffer 槽位 1:1 绑定)
     inline void DX12_RenderDrawData(const ShadowDrawData* drawData, ID3D12GraphicsCommandList* cmdList, uint32_t frameIndex) {
         if (!drawData || !drawData->Valid || !cmdList || !g_DX12_Device) return;
@@ -1739,8 +1741,7 @@ namespace Shadow {
         }
 
         // 第三阶段：收集图元并进行批次合并
-        static DX12MeshBuilder s_GlobalMeshBuilder;
-        s_GlobalMeshBuilder.Clear();
+        g_DX12_MeshBuilder.Clear();
 
         for (const ShadowDrawList* cmdListPtr : drawData->CmdLists) {
             if (!cmdListPtr) continue;
@@ -1762,69 +1763,69 @@ namespace Shadow {
 
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildThickLine(cmd.pos, cmd.size, cmd.color, cmd.thickness);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildThickLine(cmd.pos, cmd.size, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Rect:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.rounding, cmd.flags);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::RectFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildRectFilled(cmd.pos, cmd.size, cmd.color, cmd.rounding, cmd.flags);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildRectFilled(cmd.pos, cmd.size, cmd.color, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::Texture: {
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                    s_GlobalMeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MAX }, cmd.color);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MAX }, cmd.color);
-                    s_GlobalMeshBuilder.AddTriangleIndices(idx, idx + 1, idx + 2);
-                    s_GlobalMeshBuilder.AddTriangleIndices(idx, idx + 2, idx + 3);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    uint32_t idx = static_cast<uint32_t>(g_DX12_MeshBuilder.Vertices.size());
+                    g_DX12_MeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
+                    g_DX12_MeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, cmd.color);
+                    g_DX12_MeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MAX }, cmd.color);
+                    g_DX12_MeshBuilder.AddVertex({ cmd.pos.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MAX }, cmd.color);
+                    g_DX12_MeshBuilder.AddTriangleIndices(idx, idx + 1, idx + 2);
+                    g_DX12_MeshBuilder.AddTriangleIndices(idx, idx + 2, idx + 3);
                     break;
                 }
                 case ShadowDrawCmdType::CircleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, cmd.color);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, cmd.color);
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.TempPoints.clear();
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p1);
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p2);
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p3);
-                    s_GlobalMeshBuilder.BuildPolylineStroke(s_GlobalMeshBuilder.TempPoints, cmd.color, cmd.thickness);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.TempPoints.clear();
+                    g_DX12_MeshBuilder.TempPoints.push_back(cmd.p1);
+                    g_DX12_MeshBuilder.TempPoints.push_back(cmd.p2);
+                    g_DX12_MeshBuilder.TempPoints.push_back(cmd.p3);
+                    g_DX12_MeshBuilder.BuildPolylineStroke(g_DX12_MeshBuilder.TempPoints, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::TriangleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, cmd.color);
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, cmd.color);
                     break;
                 case ShadowDrawCmdType::Text: {
                     if (!cmd.font.NativePtr || cmd.text.empty()) break;
                     auto* font = static_cast<DX12FontResource*>(cmd.font.NativePtr);
                     int targetPixelHeight = std::max(MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    s_GlobalMeshBuilder.EnsureBatch(font->GpuSrvHandle, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.EnsureBatch(font->GpuSrvHandle, scissor, cmd.gamma);
 
                     bool hasShadow = cmd.textShadowColor.a > DX12_MIN_ALPHA_THRESHOLD;
                     bool hasOutline = cmd.textOutline && cmd.textOutlineColor.a > DX12_MIN_ALPHA_THRESHOLD;
 
                     auto EmitQuads = [&](float offX, float offY, Color col) {
-                        for (const auto& q : s_GlobalMeshBuilder.TempTextQuads) {
-                            uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
+                        for (const auto& q : g_DX12_MeshBuilder.TempTextQuads) {
+                            uint32_t vidx = static_cast<uint32_t>(g_DX12_MeshBuilder.Vertices.size());
+                            g_DX12_MeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
+                            g_DX12_MeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
+                            g_DX12_MeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
+                            g_DX12_MeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
 
-                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                            g_DX12_MeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                            g_DX12_MeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
                         }
                         };
 
                     if (hasShadow || hasOutline) {
-                        s_GlobalMeshBuilder.TempTextQuads.clear();
+                        g_DX12_MeshBuilder.TempTextQuads.clear();
                         const char* p = cmd.text.data();
                         const char* end = p + cmd.text.size();
                         float curX = cmd.pos.x;
@@ -1839,7 +1840,7 @@ namespace Shadow {
                                 if (g->width > 0.f && g->height > 0.f) {
                                     float x0 = std::floor(curX + g->xOff);
                                     float y0 = std::floor(curY + g->yOff);
-                                    s_GlobalMeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
+                                    g_DX12_MeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
                                 }
                                 curX += g->xAdvance;
                             }
@@ -1874,14 +1875,14 @@ namespace Shadow {
                                     float x1 = x0 + g->width;
                                     float y1 = y0 + g->height;
 
-                                    uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                                    s_GlobalMeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, cmd.color);
-                                    s_GlobalMeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, cmd.color);
-                                    s_GlobalMeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, cmd.color);
-                                    s_GlobalMeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, cmd.color);
+                                    uint32_t vidx = static_cast<uint32_t>(g_DX12_MeshBuilder.Vertices.size());
+                                    g_DX12_MeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, cmd.color);
+                                    g_DX12_MeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, cmd.color);
+                                    g_DX12_MeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, cmd.color);
+                                    g_DX12_MeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, cmd.color);
 
-                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                                    g_DX12_MeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                                    g_DX12_MeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
                                 }
                                 curX += g->xAdvance;
                             }
@@ -1893,21 +1894,21 @@ namespace Shadow {
             }
         }
 
-        if (s_GlobalMeshBuilder.Vertices.empty() || s_GlobalMeshBuilder.Indices.empty()) {
+        if (g_DX12_MeshBuilder.Vertices.empty() || g_DX12_MeshBuilder.Indices.empty()) {
             return;
         }
 
         // 第四阶段：整帧单次上传顶点与索引数据
         auto& fc = g_DX12_Frames[currentFrame];
 
-        size_t requiredVbSize = s_GlobalMeshBuilder.Vertices.size() * sizeof(DX12Vertex);
-        if (!fc.VertexBuffer || fc.VertexBufferSize < s_GlobalMeshBuilder.Vertices.size()) {
+        size_t requiredVbSize = g_DX12_MeshBuilder.Vertices.size() * sizeof(DX12Vertex);
+        if (!fc.VertexBuffer || fc.VertexBufferSize < g_DX12_MeshBuilder.Vertices.size()) {
             if (fc.VertexBuffer) {
                 fc.VertexBuffer->Unmap(0, nullptr);
                 fc.VertexBuffer->Release();
                 fc.VertexBuffer = nullptr;
             }
-            fc.VertexBufferSize = s_GlobalMeshBuilder.Vertices.size() + INITIAL_VERTEX_BUFFER_SIZE;
+            fc.VertexBufferSize = g_DX12_MeshBuilder.Vertices.size() + INITIAL_VERTEX_BUFFER_SIZE;
 
             D3D12_HEAP_PROPERTIES uploadHeapProps{};
             uploadHeapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -1927,14 +1928,14 @@ namespace Shadow {
             fc.VertexBuffer->Map(0, &readRange, reinterpret_cast<void**>(&fc.VertexMappedData));
         }
 
-        size_t requiredIbSize = s_GlobalMeshBuilder.Indices.size() * sizeof(uint32_t);
-        if (!fc.IndexBuffer || fc.IndexBufferSize < s_GlobalMeshBuilder.Indices.size()) {
+        size_t requiredIbSize = g_DX12_MeshBuilder.Indices.size() * sizeof(uint32_t);
+        if (!fc.IndexBuffer || fc.IndexBufferSize < g_DX12_MeshBuilder.Indices.size()) {
             if (fc.IndexBuffer) {
                 fc.IndexBuffer->Unmap(0, nullptr);
                 fc.IndexBuffer->Release();
                 fc.IndexBuffer = nullptr;
             }
-            fc.IndexBufferSize = s_GlobalMeshBuilder.Indices.size() + INITIAL_INDEX_BUFFER_SIZE;
+            fc.IndexBufferSize = g_DX12_MeshBuilder.Indices.size() + INITIAL_INDEX_BUFFER_SIZE;
 
             D3D12_HEAP_PROPERTIES uploadHeapProps{};
             uploadHeapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -1955,10 +1956,10 @@ namespace Shadow {
         }
 
         if (fc.VertexMappedData) {
-            memcpy(fc.VertexMappedData, s_GlobalMeshBuilder.Vertices.data(), requiredVbSize);
+            memcpy(fc.VertexMappedData, g_DX12_MeshBuilder.Vertices.data(), requiredVbSize);
         }
         if (fc.IndexMappedData) {
-            memcpy(fc.IndexMappedData, s_GlobalMeshBuilder.Indices.data(), requiredIbSize);
+            memcpy(fc.IndexMappedData, g_DX12_MeshBuilder.Indices.data(), requiredIbSize);
         }
 
         // 第五阶段：设置管线状态并批量 DrawIndexedInstanced
@@ -2001,7 +2002,7 @@ namespace Shadow {
         cmdList->SetGraphicsRoot32BitConstants(0, 16, mvp, 0);
 
         float lastBatchGamma = -1.0f;
-        for (const auto& batch : s_GlobalMeshBuilder.Batches) {
+        for (const auto& batch : g_DX12_MeshBuilder.Batches) {
             if (batch.indexCount == 0) continue;
             if (std::abs(batch.gamma - lastBatchGamma) >= DX12_MIN_GAMMA_DIFF) {
                 lastBatchGamma = batch.gamma;

@@ -1216,6 +1216,8 @@ namespace Shadow {
         }
     };
 
+    inline DX9MeshBuilder g_DX9_MeshBuilder;
+
     // 渲染后端 DrawData 核心执行逻辑
     inline void DX9_RenderDrawData(const ShadowDrawData* drawData) {
         if (!drawData || !drawData->Valid || !g_DX9_Device) return;
@@ -1250,8 +1252,7 @@ namespace Shadow {
         }
 
         // 第三阶段：收集顶点并进行批次合并
-        static DX9MeshBuilder s_GlobalMeshBuilder;
-        s_GlobalMeshBuilder.Clear();
+        g_DX9_MeshBuilder.Clear();
 
         for (const ShadowDrawList* cmdList : drawData->CmdLists) {
             if (!cmdList) continue;
@@ -1270,69 +1271,69 @@ namespace Shadow {
 
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildThickLine(cmd.pos, cmd.size, d3dCol, cmd.thickness);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.BuildThickLine(cmd.pos, cmd.size, d3dCol, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Rect:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildRect(cmd.pos, cmd.size, d3dCol, cmd.thickness, cmd.rounding, cmd.flags);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.BuildRect(cmd.pos, cmd.size, d3dCol, cmd.thickness, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::RectFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildRectFilled(cmd.pos, cmd.size, d3dCol, cmd.rounding, cmd.flags);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.BuildRectFilled(cmd.pos, cmd.size, d3dCol, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::Texture: {
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                    s_GlobalMeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, d3dCol);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, d3dCol);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MAX }, d3dCol);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MAX }, d3dCol);
-                    s_GlobalMeshBuilder.AddTriangleIndices(idx, idx + 1, idx + 2);
-                    s_GlobalMeshBuilder.AddTriangleIndices(idx, idx + 2, idx + 3);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    uint32_t idx = static_cast<uint32_t>(g_DX9_MeshBuilder.Vertices.size());
+                    g_DX9_MeshBuilder.AddVertex(cmd.pos, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MIN }, d3dCol);
+                    g_DX9_MeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MIN }, d3dCol);
+                    g_DX9_MeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MAX, TEXTURE_DEFAULT_UV_MAX }, d3dCol);
+                    g_DX9_MeshBuilder.AddVertex({ cmd.pos.x, cmd.pos.y + cmd.size.y }, { TEXTURE_DEFAULT_UV_MIN, TEXTURE_DEFAULT_UV_MAX }, d3dCol);
+                    g_DX9_MeshBuilder.AddTriangleIndices(idx, idx + 1, idx + 2);
+                    g_DX9_MeshBuilder.AddTriangleIndices(idx, idx + 2, idx + 3);
                     break;
                 }
                 case ShadowDrawCmdType::CircleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, d3dCol);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, d3dCol);
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.TempPoints.clear();
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p1);
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p2);
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p3);
-                    s_GlobalMeshBuilder.BuildPolylineStroke(s_GlobalMeshBuilder.TempPoints, d3dCol, cmd.thickness);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.TempPoints.clear();
+                    g_DX9_MeshBuilder.TempPoints.push_back(cmd.p1);
+                    g_DX9_MeshBuilder.TempPoints.push_back(cmd.p2);
+                    g_DX9_MeshBuilder.TempPoints.push_back(cmd.p3);
+                    g_DX9_MeshBuilder.BuildPolylineStroke(g_DX9_MeshBuilder.TempPoints, d3dCol, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::TriangleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, d3dCol);
+                    g_DX9_MeshBuilder.EnsureBatch(pTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, d3dCol);
                     break;
                 case ShadowDrawCmdType::Text: {
                     if (!cmd.font.NativePtr || cmd.text.empty()) break;
                     auto* font = static_cast<DX9FontResource*>(cmd.font.NativePtr);
                     int targetPixelHeight = std::max(MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    s_GlobalMeshBuilder.EnsureBatch(font->AtlasTexture, scissor, cmd.gamma);
+                    g_DX9_MeshBuilder.EnsureBatch(font->AtlasTexture, scissor, cmd.gamma);
 
                     bool hasShadow = cmd.textShadowColor.a > DX9_MIN_ALPHA_THRESHOLD;
                     bool hasOutline = cmd.textOutline && cmd.textOutlineColor.a > DX9_MIN_ALPHA_THRESHOLD;
 
                     auto EmitQuads = [&](float offX, float offY, D3DCOLOR col) {
-                        for (const auto& q : s_GlobalMeshBuilder.TempTextQuads) {
-                            uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
+                        for (const auto& q : g_DX9_MeshBuilder.TempTextQuads) {
+                            uint32_t vidx = static_cast<uint32_t>(g_DX9_MeshBuilder.Vertices.size());
+                            g_DX9_MeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
+                            g_DX9_MeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
+                            g_DX9_MeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
+                            g_DX9_MeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
 
-                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                            g_DX9_MeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                            g_DX9_MeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
                         }
                         };
 
                     if (hasShadow || hasOutline) {
-                        s_GlobalMeshBuilder.TempTextQuads.clear();
+                        g_DX9_MeshBuilder.TempTextQuads.clear();
                         const char* p = cmd.text.data();
                         const char* end = p + cmd.text.size();
                         float curX = cmd.pos.x;
@@ -1347,7 +1348,7 @@ namespace Shadow {
                                 if (g->width > 0.f && g->height > 0.f) {
                                     float x0 = std::floor(curX + g->xOff);
                                     float y0 = std::floor(curY + g->yOff);
-                                    s_GlobalMeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
+                                    g_DX9_MeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
                                 }
                                 curX += g->xAdvance;
                             }
@@ -1383,14 +1384,14 @@ namespace Shadow {
                                     float x1 = x0 + g->width;
                                     float y1 = y0 + g->height;
 
-                                    uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                                    s_GlobalMeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, d3dCol);
-                                    s_GlobalMeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, d3dCol);
-                                    s_GlobalMeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, d3dCol);
-                                    s_GlobalMeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, d3dCol);
+                                    uint32_t vidx = static_cast<uint32_t>(g_DX9_MeshBuilder.Vertices.size());
+                                    g_DX9_MeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, d3dCol);
+                                    g_DX9_MeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, d3dCol);
+                                    g_DX9_MeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, d3dCol);
+                                    g_DX9_MeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, d3dCol);
 
-                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                                    g_DX9_MeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                                    g_DX9_MeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
                                 }
                                 curX += g->xAdvance;
                             }
@@ -1402,14 +1403,14 @@ namespace Shadow {
             }
         }
 
-        if (s_GlobalMeshBuilder.Vertices.empty() || s_GlobalMeshBuilder.Indices.empty()) {
+        if (g_DX9_MeshBuilder.Vertices.empty() || g_DX9_MeshBuilder.Indices.empty()) {
             return;
         }
 
         // 第四阶段：整帧单次上传顶点与索引数据 (Single Lock-Unlock)
-        if (!g_DX9_VB || g_DX9_VertexBufferSize < s_GlobalMeshBuilder.Vertices.size()) {
+        if (!g_DX9_VB || g_DX9_VertexBufferSize < g_DX9_MeshBuilder.Vertices.size()) {
             if (g_DX9_VB) { g_DX9_VB->Release(); g_DX9_VB = nullptr; }
-            g_DX9_VertexBufferSize = s_GlobalMeshBuilder.Vertices.size() + INITIAL_VERTEX_BUFFER_SIZE;
+            g_DX9_VertexBufferSize = g_DX9_MeshBuilder.Vertices.size() + INITIAL_VERTEX_BUFFER_SIZE;
             if (FAILED(g_DX9_Device->CreateVertexBuffer(
                 static_cast<UINT>(g_DX9_VertexBufferSize * sizeof(DX9Vertex)),
                 D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
@@ -1421,9 +1422,9 @@ namespace Shadow {
             }
         }
 
-        if (!g_DX9_IB || g_DX9_IndexBufferSize < s_GlobalMeshBuilder.Indices.size()) {
+        if (!g_DX9_IB || g_DX9_IndexBufferSize < g_DX9_MeshBuilder.Indices.size()) {
             if (g_DX9_IB) { g_DX9_IB->Release(); g_DX9_IB = nullptr; }
-            g_DX9_IndexBufferSize = s_GlobalMeshBuilder.Indices.size() + INITIAL_INDEX_BUFFER_SIZE;
+            g_DX9_IndexBufferSize = g_DX9_MeshBuilder.Indices.size() + INITIAL_INDEX_BUFFER_SIZE;
             if (FAILED(g_DX9_Device->CreateIndexBuffer(
                 static_cast<UINT>(g_DX9_IndexBufferSize * sizeof(uint32_t)),
                 D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
@@ -1436,14 +1437,14 @@ namespace Shadow {
         }
 
         void* vData = nullptr;
-        if (SUCCEEDED(g_DX9_VB->Lock(0, static_cast<UINT>(s_GlobalMeshBuilder.Vertices.size() * sizeof(DX9Vertex)), &vData, D3DLOCK_DISCARD))) {
-            memcpy(vData, s_GlobalMeshBuilder.Vertices.data(), s_GlobalMeshBuilder.Vertices.size() * sizeof(DX9Vertex));
+        if (SUCCEEDED(g_DX9_VB->Lock(0, static_cast<UINT>(g_DX9_MeshBuilder.Vertices.size() * sizeof(DX9Vertex)), &vData, D3DLOCK_DISCARD))) {
+            memcpy(vData, g_DX9_MeshBuilder.Vertices.data(), g_DX9_MeshBuilder.Vertices.size() * sizeof(DX9Vertex));
             g_DX9_VB->Unlock();
         }
 
         void* iData = nullptr;
-        if (SUCCEEDED(g_DX9_IB->Lock(0, static_cast<UINT>(s_GlobalMeshBuilder.Indices.size() * sizeof(uint32_t)), &iData, D3DLOCK_DISCARD))) {
-            memcpy(iData, s_GlobalMeshBuilder.Indices.data(), s_GlobalMeshBuilder.Indices.size() * sizeof(uint32_t));
+        if (SUCCEEDED(g_DX9_IB->Lock(0, static_cast<UINT>(g_DX9_MeshBuilder.Indices.size() * sizeof(uint32_t)), &iData, D3DLOCK_DISCARD))) {
+            memcpy(iData, g_DX9_MeshBuilder.Indices.data(), g_DX9_MeshBuilder.Indices.size() * sizeof(uint32_t));
             g_DX9_IB->Unlock();
         }
 
@@ -1480,7 +1481,7 @@ namespace Shadow {
 
         // 第六阶段：依序遍历合并批次进行绘制并应用动态 Gamma
         float lastBatchGamma = -1.0f;
-        for (const auto& batch : s_GlobalMeshBuilder.Batches) {
+        for (const auto& batch : g_DX9_MeshBuilder.Batches) {
             if (batch.indexCount == 0) continue;
             if (std::abs(batch.gamma - lastBatchGamma) >= DX9_MIN_GAMMA_DIFF) {
                 lastBatchGamma = batch.gamma;
@@ -1496,7 +1497,7 @@ namespace Shadow {
                 D3DPT_TRIANGLELIST,
                 0,
                 0,
-                static_cast<UINT>(s_GlobalMeshBuilder.Vertices.size()),
+                static_cast<UINT>(g_DX9_MeshBuilder.Vertices.size()),
                 batch.startIndex,
                 batch.indexCount / 3
             );

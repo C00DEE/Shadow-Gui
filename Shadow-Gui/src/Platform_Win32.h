@@ -56,7 +56,7 @@ namespace Shadow {
 
     inline std::atomic<bool> g_Win32_CursorOverrideActive{ false };
     inline std::atomic<bool> g_Win32_NeedRestoreOnWindowThread{ false };
-    inline thread_local bool t_Win32_InInternalCursorCall = false;
+    inline std::atomic<DWORD> g_Win32_BypassTlsIndex{ TLS_OUT_OF_INDEXES };
 
     inline bool g_Win32_HasSavedWindowThreadState = false;
     inline HCURSOR g_Win32_SavedGameCursor = nullptr;
@@ -66,6 +66,42 @@ namespace Shadow {
     inline bool g_Win32_HasSavedClipState = false;
     inline bool g_Win32_GameWantsClip = false;
     inline RECT g_Win32_SavedGameClipRect{};
+
+    inline DWORD Win32_GetBypassTlsIndex() {
+        DWORD idx = g_Win32_BypassTlsIndex.load(std::memory_order_acquire);
+        if (idx == TLS_OUT_OF_INDEXES) {
+            DWORD newIdx = ::TlsAlloc();
+            if (newIdx != TLS_OUT_OF_INDEXES) {
+                DWORD expected = TLS_OUT_OF_INDEXES;
+                if (g_Win32_BypassTlsIndex.compare_exchange_strong(expected, newIdx, std::memory_order_acq_rel)) {
+                    idx = newIdx;
+                }
+                else {
+                    ::TlsFree(newIdx);
+                    idx = expected;
+                }
+            }
+        }
+        return idx;
+    }
+
+    inline void Win32_FreeBypassTlsIndex() {
+        DWORD idx = g_Win32_BypassTlsIndex.exchange(TLS_OUT_OF_INDEXES, std::memory_order_acq_rel);
+        if (idx != TLS_OUT_OF_INDEXES) {
+            ::TlsFree(idx);
+        }
+    }
+
+    inline bool Win32_IsInInternalCursorCall() {
+        DWORD idx = g_Win32_BypassTlsIndex.load(std::memory_order_acquire);
+        if (idx == TLS_OUT_OF_INDEXES) {
+            return false;
+        }
+        DWORD lastErr = ::GetLastError();
+        bool inCall = (::TlsGetValue(idx) != nullptr);
+        ::SetLastError(lastErr);
+        return inCall;
+    }
 
     // 允许放行透传给游戏的按键列表
     inline std::vector<int> AllowedKeys;
@@ -235,12 +271,23 @@ namespace Shadow {
     }
 
     struct ScopedWin32CursorBypass {
-        bool Prev = false;
-        ScopedWin32CursorBypass() : Prev(t_Win32_InInternalCursorCall) {
-            t_Win32_InInternalCursorCall = true;
+        DWORD TlsIndex = TLS_OUT_OF_INDEXES;
+        LPVOID Prev = nullptr;
+        ScopedWin32CursorBypass() {
+            DWORD lastErr = ::GetLastError();
+            TlsIndex = Win32_GetBypassTlsIndex();
+            if (TlsIndex != TLS_OUT_OF_INDEXES) {
+                Prev = ::TlsGetValue(TlsIndex);
+                ::TlsSetValue(TlsIndex, &g_Win32_BypassTlsIndex);
+            }
+            ::SetLastError(lastErr);
         }
         ~ScopedWin32CursorBypass() {
-            t_Win32_InInternalCursorCall = Prev;
+            if (TlsIndex != TLS_OUT_OF_INDEXES) {
+                DWORD lastErr = ::GetLastError();
+                ::TlsSetValue(TlsIndex, Prev);
+                ::SetLastError(lastErr);
+            }
         }
     };
 
@@ -423,7 +470,7 @@ namespace Shadow {
 
     // 供外部 Hook 调用的 Win32 光标 API 代理函数
     inline HCURSOR Win32_HookedSetCursor(HCURSOR hCursor) {
-        if (!t_Win32_InInternalCursorCall) {
+        if (!Win32_IsInInternalCursorCall()) {
             if (g_Win32_NeedRestoreOnWindowThread.load(std::memory_order_acquire) && Win32_IsWindowThread()) {
                 Win32_RestoreOnWindowThread();
             }
@@ -440,7 +487,7 @@ namespace Shadow {
     }
 
     inline int Win32_HookedShowCursor(BOOL bShow) {
-        if (!t_Win32_InInternalCursorCall && Win32_IsWindowThread()) {
+        if (!Win32_IsInInternalCursorCall() && Win32_IsWindowThread()) {
             if (g_Win32_NeedRestoreOnWindowThread.load(std::memory_order_acquire)) {
                 Win32_RestoreOnWindowThread();
             }
@@ -472,7 +519,7 @@ namespace Shadow {
     }
 
     inline BOOL Win32_HookedClipCursor(const RECT* lpRect) {
-        if (!t_Win32_InInternalCursorCall && g_Win32_CursorOverrideActive.load(std::memory_order_acquire)) {
+        if (!Win32_IsInInternalCursorCall() && g_Win32_CursorOverrideActive.load(std::memory_order_acquire)) {
             if (lpRect) {
                 g_Win32_SavedGameClipRect = *lpRect;
                 g_Win32_GameWantsClip = !Win32_IsFullVirtualScreenRect(*lpRect);
@@ -487,7 +534,7 @@ namespace Shadow {
     }
 
     inline BOOL Win32_HookedSetCursorPos(int X, int Y) {
-        if (!t_Win32_InInternalCursorCall && g_Win32_CursorOverrideActive.load(std::memory_order_acquire)) {
+        if (!Win32_IsInInternalCursorCall() && g_Win32_CursorOverrideActive.load(std::memory_order_acquire)) {
             return TRUE;
         }
         return g_Win32_OrigSetCursorPos ? g_Win32_OrigSetCursorPos(X, Y) : ::SetCursorPos(X, Y);

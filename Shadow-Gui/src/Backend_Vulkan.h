@@ -2252,6 +2252,8 @@ namespace Shadow {
         }
     };
 
+    inline VulkanMeshBuilder g_VK_MeshBuilder;
+
     // 在 RenderPass 开始前调用：预光栅化所需字形并无阻塞录制所有资源上传与屏障
     inline void Vulkan_RecordUploads(const ShadowDrawData* drawData, VkCommandBuffer cmdBuf, uint32_t frameIndex) {
         if (!drawData || !drawData->Valid || !cmdBuf || !g_VK_Device) return;
@@ -2441,8 +2443,7 @@ namespace Shadow {
         }
 
         // 收集图元并合并批次
-        static VulkanMeshBuilder s_GlobalMeshBuilder;
-        s_GlobalMeshBuilder.Clear();
+        g_VK_MeshBuilder.Clear();
 
         for (const ShadowDrawList* cmdListPtr : drawData->CmdLists) {
             if (!cmdListPtr) continue;
@@ -2473,43 +2474,43 @@ namespace Shadow {
 
                 switch (cmd.type) {
                 case ShadowDrawCmdType::Line:
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildThickLine(cmd.pos, cmd.size, cmd.color, cmd.thickness);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.BuildThickLine(cmd.pos, cmd.size, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Rect:
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.rounding, cmd.flags);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.BuildRect(cmd.pos, cmd.size, cmd.color, cmd.thickness, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::RectFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildRectFilled(cmd.pos, cmd.size, cmd.color, cmd.rounding, cmd.flags);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.BuildRectFilled(cmd.pos, cmd.size, cmd.color, cmd.rounding, cmd.flags);
                     break;
                 case ShadowDrawCmdType::Texture: {
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    uint32_t idx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                    s_GlobalMeshBuilder.AddVertex(cmd.pos, { VK_TEXTURE_DEFAULT_UV_MIN, VK_TEXTURE_DEFAULT_UV_MIN }, cmd.color);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { VK_TEXTURE_DEFAULT_UV_MAX, VK_TEXTURE_DEFAULT_UV_MIN }, cmd.color);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y + cmd.size.y }, { VK_TEXTURE_DEFAULT_UV_MAX, VK_TEXTURE_DEFAULT_UV_MAX }, cmd.color);
-                    s_GlobalMeshBuilder.AddVertex({ cmd.pos.x, cmd.pos.y + cmd.size.y }, { VK_TEXTURE_DEFAULT_UV_MIN, VK_TEXTURE_DEFAULT_UV_MAX }, cmd.color);
-                    s_GlobalMeshBuilder.AddTriangleIndices(idx, idx + 1, idx + 2);
-                    s_GlobalMeshBuilder.AddTriangleIndices(idx, idx + 2, idx + 3);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    uint32_t idx = static_cast<uint32_t>(g_VK_MeshBuilder.Vertices.size());
+                    g_VK_MeshBuilder.AddVertex(cmd.pos, { VK_TEXTURE_DEFAULT_UV_MIN, VK_TEXTURE_DEFAULT_UV_MIN }, cmd.color);
+                    g_VK_MeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y }, { VK_TEXTURE_DEFAULT_UV_MAX, VK_TEXTURE_DEFAULT_UV_MIN }, cmd.color);
+                    g_VK_MeshBuilder.AddVertex({ cmd.pos.x + cmd.size.x, cmd.pos.y + cmd.size.y }, { VK_TEXTURE_DEFAULT_UV_MAX, VK_TEXTURE_DEFAULT_UV_MAX }, cmd.color);
+                    g_VK_MeshBuilder.AddVertex({ cmd.pos.x, cmd.pos.y + cmd.size.y }, { VK_TEXTURE_DEFAULT_UV_MIN, VK_TEXTURE_DEFAULT_UV_MAX }, cmd.color);
+                    g_VK_MeshBuilder.AddTriangleIndices(idx, idx + 1, idx + 2);
+                    g_VK_MeshBuilder.AddTriangleIndices(idx, idx + 2, idx + 3);
                     break;
                 }
                 case ShadowDrawCmdType::CircleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, cmd.color);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.BuildCircleFilled(cmd.pos, cmd.size.x, cmd.color);
                     break;
                 case ShadowDrawCmdType::Triangle:
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.TempPoints.clear();
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p1);
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p2);
-                    s_GlobalMeshBuilder.TempPoints.push_back(cmd.p3);
-                    s_GlobalMeshBuilder.BuildPolylineStroke(s_GlobalMeshBuilder.TempPoints, cmd.color, cmd.thickness);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.TempPoints.clear();
+                    g_VK_MeshBuilder.TempPoints.push_back(cmd.p1);
+                    g_VK_MeshBuilder.TempPoints.push_back(cmd.p2);
+                    g_VK_MeshBuilder.TempPoints.push_back(cmd.p3);
+                    g_VK_MeshBuilder.BuildPolylineStroke(g_VK_MeshBuilder.TempPoints, cmd.color, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::TriangleFilled:
-                    s_GlobalMeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
-                    s_GlobalMeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, cmd.color);
+                    g_VK_MeshBuilder.EnsureBatch(texDS, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, cmd.color);
                     break;
                 case ShadowDrawCmdType::Text: {
                     if (!cmd.font.NativePtr || cmd.text.empty()) break;
@@ -2517,26 +2518,26 @@ namespace Shadow {
                     if (!font->DescriptorSet) break;
                     int targetPixelHeight = std::max(VK_MIN_TARGET_PIXEL_HEIGHT, static_cast<int>(std::round(font->BaseFontSize * cmd.fontScale * globalStyle.FontScaleDpi)));
 
-                    s_GlobalMeshBuilder.EnsureBatch(font->DescriptorSet, scissor, cmd.gamma);
+                    g_VK_MeshBuilder.EnsureBatch(font->DescriptorSet, scissor, cmd.gamma);
 
                     bool hasShadow = cmd.textShadowColor.a > VK_MIN_ALPHA_THRESHOLD;
                     bool hasOutline = cmd.textOutline && cmd.textOutlineColor.a > VK_MIN_ALPHA_THRESHOLD;
 
                     auto EmitQuads = [&](float offX, float offY, Color col) {
-                        for (const auto& q : s_GlobalMeshBuilder.TempTextQuads) {
-                            uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
-                            s_GlobalMeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
+                        for (const auto& q : g_VK_MeshBuilder.TempTextQuads) {
+                            uint32_t vidx = static_cast<uint32_t>(g_VK_MeshBuilder.Vertices.size());
+                            g_VK_MeshBuilder.AddVertex({ q.x0 + offX, q.y0 + offY }, { q.uv0.x, q.uv0.y }, col);
+                            g_VK_MeshBuilder.AddVertex({ q.x1 + offX, q.y0 + offY }, { q.uv1.x, q.uv0.y }, col);
+                            g_VK_MeshBuilder.AddVertex({ q.x1 + offX, q.y1 + offY }, { q.uv1.x, q.uv1.y }, col);
+                            g_VK_MeshBuilder.AddVertex({ q.x0 + offX, q.y1 + offY }, { q.uv0.x, q.uv1.y }, col);
 
-                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                            s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                            g_VK_MeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                            g_VK_MeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
                         }
                         };
 
                     if (hasShadow || hasOutline) {
-                        s_GlobalMeshBuilder.TempTextQuads.clear();
+                        g_VK_MeshBuilder.TempTextQuads.clear();
                         const char* p = cmd.text.data();
                         const char* end = p + cmd.text.size();
                         float curX = cmd.pos.x;
@@ -2551,7 +2552,7 @@ namespace Shadow {
                                 if (g->width > 0.f && g->height > 0.f) {
                                     float x0 = std::floor(curX + g->xOff);
                                     float y0 = std::floor(curY + g->yOff);
-                                    s_GlobalMeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
+                                    g_VK_MeshBuilder.TempTextQuads.push_back({ x0, y0, x0 + g->width, y0 + g->height, g->uv0, g->uv1 });
                                 }
                                 curX += g->xAdvance;
                             }
@@ -2586,14 +2587,14 @@ namespace Shadow {
                                     float x1 = x0 + g->width;
                                     float y1 = y0 + g->height;
 
-                                    uint32_t vidx = static_cast<uint32_t>(s_GlobalMeshBuilder.Vertices.size());
-                                    s_GlobalMeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, cmd.color);
-                                    s_GlobalMeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, cmd.color);
-                                    s_GlobalMeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, cmd.color);
-                                    s_GlobalMeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, cmd.color);
+                                    uint32_t vidx = static_cast<uint32_t>(g_VK_MeshBuilder.Vertices.size());
+                                    g_VK_MeshBuilder.AddVertex({ x0, y0 }, { g->uv0.x, g->uv0.y }, cmd.color);
+                                    g_VK_MeshBuilder.AddVertex({ x1, y0 }, { g->uv1.x, g->uv0.y }, cmd.color);
+                                    g_VK_MeshBuilder.AddVertex({ x1, y1 }, { g->uv1.x, g->uv1.y }, cmd.color);
+                                    g_VK_MeshBuilder.AddVertex({ x0, y1 }, { g->uv0.x, g->uv1.y }, cmd.color);
 
-                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
-                                    s_GlobalMeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
+                                    g_VK_MeshBuilder.AddTriangleIndices(vidx, vidx + 1, vidx + 2);
+                                    g_VK_MeshBuilder.AddTriangleIndices(vidx, vidx + 2, vidx + 3);
                                 }
                                 curX += g->xAdvance;
                             }
@@ -2605,15 +2606,15 @@ namespace Shadow {
             }
         }
 
-        if (s_GlobalMeshBuilder.Vertices.empty() || s_GlobalMeshBuilder.Indices.empty()) {
+        if (g_VK_MeshBuilder.Vertices.empty() || g_VK_MeshBuilder.Indices.empty()) {
             return;
         }
 
         // 整帧单次上传顶点与索引数据
         auto& fc = g_VK_Frames[currentFrame];
 
-        size_t requiredVbSize = s_GlobalMeshBuilder.Vertices.size() * sizeof(VulkanVertex);
-        if (!fc.VertexBuffer || fc.VertexBufferSize < s_GlobalMeshBuilder.Vertices.size()) {
+        size_t requiredVbSize = g_VK_MeshBuilder.Vertices.size() * sizeof(VulkanVertex);
+        if (!fc.VertexBuffer || fc.VertexBufferSize < g_VK_MeshBuilder.Vertices.size()) {
             if (fc.VertexBuffer) {
                 if (fc.VertexMappedData) {
                     g_VK_Fn.vkUnmapMemory(g_VK_Device, fc.VertexMemory);
@@ -2626,7 +2627,7 @@ namespace Shadow {
                 g_VK_Fn.vkFreeMemory(g_VK_Device, fc.VertexMemory, nullptr);
                 fc.VertexMemory = VK_NULL_HANDLE;
             }
-            fc.VertexBufferSize = s_GlobalMeshBuilder.Vertices.size() + VK_INITIAL_VERTEX_BUFFER_SIZE;
+            fc.VertexBufferSize = g_VK_MeshBuilder.Vertices.size() + VK_INITIAL_VERTEX_BUFFER_SIZE;
             VkDeviceSize allocSize = VK_AlignSize(fc.VertexBufferSize * sizeof(VulkanVertex), g_VK_NonCoherentAtomSize);
             if (!VK_CreateBufferAndAlloc(allocSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, &fc.VertexBuffer, &fc.VertexMemory)) {
                 return;
@@ -2634,8 +2635,8 @@ namespace Shadow {
             g_VK_Fn.vkMapMemory(g_VK_Device, fc.VertexMemory, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void**>(&fc.VertexMappedData));
         }
 
-        size_t requiredIbSize = s_GlobalMeshBuilder.Indices.size() * sizeof(uint32_t);
-        if (!fc.IndexBuffer || fc.IndexBufferSize < s_GlobalMeshBuilder.Indices.size()) {
+        size_t requiredIbSize = g_VK_MeshBuilder.Indices.size() * sizeof(uint32_t);
+        if (!fc.IndexBuffer || fc.IndexBufferSize < g_VK_MeshBuilder.Indices.size()) {
             if (fc.IndexBuffer) {
                 if (fc.IndexMappedData) {
                     g_VK_Fn.vkUnmapMemory(g_VK_Device, fc.IndexMemory);
@@ -2648,7 +2649,7 @@ namespace Shadow {
                 g_VK_Fn.vkFreeMemory(g_VK_Device, fc.IndexMemory, nullptr);
                 fc.IndexMemory = VK_NULL_HANDLE;
             }
-            fc.IndexBufferSize = s_GlobalMeshBuilder.Indices.size() + VK_INITIAL_INDEX_BUFFER_SIZE;
+            fc.IndexBufferSize = g_VK_MeshBuilder.Indices.size() + VK_INITIAL_INDEX_BUFFER_SIZE;
             VkDeviceSize allocSize = VK_AlignSize(fc.IndexBufferSize * sizeof(uint32_t), g_VK_NonCoherentAtomSize);
             if (!VK_CreateBufferAndAlloc(allocSize, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, &fc.IndexBuffer, &fc.IndexMemory)) {
                 return;
@@ -2657,10 +2658,10 @@ namespace Shadow {
         }
 
         if (fc.VertexMappedData) {
-            memcpy(fc.VertexMappedData, s_GlobalMeshBuilder.Vertices.data(), requiredVbSize);
+            memcpy(fc.VertexMappedData, g_VK_MeshBuilder.Vertices.data(), requiredVbSize);
         }
         if (fc.IndexMappedData) {
-            memcpy(fc.IndexMappedData, s_GlobalMeshBuilder.Indices.data(), requiredIbSize);
+            memcpy(fc.IndexMappedData, g_VK_MeshBuilder.Indices.data(), requiredIbSize);
         }
 
         VkMappedMemoryRange flushRanges[2]{};
@@ -2701,7 +2702,7 @@ namespace Shadow {
         VkDescriptorSet lastDS = VK_NULL_HANDLE;
         float lastBatchGamma = -1.0f;
 
-        for (const auto& batch : s_GlobalMeshBuilder.Batches) {
+        for (const auto& batch : g_VK_MeshBuilder.Batches) {
             if (batch.indexCount == 0) continue;
 
             if (std::abs(batch.gamma - lastBatchGamma) >= VK_MIN_GAMMA_DIFF) {
