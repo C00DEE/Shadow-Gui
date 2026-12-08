@@ -36,6 +36,7 @@ namespace DX11Hook {
     tResizeBuffers oResizeBuffers = nullptr;
 
     void CreateRenderTarget(IDXGISwapChain* pSwapChain) {
+        if (!g_Device || !pSwapChain) return;
         ID3D11Texture2D* pBackBuffer = nullptr;
         if (SUCCEEDED(pSwapChain->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer)))) {
             g_Device->CreateRenderTargetView(pBackBuffer, nullptr, &g_RenderTargetView);
@@ -51,6 +52,11 @@ namespace DX11Hook {
     }
 
     LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+        auto CallOriginal = [&](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT {
+            WNDPROC orig = g_OriginalWndProc;
+            return orig ? CallWindowProc(orig, h, m, w, l) : DefWindowProc(h, m, w, l);
+            };
+
         Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
         if (uMsg == WM_KEYDOWN && wParam == TOGGLE_MENU_KEY && !Shadow::g_Ctx.AssigningHotkey) {
@@ -66,26 +72,26 @@ namespace DX11Hook {
                     return TRUE;
                 }
                 Shadow::ScopedWin32CursorBypass cursorBypass;
-                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                return CallOriginal(hwnd, uMsg, wParam, lParam);
             }
 
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
 
                 if ((uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) && vk == VK_F4 && (HIWORD(lParam) & KF_ALTDOWN) != 0) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
                 if (vk == TOGGLE_MENU_KEY) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
                 if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
 
                 Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
                 if (Shadow::IsKeyAllowed(vk)) {
-                    return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                    return CallOriginal(hwnd, uMsg, wParam, lParam);
                 }
                 return 0;
             }
@@ -105,14 +111,14 @@ namespace DX11Hook {
                     return 0;
                 }
 
-                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+                return CallOriginal(hwnd, uMsg, wParam, lParam);
             }
 
-            return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            return CallOriginal(hwnd, uMsg, wParam, lParam);
         }
 
         Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
-        return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+        return CallOriginal(hwnd, uMsg, wParam, lParam);
     }
 
     HRESULT __fastcall hkPresent(IDXGISwapChain* pSwapChain, UINT SyncInterval, UINT Flags) {
@@ -126,11 +132,14 @@ namespace DX11Hook {
             pSwapChain->GetDesc(&desc);
             g_Hwnd = desc.OutputWindow;
 
-            g_OriginalWndProc = reinterpret_cast<WNDPROC>(SetWindowLongPtr(g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProcHook)));
-
             Shadow::Win32_Init(g_Hwnd);
             Shadow::DX11_Init(g_Device, g_Context);
             CreateRenderTarget(pSwapChain);
+
+            g_OriginalWndProc = reinterpret_cast<WNDPROC>(GetWindowLongPtr(g_Hwnd, GWLP_WNDPROC));
+            if (WNDPROC prevProc = reinterpret_cast<WNDPROC>(SetWindowLongPtr(g_Hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(WndProcHook)))) {
+                g_OriginalWndProc = prevProc;
+            }
         }
 
         if (!g_RenderTargetView) {
@@ -222,41 +231,50 @@ namespace DX11Hook {
         ID3D11Device* pDummyDevice = nullptr;
         ID3D11DeviceContext* pDummyContext = nullptr;
 
-        if (SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, featureLevels, 2, D3D11_SDK_VERSION, &scd, &pDummySwapChain, &pDummyDevice, &featureLevel, &pDummyContext))) {
+        void* targetPresent = nullptr;
+        void* targetResizeBuffers = nullptr;
+        bool hookPresentOk = false;
+        bool hookResizeOk = false;
+
+        if (SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, featureLevels, 2, D3D11_SDK_VERSION, &scd, &pDummySwapChain, &pDummyDevice, &featureLevel, &pDummyContext)) && pDummySwapChain) {
             void** pVMT = *reinterpret_cast<void***>(pDummySwapChain);
 
-            void* targetPresent = pVMT[8];       // IDXGISwapChain::Present
-            void* targetResizeBuffers = pVMT[13]; // IDXGISwapChain::ResizeBuffers
+            targetPresent = pVMT[8];       // IDXGISwapChain::Present
+            targetResizeBuffers = pVMT[13]; // IDXGISwapChain::ResizeBuffers
 
-            if (MH_CreateHook(targetPresent, reinterpret_cast<void*>(&hkPresent), reinterpret_cast<void**>(&oPresent)) == MH_OK) {
-                MH_EnableHook(targetPresent);
-            }
-
-            if (MH_CreateHook(targetResizeBuffers, reinterpret_cast<void*>(&hkResizeBuffers), reinterpret_cast<void**>(&oResizeBuffers)) == MH_OK) {
-                MH_EnableHook(targetResizeBuffers);
-            }
+            hookResizeOk = (MH_CreateHook(targetResizeBuffers, reinterpret_cast<void*>(&hkResizeBuffers), reinterpret_cast<void**>(&oResizeBuffers)) == MH_OK);
+            hookPresentOk = (MH_CreateHook(targetPresent, reinterpret_cast<void*>(&hkPresent), reinterpret_cast<void**>(&oPresent)) == MH_OK);
 
             pDummySwapChain->Release();
-            pDummyDevice->Release();
-            pDummyContext->Release();
+            if (pDummyContext) pDummyContext->Release();
+            if (pDummyDevice) pDummyDevice->Release();
         }
 
         DestroyWindow(hWnd);
         UnregisterClass(wc.lpszClassName, wc.hInstance);
+
+        if (hookResizeOk) {
+            MH_EnableHook(targetResizeBuffers);
+        }
+        if (hookPresentOk) {
+            MH_EnableHook(targetPresent);
+        }
     }
 } // namespace DX11Hook
 
-void InitializationThread(LPVOID lpParam) {
-    if (MH_Initialize() != MH_OK) return;
+DWORD WINAPI InitializationThread(LPVOID lpParam) {
+    (void)lpParam;
+    if (MH_Initialize() != MH_OK) return 0;
     Shadow::Win32_InstallCursorHooks();
     DX11Hook::HookDX11();
+    return 0;
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
     switch (ul_reason_for_call) {
     case DLL_PROCESS_ATTACH:
         DisableThreadLibraryCalls(hModule);
-        if (HANDLE hThread = CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(InitializationThread), hModule, 0, nullptr)) {
+        if (HANDLE hThread = CreateThread(nullptr, 0, InitializationThread, hModule, 0, nullptr)) {
             CloseHandle(hThread);
         }
         break;
