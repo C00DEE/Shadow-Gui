@@ -757,6 +757,8 @@ namespace Shadow {
     struct PopupRightAlignCmd {
         size_t CmdIndex;
         RightAlignCmdType CmdType;
+        float CurrentRightX;
+        float RightInset;
     };
 
     struct PopupBackupState {
@@ -769,6 +771,7 @@ namespace Shadow {
         float LastItemMaxX;
         bool IsScrollApplied;
         ShadowWindowFlags CurrentWindowFlags;
+        float CurrentScrollbarWidth;
         float IndentX;
         bool ClippingEnabled;
         Vec2 ClipMin;
@@ -785,7 +788,7 @@ namespace Shadow {
         size_t BgBorderCmdIdx;
         size_t BgFilledCmdIdx;
         Vec2 PopupOldClipMax;
-        float PopupOldWidth;
+        float PopupMaxX;
         std::vector<PopupRightAlignCmd> RightAlignCmds;
 
         float LineStartY;
@@ -2879,8 +2882,11 @@ namespace Shadow {
         }
     }
 
-    inline void ItemSize(Vec2 min, Vec2 max) {
+    inline void ItemSize(Vec2 min, Vec2 max, bool updatePopupMaxX = true) {
         g_Ctx.LastItemMaxX = max.x;
+        if (updatePopupMaxX && g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+            g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, max.x);
+        }
         if (!g_Ctx.SameLineActive) {
             g_Ctx.LineStartY = min.y;
             g_Ctx.LineMaxY = max.y;
@@ -2893,8 +2899,8 @@ namespace Shadow {
         SetCursorPosX(g_Ctx.IndentX);
     }
 
-    inline void ItemSize(Vec2 size) {
-        ItemSize(g_Ctx.Cursor, { g_Ctx.Cursor.x + size.x, g_Ctx.Cursor.y + size.y });
+    inline void ItemSize(Vec2 size, bool updatePopupMaxX = true) {
+        ItemSize(g_Ctx.Cursor, { g_Ctx.Cursor.x + size.x, g_Ctx.Cursor.y + size.y }, updatePopupMaxX);
     }
 
     inline bool ItemAdd(Vec2 min, Vec2 max, size_t id, bool disabled = false) {
@@ -2983,6 +2989,7 @@ namespace Shadow {
         backup.LastItemMaxX = g_Ctx.LastItemMaxX;
         backup.IsScrollApplied = g_Ctx.IsScrollApplied;
         backup.CurrentWindowFlags = g_Ctx.CurrentWindowFlags;
+        backup.CurrentScrollbarWidth = g_Ctx.CurrentScrollbarWidth;
         backup.IndentX = g_Ctx.IndentX;
         backup.ClippingEnabled = g_Ctx.ClippingEnabled;
         backup.ClipMin = g_Ctx.ClipMin;
@@ -2995,7 +3002,7 @@ namespace Shadow {
         backup.BgBorderCmdIdx = 0;
         backup.BgFilledCmdIdx = 0;
         backup.PopupOldClipMax = { 0.f, 0.f };
-        backup.PopupOldWidth = 0.f;
+        backup.PopupMaxX = 0.f;
         backup.RightAlignCmds.clear();
         backup.LineStartY = g_Ctx.LineStartY;
         backup.LineMaxY = g_Ctx.LineMaxY;
@@ -3037,11 +3044,11 @@ namespace Shadow {
             g_Ctx.HasNextWindowSize = false;
         }
         g_Ctx.WindowSize = win.Size;
-        g_Ctx.PopupStack.back().PopupOldWidth = win.Size.x;
 
         g_Ctx.IsDragging = win.IsDragging;
         g_Ctx.DragOffset = win.DragOffset;
         g_Ctx.CurrentWindowFlags = flags | ShadowWindowFlags_NoTitleBar | ShadowWindowFlags_NoResize | ShadowWindowFlags_NoScrollbar;
+        g_Ctx.CurrentScrollbarWidth = 0.f;
 
         bool noMove = (g_Ctx.CurrentWindowFlags & ShadowWindowFlags_NoMove) != 0;
         bool hoveringWholeWindow = IsMouseHoveringRaw(g_Ctx.WindowPos, g_Ctx.WindowSize);
@@ -3089,6 +3096,7 @@ namespace Shadow {
 
         g_Ctx.IndentX = 0.f;
         g_Ctx.Cursor = { g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x, g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y };
+        g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x;
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
         g_Ctx.LineStartY = g_Ctx.Cursor.y;
         g_Ctx.LineMaxY = g_Ctx.Cursor.y;
@@ -3120,7 +3128,7 @@ namespace Shadow {
             auto& win = g_Ctx.Windows[backup.Id];
             win.Size.y = g_Ctx.Cursor.y - g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y;
             // 完全跟随内容宽度，仅保留最小宽度限制
-            win.Size.x = std::max(g_Ctx.Style.PopupMinWidth, g_Ctx.LastItemMaxX - g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x);
+            win.Size.x = std::max(g_Ctx.Style.PopupMinWidth, backup.PopupMaxX - g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x);
 
             // 追溯修复首帧弹窗闪烁问题 (更新已发射的背景命令与子裁剪区域)
             auto& cmds = win.DrawList.GetCmdBuffer();
@@ -3140,20 +3148,20 @@ namespace Shadow {
                 }
             }
 
-            float dx = win.Size.x - backup.PopupOldWidth;
-            if (dx != 0.f) {
-                for (const auto& raCmd : backup.RightAlignCmds) {
-                    if (raCmd.CmdIndex < cmds.size()) {
+            for (const auto& raCmd : backup.RightAlignCmds) {
+                if (raCmd.CmdIndex < cmds.size()) {
+                    float itemDx = (g_Ctx.WindowPos.x + win.Size.x - raCmd.RightInset) - raCmd.CurrentRightX;
+                    if (itemDx != 0.f) {
                         if (raCmd.CmdType == RightAlignCmdType::RectBackground) {
-                            cmds[raCmd.CmdIndex].size.x += dx;
+                            cmds[raCmd.CmdIndex].size.x += itemDx;
                         }
                         else if (raCmd.CmdType == RightAlignCmdType::TriangleArrow) {
-                            cmds[raCmd.CmdIndex].p1.x += dx;
-                            cmds[raCmd.CmdIndex].p2.x += dx;
-                            cmds[raCmd.CmdIndex].p3.x += dx;
+                            cmds[raCmd.CmdIndex].p1.x += itemDx;
+                            cmds[raCmd.CmdIndex].p2.x += itemDx;
+                            cmds[raCmd.CmdIndex].p3.x += itemDx;
                         }
                         else if (raCmd.CmdType == RightAlignCmdType::TextShortcut) {
-                            cmds[raCmd.CmdIndex].pos.x += dx;
+                            cmds[raCmd.CmdIndex].pos.x += itemDx;
                         }
                     }
                 }
@@ -3172,6 +3180,7 @@ namespace Shadow {
         g_Ctx.LastItemMaxX = backup.LastItemMaxX;
         g_Ctx.IsScrollApplied = backup.IsScrollApplied;
         g_Ctx.CurrentWindowFlags = backup.CurrentWindowFlags;
+        g_Ctx.CurrentScrollbarWidth = backup.CurrentScrollbarWidth;
         g_Ctx.IndentX = backup.IndentX;
 
         g_Ctx.ClippingEnabled = backup.ClippingEnabled;
@@ -3637,6 +3646,9 @@ namespace Shadow {
 
         SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
         g_Ctx.LastItemMaxX = backup.Pos.x + backup.Size.x;
+        if (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+            g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
+        }
 
         SetCursorPosY(GetCursorPosY() + backup.Size.y + g_Ctx.Style.ItemSpacing.y);
         SetCursorPosX(g_Ctx.IndentX);
@@ -3980,7 +3992,7 @@ namespace Shadow {
 
         if (bgColor.a > 0.0f) {
             if (!in_menubar && g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
             }
             GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, g_Ctx.Style.FrameRounding);
         }
@@ -3995,7 +4007,7 @@ namespace Shadow {
             Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
             Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
             if (g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
             }
             GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
         }
@@ -4006,7 +4018,10 @@ namespace Shadow {
         }
         else {
             SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
-            g_Ctx.LastItemMaxX = std::max(g_Ctx.LastItemMaxX, pos.x + minWidth);
+            g_Ctx.LastItemMaxX = pos.x + itemSize.x;
+            if (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+                g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, pos.x + minWidth);
+            }
             SetCursorPosY(GetCursorPosY() + itemSize.y);
             SetCursorPosX(g_Ctx.IndentX);
         }
@@ -4099,7 +4114,7 @@ namespace Shadow {
 
         if (bgColor.a > 0.0f) {
             if (!in_menubar && g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
             }
             GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, g_Ctx.Style.FrameRounding);
         }
@@ -4109,7 +4124,7 @@ namespace Shadow {
         if (!shortcut.empty() && !in_menubar) {
             Color shortcutColor = GetColor(GuiCol_TextDisabled);
             if (g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
             }
             GetWindowDrawList()->AddText({ pos.x + itemSize.x - shortcutWidth - g_Ctx.Style.FramePadding.x, pos.y + g_Ctx.Style.FramePadding.y }, shortcutColor, shortcut);
         }
@@ -4120,7 +4135,10 @@ namespace Shadow {
         }
         else {
             SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
-            g_Ctx.LastItemMaxX = std::max(g_Ctx.LastItemMaxX, pos.x + minWidth);
+            g_Ctx.LastItemMaxX = pos.x + itemSize.x;
+            if (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+                g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, pos.x + minWidth);
+            }
             SetCursorPosY(GetCursorPosY() + itemSize.y);
             SetCursorPosX(g_Ctx.IndentX);
         }
@@ -4307,6 +4325,9 @@ namespace Shadow {
 
         SetLastItemInfo({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, startY }, { maxLineX, finalY }, ++g_Ctx.WidgetCount, disabled);
         g_Ctx.LastItemMaxX = maxLineX;
+        if (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+            g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, maxLineX);
+        }
         SetCursorPosX(g_Ctx.IndentX);
     }
 
@@ -4321,7 +4342,7 @@ namespace Shadow {
         Vec2 min = { x1, g_Ctx.Cursor.y };
         Vec2 max = { x2, g_Ctx.Cursor.y + itemHeight };
 
-        ItemSize(min, max);
+        ItemSize(min, max, size_arg.x > 0.f);
         if (size_arg.x > 0.f) {
             g_Ctx.LastItemMaxX = std::max(g_Ctx.LastItemMaxX, x2);
         }
@@ -5526,6 +5547,7 @@ namespace Shadow {
                 SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
             }
             g_Ctx.LastItemMaxX = g_Ctx.WindowPos.x + boxWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.WindowPos.x + boxWidth;
         }
         EndPopup();
         PopStyleVar();
@@ -5652,7 +5674,11 @@ namespace Shadow {
         Vec2 min = pos;
         Vec2 max = { pos.x + size.x, pos.y + size.y };
 
-        ItemSize(min, max);
+        ItemSize(min, max, size_arg.x > 0.f);
+        if (size_arg.x <= 0.f && g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+            float minContentWidth = MeasureTextSize(display).x + g_Ctx.Style.FramePadding.x * 2.f;
+            g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, pos.x + minContentWidth);
+        }
         if (!ItemAdd(min, max, id, disabled)) {
             return false;
         }
@@ -5679,7 +5705,7 @@ namespace Shadow {
 
         if (bgColor.a > 0.0f) {
             if (g_Ctx.InPopup && !g_Ctx.PopupStack.empty() && size_arg.x <= 0.f) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + size.x, rightMargin });
             }
             GetWindowDrawList()->AddRectFilled(pos, size, bgColor, g_Ctx.Style.FrameRounding);
         }
@@ -6311,6 +6337,7 @@ namespace Shadow {
 
             SetCursorPosY(GetCursorPosY() + popupHeight);
             g_Ctx.LastItemMaxX = g_Ctx.WindowPos.x + popupWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.WindowPos.x + popupWidth;
         }
         EndPopup();
         PopStyleVar();
@@ -6505,6 +6532,7 @@ namespace Shadow {
                 SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
             }
             g_Ctx.LastItemMaxX = g_Ctx.WindowPos.x + g_Ctx.Style.HotkeyModePopupWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.WindowPos.x + g_Ctx.Style.HotkeyModePopupWidth;
         }
         EndPopup();
         PopStyleVar();
