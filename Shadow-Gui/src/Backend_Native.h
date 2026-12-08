@@ -38,8 +38,6 @@ namespace Shadow {
     constexpr float NATIVE_RAD_TO_DEG = 180.0f / NATIVE_MATH_PI;
     constexpr float NATIVE_TRIANGLE_LINE_EPSILON = 0.5f;
     constexpr float NATIVE_TRIANGLE_INTERPOLATE_EPSILON = 0.001f;
-    constexpr int32 NATIVE_MIN_PRINTABLE_CHAR = 32;
-    constexpr int32 NATIVE_MAX_PRINTABLE_CHAR = 126;
 
     // CPU 抗锯齿配置常量
     constexpr float NATIVE_AA_FRINGE_SIZE = 1.0f;
@@ -1875,7 +1873,7 @@ namespace Shadow {
                     return true;
                 }
 
-                if (Native_IsKeyAllowed(key)) {
+                if (Shadow::g_Ctx.ActiveInputId == 0 && Native_IsKeyAllowed(key)) {
                     return false;
                 }
                 return true;
@@ -1883,7 +1881,7 @@ namespace Shadow {
             else if (EventArgs.Event == IE_Released) {
                 Shadow::AddKeyEvent(key, false);
 
-                if (Native_IsKeyAllowed(key)) {
+                if (Shadow::g_Ctx.ActiveInputId == 0 && Native_IsKeyAllowed(key)) {
                     return false;
                 }
                 return true;
@@ -1921,8 +1919,11 @@ namespace Shadow {
             return false;
         }
 
-        // 传递可打印字符
-        if (Character >= NATIVE_MIN_PRINTABLE_CHAR && Character <= NATIVE_MAX_PRINTABLE_CHAR) {
+        // 传递可打印字符（支持中文、日文及 UTF-16 代理对等完整 Unicode）
+        if constexpr (sizeof(TCHAR) == 2) {
+            Shadow::AddInputCharacterUTF16(static_cast<unsigned short>(Character));
+        }
+        else {
             Shadow::AddInputCharacter(static_cast<unsigned int>(Character));
         }
 
