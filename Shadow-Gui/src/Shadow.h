@@ -75,6 +75,22 @@ namespace Shadow {
     constexpr uint32_t UNICODE_REPLACEMENT_CHAR = 0xFFFD;
     constexpr unsigned int ASCII_PRINTABLE_MIN = 32;
     constexpr unsigned int ASCII_PRINTABLE_MAX = 127;
+    constexpr uint32_t UNICODE_PRINTABLE_MIN = 32;
+    constexpr uint32_t UNICODE_DEL_CHAR = 127;
+    constexpr uint32_t UNICODE_C1_CONTROL_MIN = 0x80;
+    constexpr uint32_t UNICODE_C1_CONTROL_MAX = 0x9F;
+    constexpr uint32_t UNICODE_SURROGATE_HIGH_MIN = 0xD800;
+    constexpr uint32_t UNICODE_SURROGATE_HIGH_MAX = 0xDBFF;
+    constexpr uint32_t UNICODE_SURROGATE_LOW_MIN = 0xDC00;
+    constexpr uint32_t UNICODE_SURROGATE_LOW_MAX = 0xDFFF;
+    constexpr uint32_t UNICODE_BMP_SUPPLEMENT_BASE = 0x10000;
+    constexpr uint32_t UNICODE_MAX_CODEPOINT = 0x10FFFF;
+    constexpr uint32_t UTF8_1BYTE_MAX = 0x7F;
+    constexpr uint32_t UTF8_2BYTE_MAX = 0x7FF;
+    constexpr uint32_t UTF8_3BYTE_MAX = 0xFFFF;
+    constexpr uint8_t  UTF8_CONTINUATION_MASK = 0xC0;
+    constexpr uint8_t  UTF8_CONTINUATION_VALUE = 0x80;
+    constexpr uint32_t ASCII_CASE_OFFSET = 32;
 
     // 字体相关默认配置常量
     constexpr int32_t DEFAULT_FONT_SIZE = 0;
@@ -604,6 +620,12 @@ namespace Shadow {
         Color OutlineColor = { 0.f, 0.f, 0.f, 1.f };
     };
 
+    struct PlatformImeData {
+        bool WantVisible = false;
+        Vec2 InputPos = { 0.f, 0.f };
+        float InputLineHeight = 0.f;
+    };
+
     enum class ShadowDrawCmdType {
         Line,
         Rect,
@@ -935,8 +957,12 @@ namespace Shadow {
         int InputCursorPos = 0;
         int InputSelectionStart = -1;
         int InputSelectionEnd = -1;
-        std::vector<char> InputChars;
+        uint16_t InputPendingSurrogate = 0;
+        std::vector<uint32_t> InputChars;
         std::unordered_map<size_t, std::string> InputBuffers;
+
+        PlatformImeData ImeData;
+        PlatformImeData ImeDataPending;
 
         std::unordered_map<size_t, float> SliderInputWidthCache;
         std::unordered_map<size_t, size_t> SliderInputLengthCache;
@@ -1543,6 +1569,157 @@ namespace Shadow {
         return result;
     }
 
+    inline bool IsValidInputCodepoint(uint32_t cp) noexcept {
+        if (cp < UNICODE_PRINTABLE_MIN || cp == UNICODE_DEL_CHAR) return false;
+        if (cp >= UNICODE_C1_CONTROL_MIN && cp <= UNICODE_C1_CONTROL_MAX) return false;
+        if (cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_LOW_MAX) return false;
+        if (cp > UNICODE_MAX_CODEPOINT) return false;
+        return true;
+    }
+
+    inline void AppendCodepointUTF8(std::string& out, uint32_t cp) {
+        if (cp <= UTF8_1BYTE_MAX) {
+            out.push_back(static_cast<char>(cp));
+        }
+        else if (cp <= UTF8_2BYTE_MAX) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+        else if (cp <= UTF8_3BYTE_MAX) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+        else if (cp <= UNICODE_MAX_CODEPOINT) {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+
+    inline uint32_t DecodeUTF8Codepoint(std::string_view text, size_t pos, size_t& nextPos) noexcept {
+        if (pos >= text.size()) {
+            nextPos = text.size();
+            return 0;
+        }
+        const unsigned char b0 = static_cast<unsigned char>(text[pos]);
+        if (b0 < 0x80) {
+            nextPos = pos + 1;
+            return b0;
+        }
+        if ((b0 & 0xE0) == 0xC0 && pos + 1 < text.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
+            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
+                uint32_t cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+                if (cp >= 0x80) {
+                    nextPos = pos + 2;
+                    return cp;
+                }
+            }
+        }
+        else if ((b0 & 0xF0) == 0xE0 && pos + 2 < text.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(text[pos + 2]);
+            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
+                (b2 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
+                uint32_t cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+                if (cp >= 0x800 && !(cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_LOW_MAX)) {
+                    nextPos = pos + 3;
+                    return cp;
+                }
+            }
+        }
+        else if ((b0 & 0xF8) == 0xF0 && pos + 3 < text.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(text[pos + 2]);
+            const unsigned char b3 = static_cast<unsigned char>(text[pos + 3]);
+            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
+                (b2 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
+                (b3 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
+                uint32_t cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                if (cp >= UNICODE_BMP_SUPPLEMENT_BASE && cp <= UNICODE_MAX_CODEPOINT) {
+                    nextPos = pos + 4;
+                    return cp;
+                }
+            }
+        }
+        nextPos = pos + 1;
+        return UNICODE_REPLACEMENT_CHAR;
+    }
+
+    inline bool Utf8IsContinuationByte(char c) noexcept {
+        return (static_cast<unsigned char>(c) & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE;
+    }
+
+    inline int Utf8AlignPos(std::string_view text, int pos) noexcept {
+        int len = static_cast<int>(text.size());
+        pos = std::clamp(pos, 0, len);
+        while (pos > 0 && pos < len && Utf8IsContinuationByte(text[pos])) {
+            pos--;
+        }
+        return pos;
+    }
+
+    inline int Utf8PrevCharPos(std::string_view text, int pos) noexcept {
+        pos = Utf8AlignPos(text, pos);
+        if (pos <= 0) return 0;
+        pos--;
+        while (pos > 0 && Utf8IsContinuationByte(text[pos])) {
+            pos--;
+        }
+        return pos;
+    }
+
+    inline int Utf8NextCharPos(std::string_view text, int pos) noexcept {
+        pos = Utf8AlignPos(text, pos);
+        int len = static_cast<int>(text.size());
+        if (pos >= len) return len;
+        size_t nextPos = static_cast<size_t>(pos);
+        DecodeUTF8Codepoint(text, static_cast<size_t>(pos), nextPos);
+        return static_cast<int>(nextPos);
+    }
+
+    inline int Utf8CountCodepoints(std::string_view text, size_t maxBytes) noexcept {
+        size_t limit = std::min(maxBytes, text.size());
+        int count = 0;
+        size_t pos = 0;
+        while (pos < limit) {
+            size_t nextPos = pos;
+            DecodeUTF8Codepoint(text, pos, nextPos);
+            pos = nextPos;
+            count++;
+        }
+        return count;
+    }
+
+    inline bool FilterInputCodepoint(uint32_t& cp, ShadowInputTextFlags flags) noexcept {
+        if (!IsValidInputCodepoint(cp)) return false;
+
+        if ((flags & ShadowInputTextFlags_CharsNoBlank) && (cp == ' ' || cp == '\t')) {
+            return false;
+        }
+        if ((flags & ShadowInputTextFlags_CharsUppercase) && (cp >= 'a' && cp <= 'z')) {
+            cp -= ASCII_CASE_OFFSET;
+        }
+        if (flags & ShadowInputTextFlags_CharsDecimal) {
+            if (!(cp >= '0' && cp <= '9') && cp != '.' && cp != '+' && cp != '-' && cp != '*' && cp != '/') {
+                return false;
+            }
+        }
+        if (flags & ShadowInputTextFlags_CharsHexadecimal) {
+            if (!(cp >= '0' && cp <= '9') && !(cp >= 'a' && cp <= 'f') && !(cp >= 'A' && cp <= 'F')) {
+                return false;
+            }
+        }
+        if (flags & ShadowInputTextFlags_CharsScientific) {
+            if (!(cp >= '0' && cp <= '9') && cp != '.' && cp != '+' && cp != '-' && cp != '*' && cp != '/' && cp != 'e' && cp != 'E') {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // 平台无关 ShadowKey 转字符串名称
     inline std::string GetKeyName(ShadowKey key) {
         if (key == ShadowKey_None) return "None";
@@ -1897,8 +2074,41 @@ namespace Shadow {
     }
 
     inline void AddInputCharacter(unsigned int c) {
-        if (c >= ASCII_PRINTABLE_MIN && c < ASCII_PRINTABLE_MAX) {
-            g_Ctx.InputChars.push_back(static_cast<char>(c));
+        if (IsValidInputCodepoint(static_cast<uint32_t>(c))) {
+            g_Ctx.InputChars.push_back(static_cast<uint32_t>(c));
+        }
+    }
+
+    inline void AddInputCharacterUTF16(unsigned short c) {
+        uint32_t cp = static_cast<uint32_t>(c);
+        if (cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_HIGH_MAX) {
+            g_Ctx.InputPendingSurrogate = static_cast<uint16_t>(cp);
+            return;
+        }
+        if (cp >= UNICODE_SURROGATE_LOW_MIN && cp <= UNICODE_SURROGATE_LOW_MAX) {
+            if (g_Ctx.InputPendingSurrogate >= UNICODE_SURROGATE_HIGH_MIN &&
+                g_Ctx.InputPendingSurrogate <= UNICODE_SURROGATE_HIGH_MAX) {
+                uint32_t high = static_cast<uint32_t>(g_Ctx.InputPendingSurrogate) - UNICODE_SURROGATE_HIGH_MIN;
+                uint32_t low = cp - UNICODE_SURROGATE_LOW_MIN;
+                g_Ctx.InputPendingSurrogate = 0;
+                AddInputCharacter(UNICODE_BMP_SUPPLEMENT_BASE + ((high << 10) | low));
+            }
+            else {
+                g_Ctx.InputPendingSurrogate = 0;
+            }
+            return;
+        }
+        g_Ctx.InputPendingSurrogate = 0;
+        AddInputCharacter(cp);
+    }
+
+    inline void AddInputCharactersUTF8(std::string_view utf8_str) {
+        size_t pos = 0;
+        while (pos < utf8_str.size()) {
+            size_t nextPos = pos;
+            uint32_t cp = DecodeUTF8Codepoint(utf8_str, pos, nextPos);
+            pos = nextPos;
+            AddInputCharacter(cp);
         }
     }
 
@@ -3691,15 +3901,22 @@ namespace Shadow {
         bool valueChanged = false;
 
         if (isActive) {
-            g_Ctx.InputCursorPos = std::clamp(g_Ctx.InputCursorPos, 0, static_cast<int>(text.size()));
+            g_Ctx.InputCursorPos = Utf8AlignPos(text, g_Ctx.InputCursorPos);
+            if (g_Ctx.InputSelectionStart != -1) {
+                g_Ctx.InputSelectionStart = Utf8AlignPos(text, g_Ctx.InputSelectionStart);
+            }
+            if (g_Ctx.InputSelectionEnd != -1) {
+                g_Ctx.InputSelectionEnd = Utf8AlignPos(text, g_Ctx.InputSelectionEnd);
+            }
+
             bool ctrlDown = g_Ctx.KeyStates[ShadowKey_LeftCtrl] || g_Ctx.KeyStates[ShadowKey_RightCtrl];
             bool shiftDown = g_Ctx.KeyStates[ShadowKey_LeftShift] || g_Ctx.KeyStates[ShadowKey_RightShift];
 
             auto DeleteSelection = [&]() {
                 if (isReadOnly) return false;
                 if (g_Ctx.InputSelectionStart != -1 && g_Ctx.InputSelectionEnd != -1 && g_Ctx.InputSelectionStart != g_Ctx.InputSelectionEnd) {
-                    int s = std::clamp(std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)text.size());
-                    int e = std::clamp(std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)text.size());
+                    int s = Utf8AlignPos(text, std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd));
+                    int e = Utf8AlignPos(text, std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd));
                     text.erase(s, e - s);
                     g_Ctx.InputCursorPos = s;
                     g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1;
@@ -3710,16 +3927,14 @@ namespace Shadow {
                 };
 
             if (!isReadOnly) {
-                for (char c : g_Ctx.InputChars) {
-                    if (flags & ShadowInputTextFlags_CharsNoBlank) if (c == ' ' || c == '\t') continue;
-                    if (flags & ShadowInputTextFlags_CharsUppercase) if (c >= 'a' && c <= 'z') c -= 32;
-                    if (flags & ShadowInputTextFlags_CharsDecimal) if (!(c >= '0' && c <= '9') && c != '.' && c != '+' && c != '-' && c != '*' && c != '/') continue;
-                    if (flags & ShadowInputTextFlags_CharsHexadecimal) if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') && !(c >= 'A' && c <= 'F')) continue;
-                    if (flags & ShadowInputTextFlags_CharsScientific) if (!(c >= '0' && c <= '9') && c != '.' && c != '+' && c != '-' && c != '*' && c != '/' && c != 'e' && c != 'E') continue;
+                for (uint32_t cp : g_Ctx.InputChars) {
+                    if (!FilterInputCodepoint(cp, flags)) continue;
 
                     DeleteSelection();
-                    text.insert(text.begin() + g_Ctx.InputCursorPos, c);
-                    g_Ctx.InputCursorPos++;
+                    std::string utf8Char;
+                    AppendCodepointUTF8(utf8Char, cp);
+                    text.insert(g_Ctx.InputCursorPos, utf8Char);
+                    g_Ctx.InputCursorPos += static_cast<int>(utf8Char.size());
                     valueChanged = true;
                 }
             }
@@ -3733,8 +3948,8 @@ namespace Shadow {
                 if (g_Ctx.KeyPressed[ShadowKey_C] || g_Ctx.KeyPressed[ShadowKey_X]) {
                     if (!isPassword) {
                         if (g_Ctx.InputSelectionStart != -1 && g_Ctx.InputSelectionEnd != -1 && g_Ctx.InputSelectionStart != g_Ctx.InputSelectionEnd) {
-                            int s = std::clamp(std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)text.size());
-                            int e = std::clamp(std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)text.size());
+                            int s = Utf8AlignPos(text, std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd));
+                            int e = Utf8AlignPos(text, std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd));
                             SetClipboardText(text.substr(s, e - s));
                             if (g_Ctx.KeyPressed[ShadowKey_X] && !isReadOnly) DeleteSelection();
                         }
@@ -3747,14 +3962,13 @@ namespace Shadow {
                     std::string clip = GetClipboardText();
                     if (!clip.empty()) {
                         std::string filtered;
-                        for (char c : clip) {
-                            if (static_cast<unsigned char>(c) < ASCII_PRINTABLE_MIN || static_cast<unsigned char>(c) >= ASCII_PRINTABLE_MAX) continue;
-                            if (flags & ShadowInputTextFlags_CharsNoBlank) if (c == ' ' || c == '\t') continue;
-                            if (flags & ShadowInputTextFlags_CharsUppercase) if (c >= 'a' && c <= 'z') c -= 32;
-                            if (flags & ShadowInputTextFlags_CharsDecimal) if (!(c >= '0' && c <= '9') && c != '.' && c != '+' && c != '-' && c != '*' && c != '/') continue;
-                            if (flags & ShadowInputTextFlags_CharsHexadecimal) if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') && !(c >= 'A' && c <= 'F')) continue;
-                            if (flags & ShadowInputTextFlags_CharsScientific) if (!(c >= '0' && c <= '9') && c != '.' && c != '+' && c != '-' && c != '*' && c != '/' && c != 'e' && c != 'E') continue;
-                            filtered += c;
+                        size_t clipPos = 0;
+                        while (clipPos < clip.size()) {
+                            size_t nextPos = clipPos;
+                            uint32_t cp = DecodeUTF8Codepoint(clip, clipPos, nextPos);
+                            clipPos = nextPos;
+                            if (!FilterInputCodepoint(cp, flags)) continue;
+                            AppendCodepointUTF8(filtered, cp);
                         }
                         if (!filtered.empty()) {
                             DeleteSelection();
@@ -3769,25 +3983,27 @@ namespace Shadow {
                 if (g_Ctx.KeyPressed[ShadowKey_LeftArrow]) {
                     if (shiftDown) { if (g_Ctx.InputSelectionStart == -1) g_Ctx.InputSelectionStart = g_Ctx.InputCursorPos; }
                     else { g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1; }
-                    if (g_Ctx.InputCursorPos > 0) g_Ctx.InputCursorPos--;
+                    g_Ctx.InputCursorPos = Utf8PrevCharPos(text, g_Ctx.InputCursorPos);
                     if (shiftDown) g_Ctx.InputSelectionEnd = g_Ctx.InputCursorPos;
                 }
                 if (g_Ctx.KeyPressed[ShadowKey_RightArrow]) {
                     if (shiftDown) { if (g_Ctx.InputSelectionStart == -1) g_Ctx.InputSelectionStart = g_Ctx.InputCursorPos; }
                     else { g_Ctx.InputSelectionStart = g_Ctx.InputSelectionEnd = -1; }
-                    if (g_Ctx.InputCursorPos < static_cast<int>(text.size())) g_Ctx.InputCursorPos++;
+                    g_Ctx.InputCursorPos = Utf8NextCharPos(text, g_Ctx.InputCursorPos);
                     if (shiftDown) g_Ctx.InputSelectionEnd = g_Ctx.InputCursorPos;
                 }
                 if (g_Ctx.KeyPressed[ShadowKey_Backspace] && !isReadOnly) {
                     if (!DeleteSelection() && g_Ctx.InputCursorPos > 0) {
-                        text.erase(g_Ctx.InputCursorPos - 1, 1);
-                        g_Ctx.InputCursorPos--;
+                        int prevPos = Utf8PrevCharPos(text, g_Ctx.InputCursorPos);
+                        text.erase(prevPos, g_Ctx.InputCursorPos - prevPos);
+                        g_Ctx.InputCursorPos = prevPos;
                         valueChanged = true;
                     }
                 }
                 if (g_Ctx.KeyPressed[ShadowKey_Delete] && !isReadOnly) {
                     if (!DeleteSelection() && g_Ctx.InputCursorPos < static_cast<int>(text.size())) {
-                        text.erase(g_Ctx.InputCursorPos, 1);
+                        int nextPos = Utf8NextCharPos(text, g_Ctx.InputCursorPos);
+                        text.erase(g_Ctx.InputCursorPos, nextPos - g_Ctx.InputCursorPos);
                         valueChanged = true;
                     }
                 }
@@ -3821,6 +4037,8 @@ namespace Shadow {
                     }
                 }
             }
+
+            isActive = (g_Ctx.ActiveInputId == id) && !disabled;
         }
 
         Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (isActive ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg)));
@@ -3828,15 +4046,34 @@ namespace Shadow {
 
         PushClipRect(pos, { pos.x + size.x, pos.y + size.y });
 
-        std::string displayText = text;
-        if (isPassword) displayText.assign(text.size(), '*');
+        std::string displayText;
+        int displayCursorPos = g_Ctx.InputCursorPos;
+        int displaySelStart = g_Ctx.InputSelectionStart;
+        int displaySelEnd = g_Ctx.InputSelectionEnd;
+
+        if (isPassword) {
+            int totalChars = Utf8CountCodepoints(text, text.size());
+            displayText.assign(static_cast<size_t>(totalChars), '*');
+            displayCursorPos = Utf8CountCodepoints(text, static_cast<size_t>(std::clamp(g_Ctx.InputCursorPos, 0, static_cast<int>(text.size()))));
+            if (displaySelStart != -1) {
+                displaySelStart = Utf8CountCodepoints(text, static_cast<size_t>(std::clamp(displaySelStart, 0, static_cast<int>(text.size()))));
+            }
+            if (displaySelEnd != -1) {
+                displaySelEnd = Utf8CountCodepoints(text, static_cast<size_t>(std::clamp(displaySelEnd, 0, static_cast<int>(text.size()))));
+            }
+        }
+        else {
+            displayText = text;
+        }
 
         float maxTextWidth = size.x - g_Ctx.Style.FramePadding.x * 2.f;
         float textScrollX = 0.f;
+        float curW = 0.f;
 
         if (isActive) {
-            std::string preCursor = displayText.substr(0, g_Ctx.InputCursorPos);
-            float curW = MeasureTextSize(preCursor).x;
+            displayCursorPos = std::clamp(displayCursorPos, 0, static_cast<int>(displayText.size()));
+            std::string preCursor = displayText.substr(0, static_cast<size_t>(displayCursorPos));
+            curW = MeasureTextSize(preCursor).x;
             if (curW > maxTextWidth) {
                 textScrollX = curW - maxTextWidth;
             }
@@ -3845,9 +4082,15 @@ namespace Shadow {
         float textX = pos.x + g_Ctx.Style.FramePadding.x - textScrollX;
         float textY = pos.y + g_Ctx.Style.FramePadding.y;
 
-        if (isActive && g_Ctx.InputSelectionStart != -1 && g_Ctx.InputSelectionEnd != -1 && g_Ctx.InputSelectionStart != g_Ctx.InputSelectionEnd) {
-            int s = std::clamp(std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)displayText.size());
-            int e = std::clamp(std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd), 0, (int)displayText.size());
+        if (isActive && !isReadOnly) {
+            g_Ctx.ImeDataPending.WantVisible = true;
+            g_Ctx.ImeDataPending.InputPos = { textX + curW, textY };
+            g_Ctx.ImeDataPending.InputLineHeight = size.y;
+        }
+
+        if (isActive && displaySelStart != -1 && displaySelEnd != -1 && displaySelStart != displaySelEnd) {
+            int s = std::clamp(std::min(displaySelStart, displaySelEnd), 0, static_cast<int>(displayText.size()));
+            int e = std::clamp(std::max(displaySelStart, displaySelEnd), 0, static_cast<int>(displayText.size()));
             std::string preStr = displayText.substr(0, s);
             std::string selStr = displayText.substr(s, e - s);
             float preW = MeasureTextSize(preStr).x;
@@ -3865,9 +4108,6 @@ namespace Shadow {
         }
 
         if (isActive) {
-            std::string preCursor = displayText.substr(0, g_Ctx.InputCursorPos);
-            float curW = MeasureTextSize(preCursor).x;
-
             uint64_t currentMS = static_cast<uint64_t>(g_Ctx.RealTimeSeconds * 1000.0);
 
             if ((currentMS / g_Ctx.Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
@@ -4547,6 +4787,7 @@ namespace Shadow {
         }
 
         g_Ctx.SameLineActive = false;
+        g_Ctx.ImeDataPending = {};
     }
 
     inline bool Begin(std::string_view name, ShadowWindowFlags flags = ShadowWindowFlags_None) {
@@ -5405,6 +5646,11 @@ namespace Shadow {
 
         g_DrawData.CmdLists.push_back(&g_Ctx.TooltipDrawList);
         g_DrawData.CmdLists.push_back(&g_Ctx.ForegroundDrawList);
+
+        g_Ctx.ImeData = g_Ctx.ImeDataPending;
+        if (g_Ctx.ActiveInputId == 0) {
+            g_Ctx.InputPendingSurrogate = 0;
+        }
 
         g_Ctx.MouseClicked = false;
         g_Ctx.RightMouseClicked = false;

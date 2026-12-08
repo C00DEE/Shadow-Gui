@@ -61,6 +61,21 @@ namespace Hook {
                 return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
             }
 
+            // 窗口线程状态唤醒、焦点及输入法语言变更消息
+            if (uMsg == WM_NULL || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS || uMsg == WM_INPUTLANGCHANGE) {
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
+                return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
+            // IME 输入法消息：输入框聚焦时交由系统默认过程处理，避免被游戏原窗口过程吞掉
+            if (Shadow::IsImeMessage(uMsg)) {
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
+                if (Shadow::g_Ctx.ActiveInputId != 0) {
+                    return Shadow::Win32_DefWindowProc(hwnd, uMsg, wParam, lParam);
+                }
+                return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             // 键盘虚拟键消息处理
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
@@ -76,15 +91,15 @@ namespace Hook {
                 }
 
                 // 如果是已注册的全局热键，放行给游戏（热键状态已在 ProcessGlobalHotkeys 中更新）
-                if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
+                if (Shadow::g_Ctx.ActiveInputId == 0 && Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
                 // 先让框架处理按键（更新 KeyPressed, KeyStates 等）
                 Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
-                // 如果是允许放行的按键，再转发给游戏
-                if (Shadow::IsKeyAllowed(vk)) {
+                // 如果是允许放行的按键，再转发给游戏（输入框聚焦时拦截，防止打字或选词误触游戏）
+                if (Shadow::g_Ctx.ActiveInputId == 0 && Shadow::IsKeyAllowed(vk)) {
                     // 注意：这里不能再次调用 Shadow::Win32_Input，因为上面已经调用过了
                     return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
                 }
@@ -94,9 +109,8 @@ namespace Hook {
             }
 
             // 字符输入消息（WM_CHAR 的 wParam 为字符码而非 VK 虚拟键码，需单独处理）
-            if (uMsg == WM_CHAR) {
-                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
-                return 0;
+            if (uMsg == WM_CHAR || uMsg == WM_UNICHAR) {
+                return Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
             }
 
             // 仅拦截真正属于鼠标的消息，非鼠标系统消息（WM_PAINT/WM_CLOSE/WM_SYSCOMMAND/WM_ACTIVATE 等）必须放行

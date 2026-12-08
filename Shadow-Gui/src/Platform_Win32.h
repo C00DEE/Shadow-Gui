@@ -3,9 +3,17 @@
 #if defined(SHADOW_USE_UE_NATIVE) || defined(WITH_ENGINE)
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/WindowsHWrapper.h"
+#include <imm.h>
+#include <msctf.h>
 #else
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <imm.h>
+#include <msctf.h>
+#endif
+
+#ifdef _MSC_VER
+#pragma comment(lib, "imm32")
 #endif
 
 #include <algorithm>
@@ -28,10 +36,17 @@ namespace Shadow {
     constexpr LPARAM WIN32_KEY_EXTENDED_MASK = (1 << 24);
     constexpr LPARAM WIN32_KEY_SCANCODE_MASK = 0x00FF0000;
     constexpr int WIN32_KEY_SCANCODE_SHIFT = 16;
-    constexpr uint32_t WIN32_PRINTABLE_CHAR_MIN = 32;
-    constexpr uint32_t WIN32_PRINTABLE_CHAR_MAX = 127;
+    constexpr WPARAM WIN32_UTF16_CODEUNIT_MAX = 0x10000;
+    constexpr unsigned int WIN32_ANSI_BYTE_MAX = 0x80;
+    constexpr unsigned int WIN32_BYTE_MASK = 0xFF;
+    constexpr GUID WIN32_TSF_GUID_KEYBOARD_DISABLED = { 0x71a5b253, 0x1951, 0x466b,{ 0x9f, 0xbc, 0x9c, 0x88, 0x08, 0xfa, 0x84, 0xf2 } };
+    constexpr GUID WIN32_TSF_GUID_EMPTYCONTEXT = { 0xd7487dbf, 0x804e, 0x41c5,{ 0x89, 0x4d, 0xad, 0x96, 0xfd, 0x4e, 0xea, 0x13 } };
 
     constexpr int WIN32_MAX_SHOW_CURSOR_STEPS = 64;
+
+    constexpr LONG WIN32_IME_POS_UNSET = -1;
+    constexpr DWORD WIN32_IME_CANDIDATE_INDEX = 0;
+    constexpr LONG WIN32_IME_EXCLUDE_MIN_WIDTH = 1;
 
     using Win32_SetCursorFn = HCURSOR(WINAPI*)(HCURSOR);
     using Win32_ShowCursorFn = int(WINAPI*)(BOOL);
@@ -46,6 +61,27 @@ namespace Shadow {
     inline LARGE_INTEGER g_Win32_PerfFrequency = { 0 };
     inline LARGE_INTEGER g_Win32_PerfCounter = { 0 };
     inline ShadowMouseCursor g_Win32_LastMouseCursor = ShadowMouseCursor_COUNT;
+
+    // IME 平台状态
+    inline std::atomic<bool> g_Win32_ImeWantActive{ false };
+    inline std::atomic<bool> g_Win32_ImeNeedUpdateOnWindowThread{ false };
+    inline std::atomic<LONG> g_Win32_ImePosX{ 0 };
+    inline std::atomic<LONG> g_Win32_ImePosY{ 0 };
+    inline std::atomic<LONG> g_Win32_ImeLineHeight{ 0 };
+    using Win32_TFGetThreadMgrFn = HRESULT(WINAPI*)(ITfThreadMgr**);
+
+    inline bool g_Win32_TsfFocusDetached = false;
+    inline ITfDocumentMgr* g_Win32_TsfSavedDocMgr = nullptr;
+
+    inline bool g_Win32_ImeOverrideActive = false;
+    inline bool g_Win32_ImeHadOriginalContext = false;
+    inline bool g_Win32_ImeForcedEnable = false;
+    inline bool g_Win32_ImeComposing = false;
+    inline HIMC g_Win32_ImeCreatedContext = nullptr;
+    inline LONG g_Win32_ImeLastAppliedPosX = WIN32_IME_POS_UNSET;
+    inline LONG g_Win32_ImeLastAppliedPosY = WIN32_IME_POS_UNSET;
+    inline LONG g_Win32_ImeLastAppliedLineHeight = WIN32_IME_POS_UNSET;
+    inline char g_Win32_AnsiLeadByte = 0;
 
     // 光标 API Hook 状态（支持保存并恢复游戏原生光标状态）
     inline Win32_SetCursorFn g_Win32_OrigSetCursor = nullptr;
@@ -121,6 +157,17 @@ namespace Shadow {
 
     inline bool IsMouseMessage(UINT uMsg) {
         return (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST) || (uMsg == WM_INPUT);
+    }
+
+    inline bool IsImeMessage(UINT uMsg) {
+        return (uMsg >= WM_IME_STARTCOMPOSITION && uMsg <= WM_IME_KEYLAST) ||
+            (uMsg >= WM_IME_SETCONTEXT && uMsg <= WM_IME_KEYUP);
+    }
+
+    inline LRESULT Win32_DefWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+        return ::IsWindowUnicode(hwnd)
+            ? ::DefWindowProcW(hwnd, uMsg, wParam, lParam)
+            : ::DefWindowProcA(hwnd, uMsg, wParam, lParam);
     }
 
     inline bool IsMouseMsgAllowed(UINT uMsg) {
@@ -329,6 +376,282 @@ namespace Shadow {
             g_Win32_WindowThreadId = ::GetWindowThreadProcessId(g_Win32_Hwnd, nullptr);
         }
         return g_Win32_WindowThreadId != 0 && ::GetCurrentThreadId() == g_Win32_WindowThreadId;
+    }
+
+    inline ITfThreadMgr* Win32_GetTsfThreadManager() {
+        HMODULE hMsctf = ::GetModuleHandleW(L"msctf.dll");
+        if (!hMsctf) {
+            return nullptr;
+        }
+        auto pGetThreadMgr = reinterpret_cast<Win32_TFGetThreadMgrFn>(::GetProcAddress(hMsctf, "TF_GetThreadMgr"));
+        if (!pGetThreadMgr) {
+            return nullptr;
+        }
+        ITfThreadMgr* pThreadMgr = nullptr;
+        if (FAILED(pGetThreadMgr(&pThreadMgr)) || !pThreadMgr) {
+            return nullptr;
+        }
+        return pThreadMgr;
+    }
+
+    inline bool Win32_IsTsfCompartmentNonZero(ITfCompartmentMgr* pCompMgr, const GUID& guid) {
+        if (!pCompMgr) {
+            return false;
+        }
+        ITfCompartment* pComp = nullptr;
+        if (FAILED(pCompMgr->GetCompartment(guid, &pComp)) || !pComp) {
+            return false;
+        }
+        VARIANT var{};
+        var.vt = VT_EMPTY;
+        bool nonZero = SUCCEEDED(pComp->GetValue(&var)) && (var.vt == VT_I4) && (var.lVal != 0);
+        if ((var.vt == VT_UNKNOWN || var.vt == VT_DISPATCH) && var.punkVal) {
+            var.punkVal->Release();
+        }
+        pComp->Release();
+        return nonZero;
+    }
+
+    inline bool Win32_IsTsfDocMgrDisabled(ITfDocumentMgr* pDocMgr) {
+        if (!pDocMgr) {
+            return false;
+        }
+        ITfContext* pContext = nullptr;
+        if (FAILED(pDocMgr->GetTop(&pContext)) || !pContext) {
+            // 空的 ITfDocumentMgr（无任何 ITfContext）即表示宿主禁用了 TSF 文本输入
+            return true;
+        }
+        ITfCompartmentMgr* pCompMgr = nullptr;
+        bool disabled = false;
+        if (SUCCEEDED(pContext->QueryInterface(IID_PPV_ARGS(&pCompMgr))) && pCompMgr) {
+            disabled = Win32_IsTsfCompartmentNonZero(pCompMgr, WIN32_TSF_GUID_KEYBOARD_DISABLED) ||
+                Win32_IsTsfCompartmentNonZero(pCompMgr, WIN32_TSF_GUID_EMPTYCONTEXT);
+            pCompMgr->Release();
+        }
+        pContext->Release();
+        return disabled;
+    }
+
+    inline void Win32_DetachTsfOnWindowThread() {
+        if (!g_Win32_Hwnd || !::IsWindow(g_Win32_Hwnd) || !Win32_IsWindowThread()) {
+            return;
+        }
+        ITfThreadMgr* pThreadMgr = Win32_GetTsfThreadManager();
+        if (!pThreadMgr) {
+            return;
+        }
+
+        // 先只读检查当前焦点文档是否真的被宿主设为禁用态，避免破坏本来正常工作的 TSF 输入法
+        ITfDocumentMgr* pFocusedDoc = nullptr;
+        bool focusedDisabled = false;
+        if (SUCCEEDED(pThreadMgr->GetFocus(&pFocusedDoc)) && pFocusedDoc) {
+            focusedDisabled = Win32_IsTsfDocMgrDisabled(pFocusedDoc);
+            pFocusedDoc->Release();
+        }
+
+        if (focusedDisabled) {
+            ITfDocumentMgr* pPrevDocMgr = nullptr;
+            if (SUCCEEDED(pThreadMgr->AssociateFocus(g_Win32_Hwnd, nullptr, &pPrevDocMgr))) {
+                if (pPrevDocMgr && !Win32_IsTsfDocMgrDisabled(pPrevDocMgr)) {
+                    // 若窗口关联的并不是禁用文档，立即还原，防止误拆正常 TSF 上下文
+                    ITfDocumentMgr* pDummy = nullptr;
+                    pThreadMgr->AssociateFocus(g_Win32_Hwnd, pPrevDocMgr, &pDummy);
+                    if (pDummy) {
+                        pDummy->Release();
+                    }
+                    pPrevDocMgr->Release();
+                }
+                else {
+                    if (!g_Win32_TsfFocusDetached) {
+                        g_Win32_TsfSavedDocMgr = pPrevDocMgr;
+                        g_Win32_TsfFocusDetached = true;
+                    }
+                    else if (pPrevDocMgr) {
+                        if (g_Win32_TsfSavedDocMgr) {
+                            g_Win32_TsfSavedDocMgr->Release();
+                        }
+                        g_Win32_TsfSavedDocMgr = pPrevDocMgr;
+                    }
+                }
+            }
+        }
+
+        pThreadMgr->Release();
+    }
+
+    inline void Win32_RestoreTsfOnWindowThread() {
+        if (!g_Win32_TsfFocusDetached) {
+            return;
+        }
+        if (g_Win32_Hwnd && ::IsWindow(g_Win32_Hwnd) && Win32_IsWindowThread()) {
+            if (ITfThreadMgr* pThreadMgr = Win32_GetTsfThreadManager()) {
+                ITfDocumentMgr* pDummy = nullptr;
+                pThreadMgr->AssociateFocus(g_Win32_Hwnd, g_Win32_TsfSavedDocMgr, &pDummy);
+                if (pDummy) {
+                    pDummy->Release();
+                }
+                pThreadMgr->Release();
+            }
+        }
+        if (g_Win32_TsfSavedDocMgr) {
+            g_Win32_TsfSavedDocMgr->Release();
+            g_Win32_TsfSavedDocMgr = nullptr;
+        }
+        g_Win32_TsfFocusDetached = false;
+    }
+
+    inline void Win32_UpdateImePositionOnWindowThread(bool force = false) {
+        if (!g_Win32_Hwnd || !::IsWindow(g_Win32_Hwnd) || !Win32_IsWindowThread()) {
+            return;
+        }
+        if (!g_Win32_ImeWantActive.load(std::memory_order_acquire)) {
+            return;
+        }
+
+        LONG posX = g_Win32_ImePosX.load(std::memory_order_acquire);
+        LONG posY = g_Win32_ImePosY.load(std::memory_order_acquire);
+        LONG lineH = g_Win32_ImeLineHeight.load(std::memory_order_acquire);
+
+        if (!force &&
+            posX == g_Win32_ImeLastAppliedPosX &&
+            posY == g_Win32_ImeLastAppliedPosY &&
+            lineH == g_Win32_ImeLastAppliedLineHeight) {
+            return;
+        }
+
+        HIMC himc = ::ImmGetContext(g_Win32_Hwnd);
+        if (!himc) {
+            return;
+        }
+
+        COMPOSITIONFORM compForm{};
+        compForm.dwStyle = CFS_FORCE_POSITION;
+        compForm.ptCurrentPos.x = posX;
+        compForm.ptCurrentPos.y = posY;
+        ::ImmSetCompositionWindow(himc, &compForm);
+
+        CANDIDATEFORM candForm{};
+        candForm.dwIndex = WIN32_IME_CANDIDATE_INDEX;
+        candForm.dwStyle = CFS_EXCLUDE;
+        candForm.ptCurrentPos.x = posX;
+        candForm.ptCurrentPos.y = posY + lineH;
+        candForm.rcArea.left = posX;
+        candForm.rcArea.top = posY;
+        candForm.rcArea.right = posX + WIN32_IME_EXCLUDE_MIN_WIDTH;
+        candForm.rcArea.bottom = posY + lineH;
+        if (!::ImmSetCandidateWindow(himc, &candForm)) {
+            candForm.dwStyle = CFS_CANDIDATEPOS;
+            ::ImmSetCandidateWindow(himc, &candForm);
+        }
+
+        ::ImmReleaseContext(g_Win32_Hwnd, himc);
+
+        g_Win32_ImeLastAppliedPosX = posX;
+        g_Win32_ImeLastAppliedPosY = posY;
+        g_Win32_ImeLastAppliedLineHeight = lineH;
+    }
+
+    inline void Win32_UpdateImeOnWindowThread(bool forceUpdatePos = false) {
+        if (!g_Win32_Hwnd || !::IsWindow(g_Win32_Hwnd) || !Win32_IsWindowThread()) {
+            return;
+        }
+
+        const bool wantActive = g_Win32_ImeWantActive.load(std::memory_order_acquire);
+        g_Win32_ImeNeedUpdateOnWindowThread.store(false, std::memory_order_release);
+
+        if (wantActive) {
+            const bool newlyActivated = !g_Win32_ImeOverrideActive;
+
+            // 仅在宿主确实绑定了禁用态 TSF DocumentMgr 时解除关联
+            Win32_DetachTsfOnWindowThread();
+
+            if (!g_Win32_ImeOverrideActive) {
+                HIMC cur = ::ImmGetContext(g_Win32_Hwnd);
+                if (cur) {
+                    g_Win32_ImeHadOriginalContext = true;
+                    g_Win32_ImeForcedEnable = false;
+                    ::ImmReleaseContext(g_Win32_Hwnd, cur);
+                }
+                else {
+                    g_Win32_ImeHadOriginalContext = false;
+                    g_Win32_ImeForcedEnable = true;
+                    ::ImmAssociateContextEx(g_Win32_Hwnd, nullptr, IACE_DEFAULT);
+                    HIMC check = ::ImmGetContext(g_Win32_Hwnd);
+                    if (check) {
+                        ::ImmReleaseContext(g_Win32_Hwnd, check);
+                    }
+                    else {
+                        if (!g_Win32_ImeCreatedContext) {
+                            g_Win32_ImeCreatedContext = ::ImmCreateContext();
+                        }
+                        if (g_Win32_ImeCreatedContext) {
+                            ::ImmAssociateContext(g_Win32_Hwnd, g_Win32_ImeCreatedContext);
+                        }
+                    }
+                }
+                g_Win32_ImeOverrideActive = true;
+                g_Win32_ImeLastAppliedPosX = WIN32_IME_POS_UNSET;
+                g_Win32_ImeLastAppliedPosY = WIN32_IME_POS_UNSET;
+                g_Win32_ImeLastAppliedLineHeight = WIN32_IME_POS_UNSET;
+            }
+            else if (g_Win32_ImeForcedEnable) {
+                HIMC cur = ::ImmGetContext(g_Win32_Hwnd);
+                if (cur) {
+                    ::ImmReleaseContext(g_Win32_Hwnd, cur);
+                }
+                else {
+                    ::ImmAssociateContextEx(g_Win32_Hwnd, nullptr, IACE_DEFAULT);
+                    HIMC check = ::ImmGetContext(g_Win32_Hwnd);
+                    if (check) {
+                        ::ImmReleaseContext(g_Win32_Hwnd, check);
+                    }
+                    else {
+                        if (!g_Win32_ImeCreatedContext) {
+                            g_Win32_ImeCreatedContext = ::ImmCreateContext();
+                        }
+                        if (g_Win32_ImeCreatedContext) {
+                            ::ImmAssociateContext(g_Win32_Hwnd, g_Win32_ImeCreatedContext);
+                        }
+                    }
+                }
+            }
+
+            if (newlyActivated && g_Win32_ImeForcedEnable) {
+                HWND fg = ::GetForegroundWindow();
+                if (fg == g_Win32_Hwnd || ::IsChild(fg, g_Win32_Hwnd)) {
+                    Win32_DefWindowProc(g_Win32_Hwnd, WM_IME_SETCONTEXT, TRUE, ISC_SHOWUIALL);
+                }
+            }
+
+            Win32_UpdateImePositionOnWindowThread(forceUpdatePos);
+        }
+        else {
+            g_Win32_ImeComposing = false;
+            if (g_Win32_ImeOverrideActive) {
+                HIMC himc = ::ImmGetContext(g_Win32_Hwnd);
+                if (himc) {
+                    ::ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
+                    ::ImmReleaseContext(g_Win32_Hwnd, himc);
+                }
+
+                if (g_Win32_ImeForcedEnable && !g_Win32_ImeHadOriginalContext) {
+                    ::ImmAssociateContext(g_Win32_Hwnd, nullptr);
+                }
+                if (g_Win32_ImeCreatedContext) {
+                    ::ImmDestroyContext(g_Win32_ImeCreatedContext);
+                    g_Win32_ImeCreatedContext = nullptr;
+                }
+
+                Win32_RestoreTsfOnWindowThread();
+
+                g_Win32_ImeOverrideActive = false;
+                g_Win32_ImeForcedEnable = false;
+                g_Win32_ImeHadOriginalContext = false;
+                g_Win32_ImeLastAppliedPosX = WIN32_IME_POS_UNSET;
+                g_Win32_ImeLastAppliedPosY = WIN32_IME_POS_UNSET;
+                g_Win32_ImeLastAppliedLineHeight = WIN32_IME_POS_UNSET;
+            }
+        }
     }
 
     inline bool Win32_IsFullVirtualScreenRect(const RECT& rc) {
@@ -569,6 +892,26 @@ namespace Shadow {
         g_Win32_HasSavedClipState = false;
         g_Win32_NeedRestoreOnWindowThread.store(false, std::memory_order_release);
 
+        g_Win32_ImeWantActive.store(false, std::memory_order_release);
+        g_Win32_ImeNeedUpdateOnWindowThread.store(false, std::memory_order_release);
+        g_Win32_ImePosX.store(0, std::memory_order_release);
+        g_Win32_ImePosY.store(0, std::memory_order_release);
+        g_Win32_ImeLineHeight.store(0, std::memory_order_release);
+        g_Win32_ImeOverrideActive = false;
+        g_Win32_ImeHadOriginalContext = false;
+        g_Win32_ImeForcedEnable = false;
+        g_Win32_ImeComposing = false;
+        g_Win32_ImeCreatedContext = nullptr;
+        g_Win32_ImeLastAppliedPosX = WIN32_IME_POS_UNSET;
+        g_Win32_ImeLastAppliedPosY = WIN32_IME_POS_UNSET;
+        g_Win32_ImeLastAppliedLineHeight = WIN32_IME_POS_UNSET;
+        g_Win32_AnsiLeadByte = 0;
+        if (g_Win32_TsfSavedDocMgr) {
+            g_Win32_TsfSavedDocMgr->Release();
+            g_Win32_TsfSavedDocMgr = nullptr;
+        }
+        g_Win32_TsfFocusDetached = false;
+
         Win32_RegisterPlatformCallbacks();
 
         ShadowIO& io = Shadow::GetIO();
@@ -584,6 +927,31 @@ namespace Shadow {
 
     inline void Win32_Shutdown() {
         Win32_SetCursorOverrideEnabled(false);
+
+        g_Win32_ImeWantActive.store(false, std::memory_order_release);
+        g_Win32_ImeNeedUpdateOnWindowThread.store(false, std::memory_order_release);
+        if (g_Win32_Hwnd && ::IsWindow(g_Win32_Hwnd) && Win32_IsWindowThread()) {
+            Win32_UpdateImeOnWindowThread();
+        }
+        else {
+            if (g_Win32_ImeCreatedContext) {
+                ::ImmDestroyContext(g_Win32_ImeCreatedContext);
+                g_Win32_ImeCreatedContext = nullptr;
+            }
+            if (g_Win32_TsfSavedDocMgr) {
+                g_Win32_TsfSavedDocMgr->Release();
+                g_Win32_TsfSavedDocMgr = nullptr;
+            }
+            g_Win32_TsfFocusDetached = false;
+            g_Win32_ImeOverrideActive = false;
+            g_Win32_ImeForcedEnable = false;
+            g_Win32_ImeHadOriginalContext = false;
+        }
+        g_Win32_ImeComposing = false;
+        g_Win32_ImeLastAppliedPosX = WIN32_IME_POS_UNSET;
+        g_Win32_ImeLastAppliedPosY = WIN32_IME_POS_UNSET;
+        g_Win32_ImeLastAppliedLineHeight = WIN32_IME_POS_UNSET;
+        g_Win32_AnsiLeadByte = 0;
 
         if (Shadow::g_Ctx.SetClipboardTextCallback == &Win32_SetClipboardText) {
             Shadow::g_Ctx.SetClipboardTextCallback = nullptr;
@@ -631,6 +999,30 @@ namespace Shadow {
         Shadow::g_Ctx.DeltaTime = dt;
 
         Win32_UpdateMouseData();
+
+        const Shadow::PlatformImeData& imeData = Shadow::g_Ctx.ImeData;
+        const bool wantIme = imeData.WantVisible && (Shadow::g_Ctx.ActiveInputId != 0);
+        const LONG imePosX = static_cast<LONG>(imeData.InputPos.x);
+        const LONG imePosY = static_cast<LONG>(imeData.InputPos.y);
+        const LONG imeLineH = static_cast<LONG>(imeData.InputLineHeight);
+
+        const bool prevWantIme = g_Win32_ImeWantActive.exchange(wantIme, std::memory_order_acq_rel);
+        const LONG prevPosX = g_Win32_ImePosX.exchange(imePosX, std::memory_order_acq_rel);
+        const LONG prevPosY = g_Win32_ImePosY.exchange(imePosY, std::memory_order_acq_rel);
+        const LONG prevLineH = g_Win32_ImeLineHeight.exchange(imeLineH, std::memory_order_acq_rel);
+
+        const bool imeStateChanged = (wantIme != prevWantIme);
+        const bool imePosChanged = wantIme && (imePosX != prevPosX || imePosY != prevPosY || imeLineH != prevLineH);
+
+        if (imeStateChanged || imePosChanged) {
+            g_Win32_ImeNeedUpdateOnWindowThread.store(true, std::memory_order_release);
+            if (!g_Win32_Hwnd || Win32_IsWindowThread()) {
+                Win32_UpdateImeOnWindowThread();
+            }
+            else if (imeStateChanged && ::IsWindow(g_Win32_Hwnd)) {
+                ::PostMessageW(g_Win32_Hwnd, WM_NULL, 0, 0);
+            }
+        }
 
         if (io.ConfigFlags & ShadowConfigFlags_NoMouseCursorChange) {
             g_Win32_LastMouseCursor = ShadowMouseCursor_COUNT;
@@ -690,8 +1082,10 @@ namespace Shadow {
     }
 
     inline LRESULT Win32_Input(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
-        (void)hwnd;
         Win32_RestoreOnWindowThread();
+        if (g_Win32_ImeNeedUpdateOnWindowThread.load(std::memory_order_acquire)) {
+            Win32_UpdateImeOnWindowThread();
+        }
 
         switch (uMsg) {
         case WM_MOUSEWHEEL: {
@@ -737,15 +1131,84 @@ namespace Shadow {
             Shadow::AddMouseButtonEvent(btn, false);
             break;
         }
+        case WM_INPUTLANGCHANGE:
+            g_Win32_AnsiLeadByte = 0;
+            Shadow::g_Ctx.InputPendingSurrogate = 0;
+            break;
+        case WM_SETFOCUS:
+            if (g_Win32_ImeWantActive.load(std::memory_order_acquire) && g_Win32_Hwnd && ::IsWindow(g_Win32_Hwnd)) {
+                g_Win32_ImeNeedUpdateOnWindowThread.store(true, std::memory_order_release);
+                ::PostMessageW(g_Win32_Hwnd, WM_NULL, 0, 0);
+            }
+            break;
+        case WM_IME_SETCONTEXT:
+            Win32_UpdateImeOnWindowThread(true);
+            break;
+        case WM_IME_STARTCOMPOSITION:
+            g_Win32_ImeComposing = true;
+            Win32_UpdateImePositionOnWindowThread(true);
+            break;
+        case WM_IME_COMPOSITION:
+            Win32_UpdateImePositionOnWindowThread(true);
+            break;
+        case WM_IME_ENDCOMPOSITION:
+            g_Win32_ImeComposing = false;
+            break;
+        case WM_KILLFOCUS:
+            g_Win32_ImeComposing = false;
+            g_Win32_AnsiLeadByte = 0;
+            Shadow::g_Ctx.InputPendingSurrogate = 0;
+            break;
         case WM_CHAR: {
             // 放行可打印字符，供 Slider 和 InputText 直接录入
-            if (wParam >= WIN32_PRINTABLE_CHAR_MIN && wParam < WIN32_PRINTABLE_CHAR_MAX) {
-                Shadow::AddInputCharacter(static_cast<unsigned int>(wParam));
+            if (::IsWindowUnicode(hwnd)) {
+                if (wParam > 0 && wParam < WIN32_UTF16_CODEUNIT_MAX) {
+                    Shadow::AddInputCharacterUTF16(static_cast<unsigned short>(wParam));
+                }
+                else if (wParam >= WIN32_UTF16_CODEUNIT_MAX) {
+                    Shadow::AddInputCharacter(static_cast<unsigned int>(wParam));
+                }
             }
+            else {
+                unsigned char ch = static_cast<unsigned char>(wParam & WIN32_BYTE_MASK);
+                if (g_Win32_AnsiLeadByte != 0) {
+                    char mb[2] = { g_Win32_AnsiLeadByte, static_cast<char>(ch) };
+                    g_Win32_AnsiLeadByte = 0;
+                    wchar_t wbuf[2] = {};
+                    int count = ::MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, mb, 2, wbuf, 2);
+                    for (int i = 0; i < count; ++i) {
+                        Shadow::AddInputCharacterUTF16(static_cast<unsigned short>(wbuf[i]));
+                    }
+                }
+                else if (ch < WIN32_ANSI_BYTE_MAX) {
+                    Shadow::AddInputCharacter(static_cast<unsigned int>(ch));
+                }
+                else if (::IsDBCSLeadByte(ch)) {
+                    g_Win32_AnsiLeadByte = static_cast<char>(ch);
+                }
+                else {
+                    char mb = static_cast<char>(ch);
+                    wchar_t wch = 0;
+                    if (::MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, &mb, 1, &wch, 1) > 0) {
+                        Shadow::AddInputCharacterUTF16(static_cast<unsigned short>(wch));
+                    }
+                }
+            }
+            return 0;
+        }
+        case WM_UNICHAR: {
+            if (wParam == UNICODE_NOCHAR) {
+                return TRUE;
+            }
+            Shadow::AddInputCharacter(static_cast<unsigned int>(wParam));
             return 0;
         }
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
+            if (wParam == VK_PROCESSKEY || g_Win32_ImeComposing) {
+                if (Shadow::g_Ctx.ActiveInputId != 0) return 0;
+                break;
+            }
             ShadowKey key = Win32_VirtualKeyToShadowKey(wParam, lParam);
             if (key != ShadowKey_None) {
                 if (!Shadow::IsHotkeyRegistered(key)) {

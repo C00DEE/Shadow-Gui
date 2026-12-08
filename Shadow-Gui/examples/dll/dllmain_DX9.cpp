@@ -70,6 +70,19 @@ namespace DX9Hook {
                 return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
             }
 
+            if (uMsg == WM_NULL || uMsg == WM_SETFOCUS || uMsg == WM_KILLFOCUS || uMsg == WM_INPUTLANGCHANGE) {
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
+                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
+            if (Shadow::IsImeMessage(uMsg)) {
+                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
+                if (Shadow::g_Ctx.ActiveInputId != 0) {
+                    return Shadow::Win32_DefWindowProc(hwnd, uMsg, wParam, lParam);
+                }
+                return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
+            }
+
             if (uMsg == WM_KEYDOWN || uMsg == WM_KEYUP || uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP) {
                 const int vk = static_cast<int>(wParam);
 
@@ -79,21 +92,20 @@ namespace DX9Hook {
                 if (vk == TOGGLE_MENU_KEY) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
-                if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
+                if (Shadow::g_Ctx.ActiveInputId == 0 && Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
 
                 Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
-                if (Shadow::IsKeyAllowed(vk)) {
+                if (Shadow::g_Ctx.ActiveInputId == 0 && Shadow::IsKeyAllowed(vk)) {
                     return CallWindowProc(g_OriginalWndProc, hwnd, uMsg, wParam, lParam);
                 }
                 return 0;
             }
 
-            if (uMsg == WM_CHAR) {
-                Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
-                return 0;
+            if (uMsg == WM_CHAR || uMsg == WM_UNICHAR) {
+                return Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
             }
 
             if (Shadow::IsMouseMessage(uMsg)) {
