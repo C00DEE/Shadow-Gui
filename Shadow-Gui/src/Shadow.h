@@ -92,6 +92,11 @@ namespace Shadow {
     constexpr uint8_t  UTF8_CONTINUATION_VALUE = 0x80;
     constexpr uint32_t ASCII_CASE_OFFSET = 32;
 
+    // 长文本与密码输入框可见区域裁剪搜索配置常量
+    constexpr size_t INPUT_TEXT_SEARCH_CHUNK_BYTES = 64;
+    constexpr size_t INPUT_TEXT_PASSWORD_EXTRA_CHARS = 4;
+    constexpr float  INPUT_TEXT_MIN_CHAR_WIDTH_FALLBACK = 1.0f;
+
     // 字体相关默认配置常量
     constexpr int32_t DEFAULT_FONT_SIZE = 0;
     constexpr int32_t MIN_VALID_FONT_SIZE = 1;
@@ -742,6 +747,7 @@ namespace Shadow {
         size_t Id;
         Vec2 Pos;
         Vec2 Size;
+        bool Skipped = false;
     };
 
     struct ShadowWindow {
@@ -1693,6 +1699,117 @@ namespace Shadow {
         return count;
     }
 
+    inline size_t Utf8CountCodepointsUpTo(std::string_view text, size_t maxBytes, size_t maxCount) noexcept {
+        size_t limit = std::min(maxBytes, text.size());
+        size_t count = 0;
+        size_t pos = 0;
+        while (pos < limit && count < maxCount) {
+            size_t nextPos = pos;
+            DecodeUTF8Codepoint(text, pos, nextPos);
+            pos = nextPos;
+            count++;
+        }
+        return count;
+    }
+
+    template<typename MeasureFnT>
+    inline size_t FindUtf8PrefixEndByWidth(std::string_view sv, size_t startByte, float maxWidth, MeasureFnT&& measureFn) {
+        if (startByte >= sv.size() || maxWidth <= 0.0f) return startByte;
+
+        size_t remaining = sv.size() - startByte;
+        size_t step = INPUT_TEXT_SEARCH_CHUNK_BYTES;
+        size_t lo = startByte;
+        size_t hi = startByte + std::min(remaining, step);
+        if (hi < sv.size()) {
+            hi = static_cast<size_t>(Utf8NextCharPos(sv, static_cast<int>(hi)));
+        }
+
+        float w = measureFn(sv.substr(startByte, hi - startByte)).x;
+        while (hi < sv.size() && w < maxWidth) {
+            lo = hi;
+            step *= 2;
+            hi = (sv.size() - lo > step) ? (lo + step) : sv.size();
+            if (hi < sv.size()) {
+                hi = static_cast<size_t>(Utf8NextCharPos(sv, static_cast<int>(hi)));
+            }
+            w = measureFn(sv.substr(startByte, hi - startByte)).x;
+        }
+
+        if (w < maxWidth) {
+            return sv.size();
+        }
+
+        size_t bestEnd = hi;
+        while (lo < hi) {
+            size_t midRaw = lo + (hi - lo) / 2;
+            size_t mid = static_cast<size_t>(Utf8AlignPos(sv, static_cast<int>(midRaw)));
+            if (mid <= lo) {
+                mid = static_cast<size_t>(Utf8NextCharPos(sv, static_cast<int>(lo)));
+            }
+            if (mid >= hi) {
+                break;
+            }
+            float midW = measureFn(sv.substr(startByte, mid - startByte)).x;
+            if (midW >= maxWidth) {
+                bestEnd = mid;
+                hi = mid;
+            }
+            else {
+                lo = mid;
+            }
+        }
+        return bestEnd;
+    }
+
+    template<typename MeasureFnT>
+    inline size_t FindUtf8SuffixStartByWidth(std::string_view sv, size_t endByte, float targetWidth, float& outWidth, MeasureFnT&& measureFn) {
+        if (endByte == 0 || targetWidth <= 0.0f) {
+            outWidth = 0.0f;
+            return endByte;
+        }
+
+        size_t step = INPUT_TEXT_SEARCH_CHUNK_BYTES;
+        size_t hi = endByte;
+        size_t lo = (hi > step) ? static_cast<size_t>(Utf8AlignPos(sv, static_cast<int>(hi - step))) : 0;
+
+        float w = measureFn(sv.substr(lo, endByte - lo)).x;
+        while (lo > 0 && w < targetWidth) {
+            hi = lo;
+            step *= 2;
+            lo = (hi > step) ? static_cast<size_t>(Utf8AlignPos(sv, static_cast<int>(hi - step))) : 0;
+            w = measureFn(sv.substr(lo, endByte - lo)).x;
+        }
+
+        if (w < targetWidth) {
+            outWidth = w;
+            return 0;
+        }
+
+        size_t bestStart = lo;
+        float bestW = w;
+        while (lo < hi) {
+            size_t midRaw = lo + (hi - lo) / 2;
+            size_t mid = static_cast<size_t>(Utf8AlignPos(sv, static_cast<int>(midRaw)));
+            if (mid <= lo) {
+                mid = static_cast<size_t>(Utf8NextCharPos(sv, static_cast<int>(lo)));
+            }
+            if (mid >= hi) {
+                break;
+            }
+            float midW = measureFn(sv.substr(mid, endByte - mid)).x;
+            if (midW >= targetWidth) {
+                bestStart = mid;
+                bestW = midW;
+                lo = mid;
+            }
+            else {
+                hi = mid;
+            }
+        }
+        outWidth = bestW;
+        return bestStart;
+    }
+
     inline bool FilterInputCodepoint(uint32_t& cp, ShadowInputTextFlags flags) noexcept {
         if (!IsValidInputCodepoint(cp)) return false;
 
@@ -2186,6 +2303,12 @@ namespace Shadow {
             return false;
         }
         return true;
+    }
+
+    inline bool IsItemVerticallyClipped(float itemHeight) noexcept {
+        if (!g_Ctx.ClippingEnabled) return false;
+        if (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y) return true;
+        return (g_Ctx.Cursor.y + itemHeight < g_Ctx.ClipMin.y) || (g_Ctx.Cursor.y > g_Ctx.ClipMax.y);
     }
 
     inline bool IsRectFullyVisible(Vec2 pos, Vec2 size) {
@@ -2701,6 +2824,37 @@ namespace Shadow {
             return std::string(text);
         }
 
+        if (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y ||
+            pos.y < g_Ctx.ClipMin.y || pos.y >= g_Ctx.ClipMax.y || pos.x >= g_Ctx.ClipMax.x) {
+            shouldDraw = false;
+            return "";
+        }
+
+        // 长文本水平方向裁剪快速路径：避免在完全剪裁前全量测量和全串转码 wstring
+        if (pos.x >= g_Ctx.ClipMin.x && text.size() > INPUT_TEXT_SEARCH_CHUNK_BYTES) {
+            float availWidth = g_Ctx.ClipMax.x - pos.x;
+            size_t endByte = FindUtf8PrefixEndByWidth(text, 0, availWidth, MeasureFn);
+            if (endByte < text.size()) {
+                std::string_view sliced = text.substr(0, endByte);
+                Vec2 slicedSize = MeasureFn(sliced);
+                if (pos.y + slicedSize.y > g_Ctx.ClipMax.y) {
+                    shouldDraw = false;
+                    return "";
+                }
+                if (slicedSize.x > availWidth && endByte > 0) {
+                    size_t prevEnd = static_cast<size_t>(Utf8PrevCharPos(sliced, static_cast<int>(endByte)));
+                    if (prevEnd == 0) {
+                        shouldDraw = false;
+                        return "";
+                    }
+                    sliced = text.substr(0, prevEnd);
+                    slicedSize = MeasureFn(sliced);
+                }
+                if (outTextSize) *outTextSize = slicedSize;
+                return std::string(sliced);
+            }
+        }
+
         Vec2 fullSize = MeasureFn(text);
         if (pos.y + fullSize.y > g_Ctx.ClipMax.y || pos.y < g_Ctx.ClipMin.y) {
             shouldDraw = false;
@@ -2945,6 +3099,10 @@ namespace Shadow {
         Vec2 textSize{ 0.f, 0.f };
 
         if (g_Ctx.BackendSupportsTextPixelClipping) {
+            if (g_Ctx.ClippingEnabled && (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y ||
+                pos.x > g_Ctx.ClipMax.x || pos.y < g_Ctx.ClipMin.y || pos.y >= g_Ctx.ClipMax.y)) {
+                return;
+            }
             textSize = MeasureTextSize(text);
             if (g_Ctx.ClippingEnabled && (textSize.x > 0.f || textSize.y > 0.f)) {
                 if (pos.x + textSize.x < g_Ctx.ClipMin.x || pos.x > g_Ctx.ClipMax.x ||
@@ -2983,6 +3141,10 @@ namespace Shadow {
         Vec2 textSize{ 0.f, 0.f };
 
         if (g_Ctx.BackendSupportsTextPixelClipping) {
+            if (g_Ctx.ClippingEnabled && (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y ||
+                pos.x > g_Ctx.ClipMax.x || pos.y < g_Ctx.ClipMin.y || pos.y >= g_Ctx.ClipMax.y)) {
+                return;
+            }
             if (g_Ctx.TextSizeFn) {
                 textSize = g_Ctx.TextSizeFn(font, fontScale, noSDF, text);
             }
@@ -3437,8 +3599,23 @@ namespace Shadow {
         bool isFitText = (flags & ShadowTreeNodeFlags_FitText) != 0;
 
         float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
+        bool disabled = IsDisabled();
+        Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            ItemSize(min, max);
+            if (!noIndent) {
+                g_Ctx.IndentX += g_Ctx.Style.TreeNodeIndent;
+                SetCursorPosX(g_Ctx.IndentX);
+            }
+            ItemAdd(min, max, id, disabled);
+            return isOpen;
+        }
+
         float arrowSize = itemHeight * g_Ctx.Style.TreeNodeArrowSizeRatio;
-        float textWidth = MeasureTextSize(display).x;
+        float textWidth = (isFramed && !isFitText && size_arg.x <= 0.f) ? 0.f : MeasureTextSize(display).x;
         Vec2 interactSize = { arrowSize + g_Ctx.Style.LabelSpacing + textWidth, itemHeight };
 
         if (isFramed) {
@@ -3453,8 +3630,6 @@ namespace Shadow {
 
         if (size_arg.x > 0.f) interactSize.x = size_arg.x;
 
-        bool disabled = IsDisabled();
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 min = pos;
         Vec2 max = { pos.x + interactSize.x, pos.y + itemHeight };
 
@@ -3685,11 +3860,6 @@ namespace Shadow {
         std::string_view display; size_t id; ParseLabel(name, display, id);
         g_Ctx.WidgetCount++;
 
-        if (!display.empty()) {
-            GetWindowDrawList()->AddText({ g_Ctx.Cursor.x, g_Ctx.Cursor.y + g_Ctx.Style.FramePadding.y }, GetColor(GuiCol_Text), display);
-            SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
-        }
-
         float boxWidth = size.x;
         if (boxWidth <= 0.f) {
             boxWidth = std::max(10.f, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin() - g_Ctx.Cursor.x);
@@ -3697,6 +3867,13 @@ namespace Shadow {
         float boxHeight = size.y;
         if (boxHeight <= 0.f) {
             boxHeight = g_Ctx.ItemHeight * g_Ctx.Style.ListBoxDefaultHeightItems;
+        }
+
+        if (!display.empty()) {
+            if (IsRectVisible(g_Ctx.Cursor, { boxWidth, g_Ctx.ItemHeight })) {
+                GetWindowDrawList()->AddText({ g_Ctx.Cursor.x, g_Ctx.Cursor.y + g_Ctx.Style.FramePadding.y }, GetColor(GuiCol_Text), display);
+            }
+            SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
         }
 
         Vec2 boxPos = g_Ctx.Cursor;
@@ -3717,6 +3894,16 @@ namespace Shadow {
         backup.Id = id;
         backup.Pos = boxPos;
         backup.Size = { boxWidth, boxHeight };
+        backup.Skipped = false;
+
+        if (!IsRectVisible(boxPos, { boxWidth, boxHeight })) {
+            if (!g_Ctx.MouseDown && g_Ctx.DraggingListBoxScrollId == id) {
+                g_Ctx.DraggingListBoxScrollId = 0;
+            }
+            backup.Skipped = true;
+            g_Ctx.ListBoxStateStack.push_back(backup);
+            return false;
+        }
 
         g_Ctx.ListBoxStateStack.push_back(backup);
         g_Ctx.IndentX = 0.f;
@@ -3771,6 +3958,17 @@ namespace Shadow {
         if (g_Ctx.ListBoxStateStack.empty()) return;
 
         ListBoxState backup = g_Ctx.ListBoxStateStack.back();
+        if (backup.Skipped) {
+            g_Ctx.ListBoxStateStack.pop_back();
+            SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
+            g_Ctx.LastItemMaxX = backup.Pos.x + backup.Size.x;
+            if (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
+                g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
+            }
+            SetCursorPosY(GetCursorPosY() + backup.Size.y + g_Ctx.Style.ItemSpacing.y);
+            SetCursorPosX(g_Ctx.IndentX);
+            return;
+        }
         // 暂时不 pop，先更新内容高度，让 GetScrollMaxY() 能读取到正确的 ListBox 上下文
 
         float actualCursorY = g_Ctx.Cursor.y + (g_Ctx.IsScrollApplied ? g_Ctx.ScrollY : 0.f);
@@ -3863,6 +4061,92 @@ namespace Shadow {
         SetCursorPosY(GetCursorPosY() + backup.Size.y + g_Ctx.Style.ItemSpacing.y);
         SetCursorPosX(g_Ctx.IndentX);
     }
+
+    struct ListClipper {
+        int DisplayStart = 0;
+        int DisplayEnd = 0;
+        int ItemsCount = 0;
+        float ItemsHeight = 0.0f;
+        float StartPosY = 0.0f;
+        int StepNo = 0;
+
+        ListClipper() = default;
+
+        void Begin(int items_count, float items_height = -1.0f) {
+            ItemsCount = std::max(0, items_count);
+            ItemsHeight = items_height;
+            StartPosY = GetCursorPosY();
+            DisplayStart = 0;
+            DisplayEnd = 0;
+            StepNo = 0;
+        }
+
+        void End() {
+            if (ItemsCount > 0 && ItemsHeight > 0.0f) {
+                SetCursorPosY(StartPosY + static_cast<float>(ItemsCount) * ItemsHeight);
+                SetCursorPosX(g_Ctx.IndentX);
+                g_Ctx.SameLineActive = false;
+                g_Ctx.LineStartY = g_Ctx.Cursor.y;
+                g_Ctx.LineMaxY = g_Ctx.Cursor.y;
+            }
+            ItemsCount = 0;
+        }
+
+        bool Step() {
+            if (!g_Ctx.InActiveTab || ItemsCount <= 0) {
+                End();
+                return false;
+            }
+
+            if (StepNo == 0) {
+                if (ItemsHeight <= 0.0f) {
+                    DisplayStart = 0;
+                    DisplayEnd = 1;
+                    StepNo = 1;
+                    return true;
+                }
+            }
+            else if (StepNo == 1 && ItemsHeight <= 0.0f) {
+                float measuredHeight = GetCursorPosY() - StartPosY;
+                ItemsHeight = (measuredHeight > 0.0f) ? measuredHeight : (g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
+            }
+
+            if (StepNo >= 2) {
+                End();
+                return false;
+            }
+
+            float scrollY = g_Ctx.IsScrollApplied ? g_Ctx.ScrollY : 0.0f;
+            float startScreenY = g_Ctx.ContentStartY + StartPosY - scrollY;
+
+            float clipMinY = g_Ctx.ClippingEnabled ? g_Ctx.ClipMin.y : g_Ctx.WindowPos.y;
+            float clipMaxY = g_Ctx.ClippingEnabled ? g_Ctx.ClipMax.y : (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y);
+
+            int firstVisible = 0;
+            int lastVisible = 0;
+
+            if (clipMaxY > clipMinY && ItemsHeight > 0.0f) {
+                firstVisible = static_cast<int>(std::floor((clipMinY - startScreenY) / ItemsHeight));
+                lastVisible = static_cast<int>(std::ceil((clipMaxY - startScreenY) / ItemsHeight));
+            }
+
+            int minStart = (StepNo == 1) ? 1 : 0;
+            DisplayStart = std::clamp(firstVisible, minStart, ItemsCount);
+            DisplayEnd = std::clamp(lastVisible, DisplayStart, ItemsCount);
+
+            StepNo = 2;
+
+            if (DisplayStart >= DisplayEnd) {
+                End();
+                return false;
+            }
+
+            SetCursorPosY(StartPosY + static_cast<float>(DisplayStart) * ItemsHeight);
+            SetCursorPosX(g_Ctx.IndentX);
+            g_Ctx.SameLineActive = false;
+            return true;
+        }
+    };
 
     inline bool InputTextEx(size_t id, Vec2 pos, Vec2 size, std::string& text, ShadowInputTextFlags flags = 0, bool is_popup = false, std::string_view hint = "") {
         bool disabled = IsDisabled();
@@ -4041,70 +4325,221 @@ namespace Shadow {
             isActive = (g_Ctx.ActiveInputId == id) && !disabled;
         }
 
+        if (!IsRectVisible(pos, size)) {
+            return valueChanged;
+        }
+
         Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (isActive ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg)));
         GetWindowDrawList()->AddRectFilled(pos, size, bgColor, g_Ctx.Style.FrameRounding);
 
         PushClipRect(pos, { pos.x + size.x, pos.y + size.y });
 
-        std::string displayText;
-        int displayCursorPos = g_Ctx.InputCursorPos;
-        int displaySelStart = g_Ctx.InputSelectionStart;
-        int displaySelEnd = g_Ctx.InputSelectionEnd;
-
-        if (isPassword) {
-            int totalChars = Utf8CountCodepoints(text, text.size());
-            displayText.assign(static_cast<size_t>(totalChars), '*');
-            displayCursorPos = Utf8CountCodepoints(text, static_cast<size_t>(std::clamp(g_Ctx.InputCursorPos, 0, static_cast<int>(text.size()))));
-            if (displaySelStart != -1) {
-                displaySelStart = Utf8CountCodepoints(text, static_cast<size_t>(std::clamp(displaySelStart, 0, static_cast<int>(text.size()))));
-            }
-            if (displaySelEnd != -1) {
-                displaySelEnd = Utf8CountCodepoints(text, static_cast<size_t>(std::clamp(displaySelEnd, 0, static_cast<int>(text.size()))));
-            }
-        }
-        else {
-            displayText = text;
+        float visClipMinX = g_Ctx.ClippingEnabled ? g_Ctx.ClipMin.x : pos.x;
+        float visClipMaxX = g_Ctx.ClippingEnabled ? g_Ctx.ClipMax.x : (pos.x + size.x);
+        if (visClipMinX >= visClipMaxX || (g_Ctx.ClippingEnabled && g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y)) {
+            PopClipRect();
+            return valueChanged;
         }
 
-        float maxTextWidth = size.x - g_Ctx.Style.FramePadding.x * 2.f;
-        float textScrollX = 0.f;
-        float curW = 0.f;
-
-        if (isActive) {
-            displayCursorPos = std::clamp(displayCursorPos, 0, static_cast<int>(displayText.size()));
-            std::string preCursor = displayText.substr(0, static_cast<size_t>(displayCursorPos));
-            curW = MeasureTextSize(preCursor).x;
-            if (curW > maxTextWidth) {
-                textScrollX = curW - maxTextWidth;
-            }
-        }
-
-        float textX = pos.x + g_Ctx.Style.FramePadding.x - textScrollX;
+        float maxTextWidth = std::max(0.f, size.x - g_Ctx.Style.FramePadding.x * 2.f);
+        float textXBase = pos.x + g_Ctx.Style.FramePadding.x;
         float textY = pos.y + g_Ctx.Style.FramePadding.y;
 
-        if (isActive && !isReadOnly) {
-            g_Ctx.ImeDataPending.WantVisible = true;
-            g_Ctx.ImeDataPending.InputPos = { textX + curW, textY };
-            g_Ctx.ImeDataPending.InputLineHeight = size.y;
+        if (text.empty()) {
+            if (!isActive && !hint.empty()) {
+                Color hintColor = GetColor(GuiCol_TextDisabled);
+                GetWindowDrawList()->AddText({ textXBase, textY }, hintColor, hint);
+            }
+            if (isActive) {
+                if (!isReadOnly) {
+                    g_Ctx.ImeDataPending.WantVisible = true;
+                    g_Ctx.ImeDataPending.InputPos = { textXBase, textY };
+                    g_Ctx.ImeDataPending.InputLineHeight = size.y;
+                }
+                uint64_t currentMS = static_cast<uint64_t>(g_Ctx.RealTimeSeconds * 1000.0);
+                if ((currentMS / g_Ctx.Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
+                    Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                    GetWindowDrawList()->AddRectFilled({ textXBase, textY }, { g_Ctx.Style.InputTextCursorWidth, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+                }
+            }
+            PopClipRect();
+            return valueChanged;
         }
 
-        if (isActive && displaySelStart != -1 && displaySelEnd != -1 && displaySelStart != displaySelEnd) {
-            int s = std::clamp(std::min(displaySelStart, displaySelEnd), 0, static_cast<int>(displayText.size()));
-            int e = std::clamp(std::max(displaySelStart, displaySelEnd), 0, static_cast<int>(displayText.size()));
-            std::string preStr = displayText.substr(0, s);
-            std::string selStr = displayText.substr(s, e - s);
-            float preW = MeasureTextSize(preStr).x;
-            float selW = MeasureTextSize(selStr).x;
-            GetWindowDrawList()->AddRectFilled({ textX + preW, pos.y + g_Ctx.Style.InputTextSelectionPaddingY }, { selW, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
+        auto MeasureSliceFn = [](std::string_view s) -> Vec2 {
+            return MeasureTextSize(s);
+            };
+
+        if (isPassword) {
+            float singleStarW = MeasureTextSize("*").x;
+            float starWStep = (singleStarW > 0.0f) ? singleStarW : INPUT_TEXT_MIN_CHAR_WIDTH_FALLBACK;
+            size_t maxBoxStars = static_cast<size_t>(std::ceil(size.x / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
+
+            if (!isActive) {
+                size_t drawCount = Utf8CountCodepointsUpTo(text, text.size(), maxBoxStars);
+                if (drawCount > 0 && textXBase < visClipMaxX) {
+                    std::string stars(drawCount, '*');
+                    Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                    GetWindowDrawList()->AddText({ textXBase, textY }, textColor, stars);
+                }
+                PopClipRect();
+                return valueChanged;
+            }
+
+            size_t cursorByte = static_cast<size_t>(Utf8AlignPos(text, g_Ctx.InputCursorPos));
+            size_t cursorChars = static_cast<size_t>(Utf8CountCodepoints(text, cursorByte));
+
+            float needLeftWidth = std::max(maxTextWidth, (textXBase + maxTextWidth) - visClipMinX);
+            size_t maxLeftStars = static_cast<size_t>(std::ceil(needLeftWidth / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
+            size_t leftCount = std::min(cursorChars, maxLeftStars);
+            std::string leftStars(leftCount, '*');
+
+            float curWOrLeftW = 0.0f;
+            size_t visStartOffsetInLeft = FindUtf8SuffixStartByWidth(leftStars, leftStars.size(), needLeftWidth, curWOrLeftW, MeasureSliceFn);
+
+            size_t visStartChar = cursorChars - (leftCount - visStartOffsetInLeft);
+            float cursorScreenX = textXBase + maxTextWidth;
+            float visStartX = 0.0f;
+
+            if (visStartChar == 0 && curWOrLeftW <= maxTextWidth) {
+                cursorScreenX = textXBase + curWOrLeftW;
+                visStartX = textXBase;
+            }
+            else {
+                visStartX = cursorScreenX - curWOrLeftW;
+            }
+
+            size_t maxRightStars = (cursorScreenX < visClipMaxX)
+                ? (static_cast<size_t>(std::ceil((visClipMaxX - cursorScreenX) / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS)
+                : 0;
+            size_t remainingBytes = text.size() - cursorByte;
+            size_t afterCountCheck = (maxRightStars > 0 && remainingBytes > 0)
+                ? Utf8CountCodepointsUpTo(std::string_view(text).substr(cursorByte), remainingBytes, maxRightStars + 1)
+                : 0;
+            bool reachedTextEnd = (cursorByte == text.size()) || (maxRightStars > 0 && afterCountCheck <= maxRightStars);
+            size_t afterCount = std::min(afterCountCheck, maxRightStars);
+            size_t visEndChar = cursorChars + afterCount;
+
+            std::string visStars(visEndChar - visStartChar, '*');
+            if (!visStars.empty() && visStartX < visClipMaxX) {
+                size_t origSize = visStars.size();
+                size_t visEndInStars = FindUtf8PrefixEndByWidth(visStars, 0, visClipMaxX - visStartX, MeasureSliceFn);
+                if (visEndInStars < origSize) {
+                    reachedTextEnd = false;
+                }
+                visEndChar = visStartChar + visEndInStars;
+                visStars.resize(visEndInStars);
+            }
+
+            if (!isReadOnly) {
+                g_Ctx.ImeDataPending.WantVisible = true;
+                g_Ctx.ImeDataPending.InputPos = { cursorScreenX, textY };
+                g_Ctx.ImeDataPending.InputLineHeight = size.y;
+            }
+
+            if (g_Ctx.InputSelectionStart != -1 && g_Ctx.InputSelectionEnd != -1 && g_Ctx.InputSelectionStart != g_Ctx.InputSelectionEnd) {
+                size_t selMinByte = static_cast<size_t>(Utf8AlignPos(text, std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd)));
+                size_t selMaxByte = static_cast<size_t>(Utf8AlignPos(text, std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd)));
+                size_t selMinChar = static_cast<size_t>(Utf8CountCodepoints(text, selMinByte));
+                size_t selMaxChar = selMinChar + static_cast<size_t>(Utf8CountCodepoints(std::string_view(text).substr(selMinByte, selMaxByte - selMinByte), selMaxByte - selMinByte));
+
+                if (selMaxChar > visStartChar && selMinChar < visEndChar) {
+                    float selStartX = visStartX;
+                    if (selMinChar > visStartChar) {
+                        selStartX = visStartX + MeasureTextSize(std::string_view(visStars).substr(0, selMinChar - visStartChar)).x;
+                    }
+                    float selEndX = visClipMaxX;
+                    if (selMaxChar < visEndChar) {
+                        selEndX = visStartX + MeasureTextSize(std::string_view(visStars).substr(0, selMaxChar - visStartChar)).x;
+                    }
+                    else if (reachedTextEnd && selMaxChar == visEndChar) {
+                        selEndX = visStartX + MeasureTextSize(visStars).x;
+                    }
+                    if (selEndX > selStartX) {
+                        GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + g_Ctx.Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
+                    }
+                }
+            }
+
+            if (!visStars.empty()) {
+                Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddText({ visStartX, textY }, textColor, visStars);
+            }
+
+            uint64_t currentMS = static_cast<uint64_t>(g_Ctx.RealTimeSeconds * 1000.0);
+            if ((currentMS / g_Ctx.Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
+                Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddRectFilled({ cursorScreenX, textY }, { g_Ctx.Style.InputTextCursorWidth, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+            }
+
+            PopClipRect();
+            return valueChanged;
         }
 
-        if (text.empty() && !isActive && !hint.empty()) {
-            Color hintColor = GetColor(GuiCol_TextDisabled);
-            GetWindowDrawList()->AddText({ textX, textY }, hintColor, hint);
+        std::string_view sv(text);
+        size_t visStartByte = 0;
+        size_t visEndByte = 0;
+        float visStartX = textXBase;
+        float cursorScreenX = textXBase;
+
+        if (!isActive) {
+            visStartByte = 0;
+            visStartX = textXBase;
+            visEndByte = (visStartX < visClipMaxX) ? FindUtf8PrefixEndByWidth(sv, 0, visClipMaxX - visStartX, MeasureSliceFn) : 0;
         }
         else {
+            size_t cursorByte = static_cast<size_t>(Utf8AlignPos(sv, g_Ctx.InputCursorPos));
+            float needLeftWidth = std::max(maxTextWidth, (textXBase + maxTextWidth) - visClipMinX);
+            float curWOrLeftW = 0.0f;
+            visStartByte = FindUtf8SuffixStartByWidth(sv, cursorByte, needLeftWidth, curWOrLeftW, MeasureSliceFn);
+
+            if (visStartByte == 0 && curWOrLeftW <= maxTextWidth) {
+                cursorScreenX = textXBase + curWOrLeftW;
+                visStartX = textXBase;
+            }
+            else {
+                cursorScreenX = textXBase + maxTextWidth;
+                visStartX = cursorScreenX - curWOrLeftW;
+            }
+
+            if (cursorScreenX < visClipMaxX) {
+                visEndByte = FindUtf8PrefixEndByWidth(sv, cursorByte, visClipMaxX - cursorScreenX, MeasureSliceFn);
+            }
+            else {
+                visEndByte = cursorByte;
+            }
+
+            if (!isReadOnly) {
+                g_Ctx.ImeDataPending.WantVisible = true;
+                g_Ctx.ImeDataPending.InputPos = { cursorScreenX, textY };
+                g_Ctx.ImeDataPending.InputLineHeight = size.y;
+            }
+
+            if (g_Ctx.InputSelectionStart != -1 && g_Ctx.InputSelectionEnd != -1 && g_Ctx.InputSelectionStart != g_Ctx.InputSelectionEnd) {
+                size_t selMinByte = static_cast<size_t>(Utf8AlignPos(sv, std::min(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd)));
+                size_t selMaxByte = static_cast<size_t>(Utf8AlignPos(sv, std::max(g_Ctx.InputSelectionStart, g_Ctx.InputSelectionEnd)));
+                if (selMaxByte > visStartByte && selMinByte < visEndByte) {
+                    float selStartX = visStartX;
+                    if (selMinByte > visStartByte) {
+                        selStartX = visStartX + MeasureTextSize(sv.substr(visStartByte, selMinByte - visStartByte)).x;
+                    }
+                    float selEndX = visClipMaxX;
+                    if (selMaxByte < visEndByte) {
+                        selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, selMaxByte - visStartByte)).x;
+                    }
+                    else if (visEndByte == sv.size()) {
+                        selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, visEndByte - visStartByte)).x;
+                    }
+                    if (selEndX > selStartX) {
+                        GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + g_Ctx.Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
+                    }
+                }
+            }
+        }
+
+        if (visEndByte > visStartByte) {
             Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-            GetWindowDrawList()->AddText({ textX, textY }, textColor, displayText);
+            GetWindowDrawList()->AddText({ visStartX, textY }, textColor, sv.substr(visStartByte, visEndByte - visStartByte));
         }
 
         if (isActive) {
@@ -4112,7 +4547,7 @@ namespace Shadow {
 
             if ((currentMS / g_Ctx.Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
                 Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddRectFilled({ textX + curW, textY }, { g_Ctx.Style.InputTextCursorWidth, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+                GetWindowDrawList()->AddRectFilled({ cursorScreenX, textY }, { g_Ctx.Style.InputTextCursorWidth, size.y - g_Ctx.Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
             }
         }
         PopClipRect();
@@ -4423,12 +4858,22 @@ namespace Shadow {
     inline void TextColored(Color color, std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
         if (!g_Ctx.InActiveTab) return;
 
-        Vec2 size = MeasureTextSize(text);
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
         float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
-
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            float itemWidth = size_arg.x > 0.f ? size_arg.x : 0.f;
+            Vec2 min = pos;
+            Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, ++g_Ctx.WidgetCount, disabled);
+            return;
+        }
+
+        Vec2 size = MeasureTextSize(text);
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
+
         Vec2 min = pos;
         Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
 
@@ -4446,6 +4891,15 @@ namespace Shadow {
         if (!g_Ctx.InActiveTab) return;
 
         bool disabled = IsDisabled();
+        if (size_arg.y > 0.f && IsItemVerticallyClipped(size_arg.y)) {
+            Vec2 pos = g_Ctx.Cursor;
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + size_arg.y };
+            ItemSize(min, max);
+            ItemAdd(min, max, ++g_Ctx.WidgetCount, disabled);
+            return;
+        }
+
         Color drawColor = GetColor(color);
 
         float wrapMaxX = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin();
@@ -4605,12 +5059,22 @@ namespace Shadow {
     inline void Text(std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
         if (!g_Ctx.InActiveTab) return;
 
-        Vec2 size = MeasureTextSize(text);
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
         float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
-
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            float itemWidth = size_arg.x > 0.f ? size_arg.x : 0.f;
+            Vec2 min = pos;
+            Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, ++g_Ctx.WidgetCount, disabled);
+            return;
+        }
+
+        Vec2 size = MeasureTextSize(text);
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
+
         Vec2 min = pos;
         Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
 
@@ -4627,11 +5091,21 @@ namespace Shadow {
     inline void TextDisabled(std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
         if (!g_Ctx.InActiveTab) return;
 
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
+        Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            float itemWidth = size_arg.x > 0.f ? size_arg.x : 0.f;
+            Vec2 min = pos;
+            Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, ++g_Ctx.WidgetCount, true);
+            return;
+        }
+
         Vec2 size = MeasureTextSize(text);
         float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
 
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 min = pos;
         Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
 
@@ -5672,16 +6146,26 @@ namespace Shadow {
         bool noRightAlign = (flags & ShadowComboFlags_NoRightAlign) != 0;
         bool fitText = (flags & ShadowComboFlags_FitText) != 0;
 
+        Vec2 pos = g_Ctx.Cursor;
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            PopID();
+            return false;
+        }
+
         float textWidth = 0.f;
-        if (!noText) {
+        if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
         }
 
         float controlOffsetX = GetControlOffsetX();
         float rightMargin = GetRightMargin();
 
-        std::string currentText = (*current_item >= 0 && *current_item < static_cast<int>(items.size())) ? items[*current_item] : "Unknown";
         float triSize = itemHeight * g_Ctx.Style.ComboArrowSizeRatio;
+        std::string_view currentTextView = (*current_item >= 0 && *current_item < static_cast<int>(items.size())) ? std::string_view(items[*current_item]) : std::string_view("Unknown");
 
         float boxWidth;
         if (size_arg.x > 0.f) {
@@ -5689,7 +6173,7 @@ namespace Shadow {
         }
         else {
             if (fitText) {
-                boxWidth = g_Ctx.Style.FramePadding.x + MeasureTextSize(currentText).x + g_Ctx.Style.FramePadding.x + triSize + g_Ctx.Style.FramePadding.x;
+                boxWidth = g_Ctx.Style.FramePadding.x + MeasureTextSize(currentTextView).x + g_Ctx.Style.FramePadding.x + triSize + g_Ctx.Style.FramePadding.x;
             }
             else {
                 if (noRightAlign) {
@@ -5702,7 +6186,6 @@ namespace Shadow {
             }
         }
 
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 boxPos;
         if (noRightAlign) {
             boxPos = { pos.x + (noText ? 0.f : textWidth + g_Ctx.Style.LabelSpacing), pos.y };
@@ -5755,7 +6238,7 @@ namespace Shadow {
 
         Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg));
         GetWindowDrawList()->AddRectFilled(boxPos, boxSize, bgColor, g_Ctx.Style.FrameRounding);
-        GetWindowDrawList()->AddText({ boxPos.x + g_Ctx.Style.FramePadding.x, boxPos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, currentText);
+        GetWindowDrawList()->AddText({ boxPos.x + g_Ctx.Style.FramePadding.x, boxPos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, currentTextView);
 
         Vec2 triPos = { boxPos.x + boxSize.x - g_Ctx.Style.FramePadding.x - triSize, boxPos.y + boxSize.y / 2.f - triSize / 2.f };
         if (IsRectVisible(triPos, { triSize, triSize })) {
@@ -5809,11 +6292,20 @@ namespace Shadow {
 
         float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
         Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
+        bool disabled = IsDisabled();
+        Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + boxSize.x, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            return false;
+        }
+
         float textWidth = MeasureTextSize(display).x;
         Vec2 interactSize = { boxSize.x + g_Ctx.Style.LabelSpacing + textWidth, itemHeight };
 
-        bool disabled = IsDisabled();
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 min = pos;
         Vec2 max = { pos.x + interactSize.x, pos.y + itemHeight };
 
@@ -5858,11 +6350,20 @@ namespace Shadow {
         float knobSize = itemHeight - padding * 2.f;
         float width = size_arg.x > 0.f ? size_arg.x : (knobSize * 2.f + padding * 2.f);
         Vec2 boxSize = { width, itemHeight };
+        bool disabled = IsDisabled();
+        Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + boxSize.x, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            return false;
+        }
+
         float textWidth = MeasureTextSize(display).x;
         Vec2 interactSize = { textWidth + g_Ctx.Style.LabelSpacing + boxSize.x, itemHeight };
 
-        bool disabled = IsDisabled();
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 min = pos;
         Vec2 max = { pos.x + interactSize.x, pos.y + itemHeight };
 
@@ -6102,15 +6603,20 @@ namespace Shadow {
         std::string_view display; size_t id; ParseLabel(name, display, id);
         g_Ctx.WidgetCount++;
 
-        Vec2 size = MeasureTextSize(display);
-        size.x += g_Ctx.Style.FramePadding.x * 2.f;
-        size.y = g_Ctx.ItemHeight;
-
-        if (size_arg.x > 0.f) size.x = size_arg.x;
-        if (size_arg.y > 0.f) size.y = size_arg.y;
-
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            return false;
+        }
+
+        Vec2 size = { size_arg.x > 0.f ? size_arg.x : (MeasureTextSize(display).x + g_Ctx.Style.FramePadding.x * 2.f), itemHeight };
+
         Vec2 min = pos;
         Vec2 max = { pos.x + size.x, pos.y + size.y };
 
@@ -6197,8 +6703,18 @@ namespace Shadow {
         bool noText = (flags & ShadowSliderFlags_NoText) != 0;
         bool noRightAlign = (flags & ShadowSliderFlags_NoRightAlign) != 0;
 
+        Vec2 pos = g_Ctx.Cursor;
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            PopID();
+            return;
+        }
+
         float textWidth = 0.f;
-        if (!noText) {
+        if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
         }
 
@@ -6214,10 +6730,6 @@ namespace Shadow {
             }
         }
 
-        if (g_Ctx.ActiveInputId != sliderInputId) {
-            g_Ctx.InputBuffers[sliderInputId] = std::format("{:.{}f}", *value, prec);
-        }
-
         auto it_width = g_Ctx.SliderInputWidthCache.find(sliderInputId);
         if (it_width == g_Ctx.SliderInputWidthCache.end()) {
             std::string minStr = std::format("{:.{}f}", min_val, prec);
@@ -6231,7 +6743,6 @@ namespace Shadow {
         float controlOffsetX = GetControlOffsetX();
         float rightMargin = GetRightMargin();
 
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 sliderPos;
         float sliderWidth;
 
@@ -6256,6 +6767,10 @@ namespace Shadow {
         if (!ItemAdd(min, max, id, disabled)) {
             PopID();
             return;
+        }
+
+        if (g_Ctx.ActiveInputId != sliderInputId) {
+            g_Ctx.InputBuffers[sliderInputId] = std::format("{:.{}f}", *value, prec);
         }
 
         Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
@@ -6343,13 +6858,23 @@ namespace Shadow {
         bool noText = (flags & ShadowColorPickerFlags_NoText) != 0;
         bool noRightAlign = (flags & ShadowColorPickerFlags_NoRightAlign) != 0;
 
+        Vec2 pos = g_Ctx.Cursor;
+        Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + boxSize.x, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            PopID();
+            return;
+        }
+
         float textWidth = 0.f;
-        if (!noText) {
+        if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
         }
 
-        Vec2 pos = g_Ctx.Cursor;
-        Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
         Vec2 boxPos;
 
         if (noRightAlign) {
@@ -6609,17 +7134,24 @@ namespace Shadow {
         bool noText = (flags & ShadowHotkeyFlags_NoText) != 0;
         bool noRightAlign = (flags & ShadowHotkeyFlags_NoRightAlign) != 0;
 
+        Vec2 pos = g_Ctx.Cursor;
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && g_Ctx.KeyStates[*hotkey];
+        }
+
         float textWidth = 0.f;
-        if (!noText) {
+        if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
         }
 
         bool isAssigning = (g_Ctx.AssigningHotkey == hotkey);
         std::string keyName = isAssigning ? "[Press Key]" : std::format("[{}]", GetKeyName(*hotkey));
 
-        Vec2 pos = g_Ctx.Cursor;
-        Vec2 btnSize = { MeasureTextSize(keyName).x + g_Ctx.Style.FramePadding.x * 2.f, itemHeight };
-        if (size_arg.x > 0.f) btnSize.x = size_arg.x;
+        Vec2 btnSize = { size_arg.x > 0.f ? size_arg.x : (MeasureTextSize(keyName).x + g_Ctx.Style.FramePadding.x * 2.f), itemHeight };
         Vec2 btnPos;
 
         if (noRightAlign) {
@@ -6675,8 +7207,18 @@ namespace Shadow {
         bool noRightAlign = (flags & ShadowHotkeyFlags_NoRightAlign) != 0;
         bool noStateDisplay = (flags & ShadowHotkeyFlags_NoStateDisplay) != 0;
 
+        Vec2 pos = g_Ctx.Cursor;
+        if (IsItemVerticallyClipped(itemHeight)) {
+            Vec2 min = pos;
+            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            PopID();
+            return;
+        }
+
         float textWidth = 0.f;
-        if (!noText) {
+        if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
         }
 
@@ -6684,13 +7226,11 @@ namespace Shadow {
         static constexpr std::array<std::string_view, 5> modeStrs = { "None", "Hold On", "Toggle On", "Hold Off", "Always On" };
 
         std::string keyName = isAssigning ? "[Press Key]" : std::format("[{}]", GetKeyName(*hotkey));
-        Vec2 btnSize = { MeasureTextSize(keyName).x + g_Ctx.Style.FramePadding.x * 2.f, itemHeight };
-        if (size_arg.x > 0.f) btnSize.x = size_arg.x;
+        Vec2 btnSize = { size_arg.x > 0.f ? size_arg.x : (MeasureTextSize(keyName).x + g_Ctx.Style.FramePadding.x * 2.f), itemHeight };
 
         float dotSize = std::max(g_Ctx.Style.HotkeyDotSizeMin, itemHeight * g_Ctx.Style.HotkeyDotSizeRatio);
         float dotOffset = (itemHeight - dotSize) / 2.f;
 
-        Vec2 pos = g_Ctx.Cursor;
         Vec2 btnPos;
         if (noRightAlign) {
             btnPos = { pos.x + (noText ? 0.f : textWidth + g_Ctx.Style.LabelSpacing), pos.y };
