@@ -770,6 +770,7 @@ namespace Shadow {
         ShadowWindowFlags CurrentWindowFlags = ShadowWindowFlags_None;
         float CurrentScrollbarWidth = 0.f;
 
+        bool PosSetOnce = false;
         bool SizeSetOnce = false;
 
         ShadowDrawList DrawList;
@@ -880,6 +881,7 @@ namespace Shadow {
 
         bool HasNextWindowPos = false;
         Vec2 NextWindowPos = { 0.f, 0.f };
+        ShadowCond NextWindowPosCond = ShadowCond_Always;
 
         bool InPopup = false;
 
@@ -1381,20 +1383,20 @@ namespace Shadow {
         return g_Ctx.WindowPos;
     }
 
+    inline void SetNextWindowPos(Vec2 pos, ShadowCond flags = ShadowCond_Always) {
+        g_Ctx.HasNextWindowPos = true;
+        g_Ctx.NextWindowPos = pos;
+        g_Ctx.NextWindowPosCond = flags;
+    }
+
     inline void SetWindowPos(Vec2 pos) {
         if (g_Ctx.CurrentWindow) {
             g_Ctx.CurrentWindow->Pos = pos;
             g_Ctx.WindowPos = pos;
         }
         else {
-            g_Ctx.HasNextWindowPos = true;
-            g_Ctx.NextWindowPos = pos;
+            SetNextWindowPos(pos, ShadowCond_Always);
         }
-    }
-
-    inline void SetNextWindowPos(Vec2 pos) {
-        g_Ctx.HasNextWindowPos = true;
-        g_Ctx.NextWindowPos = pos;
     }
 
     inline void SetNextWindowSizeConstraints(Vec2 min_size, Vec2 max_size) {
@@ -3397,7 +3399,10 @@ namespace Shadow {
         win.LastAccessedFrame = g_Ctx.FrameCount;
 
         if (g_Ctx.HasNextWindowPos) {
-            win.Pos = g_Ctx.NextWindowPos;
+            if (g_Ctx.NextWindowPosCond == ShadowCond_Always || !win.PosSetOnce) {
+                win.Pos = g_Ctx.NextWindowPos;
+                win.PosSetOnce = true;
+            }
             g_Ctx.HasNextWindowPos = false;
         }
         g_Ctx.WindowPos = win.Pos;
@@ -5297,7 +5302,10 @@ namespace Shadow {
         }
 
         if (g_Ctx.HasNextWindowPos) {
-            win.Pos = g_Ctx.NextWindowPos;
+            if (g_Ctx.NextWindowPosCond == ShadowCond_Always || !win.PosSetOnce) {
+                win.Pos = g_Ctx.NextWindowPos;
+                win.PosSetOnce = true;
+            }
             g_Ctx.HasNextWindowPos = false;
         }
 

@@ -171,7 +171,7 @@ namespace Hook {
         Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, currentAlpha);
 
         if (currentAlpha > 0.001f) {
-            static bool bInit = false;
+            // static bool bInit = false;
 
             /*
             Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 14);
@@ -207,6 +207,8 @@ namespace Hook {
             // Shadow::StyleColorsOcean();
             // Shadow::PushFont(font, G_SIZE);
             // Shadow::DefaultFont = font;
+
+            Shadow::SetNextWindowPos({ 100.f, 100.f }, Shadow::ShadowCond_Once);
 
             Shadow::PushFont(font);
             // Shadow::PushTextPixelSnap();
