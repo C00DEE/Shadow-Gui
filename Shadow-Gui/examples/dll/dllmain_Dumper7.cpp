@@ -13,6 +13,7 @@
 #include "../../examples/legacy/Example.h"
 #include "../../examples/legacy/Example_Nav.h"
 #include "../../misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../external/ezVMT/include/ezVMT.hpp"
 
 namespace Hook {
     bool bShowMenu = true;
@@ -260,22 +261,16 @@ namespace Hook {
     }
 
     void FindPostRender() {
-        std::string pattern = "8B C2 35 ? ? ? ? 44 8B C0";
-        // WorldLess 40 55 53 57 48 8D 6C 24 ? 48 81 EC ? ? ? ? 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 ? 48 8B DA 48 8B F9 E8 ? ? ? ? 48 85 DB
-        // ASA 8B C2 35 ? ? ? ? 44 8B C0
-        // DRACONIA 48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 40 55 56 48 8B EC
-        // DOD 48 8B 01 48 FF A0 ?? ?? ?? ?? CC CC CC CC CC CC 48 89 5C 24 10 48 89 74 24 18 48 89 7C 24 20 55
-        // ISLE 48 8B 01 48 FF A0 ?? ?? ?? ?? CC CC CC CC CC CC 40 53 48 83 EC ?? 48 89 6C
-        // DL 48 8B 01 48 FF A0 ? ? ? ? CC CC CC CC CC CC 41 56
+        while (true) {
+            SDK::UEngine* Engine = SDK::UEngine::GetEngine();
 
-        AOB::Result ok = AOB::Scan(pattern);
-
-        if (ok && ok.size() > 0) {
-            void* targetAddr = ok[0];
-
-            if (MH_CreateHook(targetAddr, &hkPostRender, reinterpret_cast<LPVOID*>(&oPostRender)) == MH_OK) {
-                MH_EnableHook(targetAddr);
+            if (Engine && Engine->GameViewport) {
+                ezVMT::CreateHook((void*)&hkPostRender, Engine->GameViewport, 118, (void**)&oPostRender, ezVMT::NO_Module_Stomping);
+                ezVMT::EnableHook(ezVMT::All_Hooks);
+                break;
             }
+
+            Sleep(1);
         }
     }
 

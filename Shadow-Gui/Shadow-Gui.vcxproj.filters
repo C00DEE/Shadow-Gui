@@ -52,6 +52,12 @@
     <Filter Include="Shadow-Gui\examples\ue">
       <UniqueIdentifier>{06104a05-b06b-4783-9054-5c3293bb3476}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Shadow-Gui\external\ezVMT">
+      <UniqueIdentifier>{aa98f4a0-a3e4-4a7b-acc8-a9c7cca05485}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Shadow-Gui\external\ezVMT\include">
+      <UniqueIdentifier>{6577853b-36be-4175-801c-dbc55ce2da4a}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="external\MinHook\src\buffer.c">
@@ -175,6 +181,9 @@
     </ClInclude>
     <ClInclude Include="examples\ue\ZClientViewport.h">
       <Filter>Shadow-Gui\examples\ue</Filter>
+    </ClInclude>
+    <ClInclude Include="external\ezVMT\include\ezVMT.hpp">
+      <Filter>Shadow-Gui\external\ezVMT\include</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

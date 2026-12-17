@@ -71,6 +71,7 @@
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
     </ClInclude>
     <ClInclude Include="external\AOBScan\AOBScan.hpp" />
+    <ClInclude Include="external\ezVMT\include\ezVMT.hpp" />
     <ClInclude Include="external\MinHook\include\MinHook.h" />
     <ClInclude Include="external\MinHook\src\buffer.h" />
     <ClInclude Include="external\MinHook\src\hde\hde32.h" />
