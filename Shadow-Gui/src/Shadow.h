@@ -2066,17 +2066,16 @@ namespace Shadow {
             g_Ctx.ColorPickerH, g_Ctx.ColorPickerS, g_Ctx.ColorPickerV);
     }
 
-    // 新增：存储热键的完整信息（包括模式指针和is_active指针）
+    // 存储热键的完整信息（包括模式指针和is_active指针）
     struct RegisteredHotkeyInfo {
         int* hotkey;
         HotkeyMode* mode;
         bool* is_active;
     };
 
-    // 替换原来的简单vector为带完整信息的vector
     inline std::vector<RegisteredHotkeyInfo> g_RegisteredHotkeyInfos;
 
-    // 新增：检查某个按键是否是已注册的热键
+    // 检查某个按键是否是已注册的热键
     inline bool IsHotkeyRegistered(ShadowKey key) {
         if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
         for (auto& info : g_RegisteredHotkeyInfos) {
@@ -2087,7 +2086,7 @@ namespace Shadow {
         return false;
     }
 
-    // 新增：更新所有已注册热键的 is_active 状态（每帧调用，无论菜单是否打开）
+    // 更新所有已注册热键的 is_active 状态（每帧调用，无论菜单是否打开）
     inline void UpdateAllHotkeyStates() {
         for (auto& info : g_RegisteredHotkeyInfos) {
             bool validKey = info.hotkey && (*info.hotkey > ShadowKey_None && *info.hotkey < ShadowKey_COUNT);
@@ -4567,7 +4566,7 @@ namespace Shadow {
             return false;
         }
 
-        // 【新增】暂时弹出 Begin 压入的内容区专属剪裁区域，回到受主窗口保护的层级，防止菜单栏被误切
+        // 暂时弹出 Begin 压入的内容区专属剪裁区域，回到受主窗口保护的层级，防止菜单栏被误切
         PopClipRect();
 
         g_Ctx.BackupMenuBarCursor = g_Ctx.Cursor;
@@ -4600,7 +4599,7 @@ namespace Shadow {
             SetCursorScreenPos(g_Ctx.BackupMenuBarCursor);
             g_Ctx.LastItemMaxX = g_Ctx.BackupMenuBarLastItemMaxX;
 
-            // 【新增】菜单栏绘制完毕，重新压入内容区专属剪裁区域，继续保护下方滚动内容
+            // 菜单栏绘制完毕，重新压入内容区专属剪裁区域，继续保护下方滚动内容
             PushClipRect(
                 { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
                 { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
@@ -5779,7 +5778,7 @@ namespace Shadow {
 
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
 
-        // 【新增】压入 TabBar 专属的内容剪裁框，阻断内部控件越界
+        // 压入 TabBar 专属的内容剪裁框，阻断内部控件越界
         PushClipRect(
             { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
             { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
@@ -5798,7 +5797,7 @@ namespace Shadow {
         bool reorderable = (g_Ctx.CurrentTabBarFlags & ShadowTabBarFlags_Reorderable) != 0;
         bool noScrollbar = (g_Ctx.CurrentTabBarFlags & ShadowTabBarFlags_NoScrollbar) != 0;
 
-        // 【新增】在绘制 TabBar 自身的水平滚动条和拖拽头部前，先弹出它专属的内容剪裁框
+        // 在绘制 TabBar 自身的水平滚动条和拖拽头部前，先弹出它专属的内容剪裁框
         PopClipRect();
 
         g_Ctx.TabBarContentWidth = g_Ctx.TabBarContentWidthAccum;
@@ -6017,7 +6016,7 @@ namespace Shadow {
             tabPos = { g_Ctx.TabBarOrigin.x + offsetX - scrollX, g_Ctx.TabBarOrigin.y };
         }
 
-        // 【新增】暂时弹出 BeginTabBar 压入的专属内容剪裁框，回到不受限的层级以便绘制 Header
+        // 暂时弹出 BeginTabBar 压入的专属内容剪裁框，回到不受限的层级以便绘制 Header
         PopClipRect();
 
         ShadowFont currentFont = g_Ctx.DefaultFont;
@@ -6076,7 +6075,7 @@ namespace Shadow {
             }
         }
 
-        // 【新增】Header 画完了，恢复压入 BeginTabBar 的内容剪裁框
+        // Header 画完了，恢复压入 BeginTabBar 的内容剪裁框
         PushClipRect(
             { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
             { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
