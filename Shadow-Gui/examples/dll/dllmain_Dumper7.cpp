@@ -202,7 +202,7 @@ namespace Hook {
             }
             */
 
-            Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 14);
+            Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 10);
 
             // Shadow::StyleColorsOcean();
             // Shadow::PushFont(font, G_SIZE);
