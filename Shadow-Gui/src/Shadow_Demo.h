@@ -47,6 +47,203 @@ namespace Shadow {
         }
     }
 
+    constexpr float SHADOW_DEMO_PI = 3.14159265358979323846f;
+    constexpr float SHADOW_DEMO_TAU = 6.28318530717958647692f;
+
+    inline Color DemoLerpColor(const Color& a, const Color& b, float t) noexcept {
+        t = std::clamp(t, 0.0f, 1.0f);
+        return {
+            a.r + (b.r - a.r) * t,
+            a.g + (b.g - a.g) * t,
+            a.b + (b.b - a.b) * t,
+            a.a + (b.a - a.a) * t
+        };
+    }
+
+    inline Color DemoColorFromHSV(float h, float s, float v, float a = 1.0f) noexcept {
+        float r = 1.f, g = 1.f, b = 1.f;
+        Shadow::HSVtoRGB(h - std::floor(h), std::clamp(s, 0.f, 1.f), std::clamp(v, 0.f, 1.f), r, g, b);
+        return { r, g, b, a };
+    }
+
+    inline void DemoAddCircleOutline(ShadowDrawList* dl, Vec2 center, float radius, Color col, int segments = 32, float thickness = 1.5f) {
+        if (!dl || radius <= 0.0f || segments < 3) return;
+        for (int i = 0; i < segments; ++i) {
+            float a0 = (static_cast<float>(i) / static_cast<float>(segments)) * SHADOW_DEMO_TAU;
+            float a1 = (static_cast<float>(i + 1) / static_cast<float>(segments)) * SHADOW_DEMO_TAU;
+            Vec2 p0 = { center.x + std::cos(a0) * radius, center.y + std::sin(a0) * radius };
+            Vec2 p1 = { center.x + std::cos(a1) * radius, center.y + std::sin(a1) * radius };
+            dl->AddLine(p0, p1, col, thickness);
+        }
+    }
+
+    inline void DemoAddArcOutline(ShadowDrawList* dl, Vec2 center, float radius, float startAngleRad, float endAngleRad, Color col, float thickness = 2.0f, int segments = 32) {
+        if (!dl || radius <= 0.0f || segments < 1) return;
+        float span = endAngleRad - startAngleRad;
+        if (std::abs(span) < 0.0001f) return;
+        for (int i = 0; i < segments; ++i) {
+            float t0 = static_cast<float>(i) / static_cast<float>(segments);
+            float t1 = static_cast<float>(i + 1) / static_cast<float>(segments);
+            float a0 = startAngleRad + span * t0;
+            float a1 = startAngleRad + span * t1;
+            Vec2 p0 = { center.x + std::cos(a0) * radius, center.y + std::sin(a0) * radius };
+            Vec2 p1 = { center.x + std::cos(a1) * radius, center.y + std::sin(a1) * radius };
+            dl->AddLine(p0, p1, col, thickness);
+        }
+    }
+
+    inline void DemoAddArcRibbonFilled(ShadowDrawList* dl, Vec2 center, float innerRadius, float outerRadius, float startAngleRad, float endAngleRad, Color col, int segments = 36, bool roundedCaps = false) {
+        if (!dl || outerRadius <= innerRadius || segments < 1) return;
+        float span = endAngleRad - startAngleRad;
+        if (std::abs(span) < 0.0001f) return;
+
+        for (int i = 0; i < segments; ++i) {
+            float t0 = static_cast<float>(i) / static_cast<float>(segments);
+            float t1 = static_cast<float>(i + 1) / static_cast<float>(segments);
+            float a0 = startAngleRad + span * t0;
+            float a1 = startAngleRad + span * t1;
+
+            Vec2 in0 = { center.x + std::cos(a0) * innerRadius, center.y + std::sin(a0) * innerRadius };
+            Vec2 out0 = { center.x + std::cos(a0) * outerRadius, center.y + std::sin(a0) * outerRadius };
+            Vec2 in1 = { center.x + std::cos(a1) * innerRadius, center.y + std::sin(a1) * innerRadius };
+            Vec2 out1 = { center.x + std::cos(a1) * outerRadius, center.y + std::sin(a1) * outerRadius };
+
+            dl->AddTriangleFilled(in0, out0, out1, col);
+            dl->AddTriangleFilled(in0, out1, in1, col);
+        }
+
+        if (roundedCaps) {
+            float midR = (innerRadius + outerRadius) * 0.5f;
+            float capR = (outerRadius - innerRadius) * 0.5f;
+            dl->AddCircleFilled({ center.x + std::cos(startAngleRad) * midR, center.y + std::sin(startAngleRad) * midR }, capR, col);
+            dl->AddCircleFilled({ center.x + std::cos(endAngleRad) * midR, center.y + std::sin(endAngleRad) * midR }, capR, col);
+        }
+    }
+
+    inline void DemoAddPieSectorFilled(ShadowDrawList* dl, Vec2 center, float radius, float startAngleRad, float endAngleRad, Color col, int segments = 24) {
+        if (!dl || radius <= 0.0f || segments < 1) return;
+        float span = endAngleRad - startAngleRad;
+        for (int i = 0; i < segments; ++i) {
+            float a0 = startAngleRad + span * (static_cast<float>(i) / static_cast<float>(segments));
+            float a1 = startAngleRad + span * (static_cast<float>(i + 1) / static_cast<float>(segments));
+            Vec2 p0 = { center.x + std::cos(a0) * radius, center.y + std::sin(a0) * radius };
+            Vec2 p1 = { center.x + std::cos(a1) * radius, center.y + std::sin(a1) * radius };
+            dl->AddTriangleFilled(center, p0, p1, col);
+        }
+    }
+
+    inline Vec2 DemoEvalBezierCubic(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
+        float u = 1.0f - t;
+        float u2 = u * u;
+        float t2 = t * t;
+        return {
+            u2 * u * p0.x + 3.0f * u2 * t * p1.x + 3.0f * u * t2 * p2.x + t2 * t * p3.x,
+            u2 * u * p0.y + 3.0f * u2 * t * p1.y + 3.0f * u * t2 * p2.y + t2 * t * p3.y
+        };
+    }
+
+    inline float DemoEvalCubicBezierEasingY(float x1, float y1, float x2, float y2, float targetX) noexcept {
+        targetX = std::clamp(targetX, 0.0f, 1.0f);
+        float lo = 0.0f;
+        float hi = 1.0f;
+        float u = targetX;
+        for (int i = 0; i < 12; ++i) {
+            u = 0.5f * (lo + hi);
+            float inv = 1.0f - u;
+            float x = 3.0f * inv * inv * u * x1 + 3.0f * inv * u * u * x2 + u * u * u;
+            if (x < targetX) lo = u;
+            else hi = u;
+        }
+        float inv = 1.0f - u;
+        return 3.0f * inv * inv * u * y1 + 3.0f * inv * u * u * y2 + u * u * u;
+    }
+
+    inline void DemoAddBezierCubic(ShadowDrawList* dl, Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, Color col, float thickness = 2.0f, int segments = 32) {
+        if (!dl || segments < 1) return;
+        Vec2 prev = p0;
+        for (int i = 1; i <= segments; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segments);
+            Vec2 cur = DemoEvalBezierCubic(p0, p1, p2, p3, t);
+            dl->AddLine(prev, cur, col, thickness);
+            prev = cur;
+        }
+    }
+
+    inline void DemoAddGrid(ShadowDrawList* dl, Vec2 pos, Vec2 size, float step, Color col, float thickness = 1.0f) {
+        if (!dl || step <= 2.0f) return;
+        for (float x = pos.x + step; x < pos.x + size.x; x += step) {
+            dl->AddLine({ x, pos.y }, { x, pos.y + size.y }, col, thickness);
+        }
+        for (float y = pos.y + step; y < pos.y + size.y; y += step) {
+            dl->AddLine({ pos.x, y }, { pos.x + size.x, y }, col, thickness);
+        }
+    }
+
+    struct DemoCanvasStroke {
+        std::vector<Vec2> points;
+        Color color = { 0.3f, 0.85f, 1.0f, 1.0f };
+        float thickness = 3.0f;
+    };
+
+    struct DemoParticle {
+        Vec2 relPos = { 0.f, 0.f };
+        Vec2 vel = { 0.f, 0.f };
+        float radius = 4.0f;
+        float hue = 0.0f;
+    };
+
+    struct DemoSnakeState {
+        int mode = 0; // 0: 自动寻食, 1: 跟随鼠标, 2: 李萨如路径
+        int segmentCount = 24;
+        float headRadius = 9.0f;
+        float moveSpeed = 165.0f;
+        bool rainbowMode = true;
+        bool showPathGuide = true;
+        Color customHeadColor = { 0.2f, 0.9f, 0.6f, 1.0f };
+        Color customTailColor = { 0.1f, 0.3f, 0.9f, 1.0f };
+
+        bool initialized = false;
+        Vec2 headRelPos = { 100.f, 90.f };
+        float headingAngle = 0.0f;
+        Vec2 foodRelPos = { 240.f, 110.f };
+        int eatenCount = 0;
+        uint32_t rngState = 0x13579BDFu;
+        std::vector<Vec2> segments;
+
+        float NextRand01() noexcept {
+            rngState ^= rngState << 13;
+            rngState ^= rngState >> 17;
+            rngState ^= rngState << 5;
+            return static_cast<float>(rngState & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+        }
+    };
+
+    struct DrawListAnimDemoState {
+        bool anim_paused = false;
+        float anim_speed = 1.0f;
+        double anim_time = 0.0;
+
+        DemoSnakeState snake;
+
+        std::vector<DemoParticle> particles;
+        bool particles_initialized = false;
+        float particle_speed = 1.0f;
+        float particle_gravity = 40.0f;
+
+        bool bezier_animate_ctrl = true;
+        bool bezier_show_decasteljau = true;
+        int bezier_easing_preset = 0;
+        float bezier_t_manual = 0.5f;
+        float bezier_thickness = 2.5f;
+
+        std::vector<DemoCanvasStroke> canvas_strokes;
+        bool canvas_is_drawing = false;
+        Color canvas_brush_color = { 0.25f, 0.85f, 1.0f, 1.0f };
+        float canvas_brush_thickness = 3.0f;
+        bool canvas_show_grid = true;
+        bool canvas_snap_grid = false;
+    };
+
     struct DemoWindowState {
         std::string txt_standard = "";
         std::string txt_hint = "";
@@ -80,9 +277,813 @@ namespace Shadow {
             { 1.0f, 1.0f, 0.0f, 1.0f },
             { 0.0f, 1.0f, 1.0f, 1.0f }
         };
+
+        bool show_drawlist_anim_window = false;
+        DrawListAnimDemoState drawlist_anim;
     };
 
     inline DemoWindowState g_DemoState;
+
+    inline void RenderDrawListOrbitalArcs(DrawListAnimDemoState& anim) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Vec2 boxPos = Shadow::GetCursorScreenPos();
+        float boxW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - boxPos.x);
+        float boxH = 155.0f;
+        Shadow::Dummy({ boxW, boxH });
+
+        if (!Shadow::IsRectVisible(boxPos, { boxW, boxH })) return;
+
+        dl->AddRectFilled(boxPos, { boxW, boxH }, Shadow::GetColor({ 0.02f, 0.03f, 0.06f, 0.90f }), 6.0f);
+        dl->AddRect(boxPos, { boxW, boxH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+        Shadow::PushClipRect(boxPos, { boxPos.x + boxW, boxPos.y + boxH });
+
+        float colW = boxW / 3.0f;
+        float cy = boxPos.y + boxH * 0.5f - 6.0f;
+
+        // 子区 A: 多层同心弧线交替绕圈
+        {
+            Vec2 c = { boxPos.x + colW * 0.5f, cy };
+            DemoAddCircleOutline(dl, c, 50.0f, Shadow::GetColor({ 0.25f, 0.45f, 0.70f, 0.25f }), 36, 1.0f);
+
+            struct RingSpec { float rInner, rOuter, speed, span, hueOffset; };
+            const RingSpec rings[] = {
+                { 43.0f, 48.0f,  1.45f, 1.9f, 0.55f },
+                { 33.0f, 38.0f, -2.10f, 2.5f, 0.72f },
+                { 23.0f, 28.0f,  3.15f, 1.6f, 0.12f },
+                { 13.0f, 17.0f, -4.00f, 2.2f, 0.35f }
+            };
+            for (const auto& rk : rings) {
+                float aStart = t * rk.speed;
+                float aEnd = aStart + rk.span;
+                Color col = Shadow::GetColor(DemoColorFromHSV(rk.hueOffset + t * 0.08f, 0.85f, 1.0f, 0.95f));
+                DemoAddArcRibbonFilled(dl, c, rk.rInner, rk.rOuter, aStart, aEnd, col, 28, true);
+
+                float rMid = (rk.rInner + rk.rOuter) * 0.5f;
+                dl->AddCircleFilled({ c.x + std::cos(aEnd) * rMid, c.y + std::sin(aEnd) * rMid }, 3.2f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.95f }));
+            }
+            dl->AddCircleFilled(c, 5.0f, Shadow::GetColor(DemoColorFromHSV(t * 0.15f, 0.6f, 1.0f)));
+            const char* lbl = "Concentric Orbit Arcs";
+            Vec2 lsz = Shadow::MeasureTextSize(lbl);
+            dl->AddText({ c.x - lsz.x * 0.5f, boxPos.y + boxH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        }
+
+        // 子区 B: 呼吸扫角绕圈加载器
+        {
+            Vec2 c = { boxPos.x + colW * 1.5f, cy };
+            DemoAddCircleOutline(dl, c, 44.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 36, 8.0f);
+
+            float spinBase = t * 2.6f;
+            float sweep = 0.65f + 2.45f * (0.5f + 0.5f * std::sin(t * 2.3f));
+            float a0 = spinBase + std::sin(t * 2.3f) * 0.8f;
+            float a1 = a0 + sweep;
+            Color col = Shadow::GetColor(DemoColorFromHSV(0.54f + 0.12f * std::sin(t * 0.9f), 0.85f, 1.0f));
+            DemoAddArcRibbonFilled(dl, c, 36.0f, 45.0f, a0, a1, col, 40, true);
+
+            DemoAddArcOutline(dl, c, 25.0f, -t * 3.4f, -t * 3.4f + 2.2f, Shadow::GetColor({ 1.0f, 0.78f, 0.25f, 0.9f }), 2.5f, 24);
+            DemoAddArcOutline(dl, c, 25.0f, -t * 3.4f + SHADOW_DEMO_PI, -t * 3.4f + SHADOW_DEMO_PI + 2.2f, Shadow::GetColor({ 1.0f, 0.45f, 0.55f, 0.9f }), 2.5f, 24);
+
+            const char* lbl = "Breathing Sweep Spinner";
+            Vec2 lsz = Shadow::MeasureTextSize(lbl);
+            dl->AddText({ c.x - lsz.x * 0.5f, boxPos.y + boxH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        }
+
+        // 子区 C: 径向进度环与旋转刻度盘
+        {
+            Vec2 c = { boxPos.x + colW * 2.5f, cy };
+            float progress = 0.5f + 0.5f * std::sin(t * 1.15f - SHADOW_DEMO_PI * 0.5f);
+            float startA = -SHADOW_DEMO_PI * 0.5f;
+            float endA = startA + progress * SHADOW_DEMO_TAU;
+
+            for (int k = 0; k < 24; ++k) {
+                float ang = static_cast<float>(k) / 24.0f * SHADOW_DEMO_TAU + t * 0.35f;
+                Vec2 p0 = { c.x + std::cos(ang) * 46.0f, c.y + std::sin(ang) * 46.0f };
+                Vec2 p1 = { c.x + std::cos(ang) * ((k % 3 == 0) ? 52.0f : 49.0f), c.y + std::sin(ang) * ((k % 3 == 0) ? 52.0f : 49.0f) };
+                dl->AddLine(p0, p1, Shadow::GetColor({ 0.45f, 0.75f, 1.0f, (k % 3 == 0) ? 0.8f : 0.35f }), 1.5f);
+            }
+
+            DemoAddArcRibbonFilled(dl, c, 32.0f, 40.0f, 0.0f, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.07f }), 36, false);
+            Color pCol = Shadow::GetColor(DemoLerpColor({ 0.2f, 0.65f, 1.0f, 1.0f }, { 0.2f, 1.0f, 0.55f, 1.0f }, progress));
+            DemoAddArcRibbonFilled(dl, c, 32.0f, 40.0f, startA, endA, pCol, 40, true);
+
+            std::string pct = std::format("{:.0f}%", progress * 100.0f);
+            Vec2 psz = Shadow::MeasureTextSize(pct);
+            dl->AddText({ c.x - psz.x * 0.5f, c.y - psz.y * 0.5f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), pct);
+
+            const char* lbl = "Radial Progress & Ticks";
+            Vec2 lsz = Shadow::MeasureTextSize(lbl);
+            dl->AddText({ c.x - lsz.x * 0.5f, boxPos.y + boxH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        }
+
+        Shadow::PopClipRect();
+    }
+
+    inline void RenderDrawListSnakeEffect(DrawListAnimDemoState& anim, float dt) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+        auto& snk = anim.snake;
+
+        static const std::vector<std::string> snakeModes = {
+            "Auto-Chase Food", "Follow Mouse Cursor", "Lissajous Figure-8"
+        };
+        Shadow::Combo("Snake Mode##SnkMode", &snk.mode, snakeModes);
+        Shadow::Slider("Head Radius##SnkRad", &snk.headRadius, 5.0f, 15.0f, 0.5f);
+
+        float segCountF = static_cast<float>(snk.segmentCount);
+        Shadow::Slider("Body Segments##SnkSegs", &segCountF, 8.0f, 60.0f, 1.0f);
+        snk.segmentCount = static_cast<int>(segCountF);
+        Shadow::Slider("Snake Speed##SnkSpd", &snk.moveSpeed, 40.0f, 360.0f, 5.0f);
+
+        Shadow::Checkbox("Rainbow Gradient##SnkRain", &snk.rainbowMode);
+        Shadow::SameLine(0.f, 18.f);
+        Shadow::Checkbox("Show Path Guide##SnkGuide", &snk.showPathGuide);
+        if (Shadow::Button("Respawn Snake & Food##SnkReset")) {
+            snk.initialized = false;
+            snk.eatenCount = 0;
+        }
+
+        if (!snk.rainbowMode) {
+            Shadow::ColorPicker("Head Color##SnkHC", &snk.customHeadColor, Shadow::ShadowColorPickerFlags_NoRightAlign);
+            Shadow::SameLine(0.f, 20.f);
+            Shadow::ColorPicker("Tail Color##SnkTC", &snk.customTailColor, Shadow::ShadowColorPickerFlags_NoRightAlign);
+        }
+
+        Vec2 arenaPos = Shadow::GetCursorScreenPos();
+        float arenaW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - arenaPos.x);
+        float arenaH = 210.0f;
+        Shadow::Dummy({ arenaW, arenaH });
+
+        const float margin = snk.headRadius + 10.0f;
+        if (!snk.initialized || static_cast<int>(snk.segments.size()) != snk.segmentCount) {
+            if (!snk.initialized) {
+                snk.headRelPos = { arenaW * 0.3f, arenaH * 0.5f };
+                snk.headingAngle = 0.0f;
+                snk.foodRelPos = { arenaW * 0.72f, arenaH * 0.45f };
+                snk.initialized = true;
+            }
+            snk.segments.resize(static_cast<size_t>(snk.segmentCount), snk.headRelPos);
+            float spacing = snk.headRadius * 1.15f;
+            for (size_t i = 1; i < snk.segments.size(); ++i) {
+                snk.segments[i] = { snk.segments[i - 1].x - spacing, snk.segments[i - 1].y };
+            }
+        }
+
+        if (dt > 0.0f) {
+            Vec2 targetRel = snk.foodRelPos;
+            if (snk.mode == 1) {
+                if (Shadow::IsMouseHovering(arenaPos, { arenaW, arenaH })) {
+                    targetRel = { Shadow::g_Ctx.MousePos.x - arenaPos.x, Shadow::g_Ctx.MousePos.y - arenaPos.y };
+                }
+                else {
+                    targetRel = {
+                        arenaW * 0.5f + std::cos(t * 1.1f) * (arenaW * 0.30f),
+                        arenaH * 0.5f + std::sin(t * 1.7f) * (arenaH * 0.30f)
+                    };
+                }
+            }
+            else if (snk.mode == 2) {
+                targetRel = {
+                    arenaW * 0.5f + std::sin(t * 1.4f) * (arenaW * 0.38f),
+                    arenaH * 0.5f + std::sin(t * 2.8f) * (arenaH * 0.34f)
+                };
+            }
+
+            if (snk.mode == 2) {
+                Vec2 prevHead = snk.headRelPos;
+                snk.headRelPos = targetRel;
+                float dx = snk.headRelPos.x - prevHead.x;
+                float dy = snk.headRelPos.y - prevHead.y;
+                if (dx * dx + dy * dy > 0.001f) {
+                    snk.headingAngle = std::atan2(dy, dx);
+                }
+            }
+            else {
+                float dx = targetRel.x - snk.headRelPos.x;
+                float dy = targetRel.y - snk.headRelPos.y;
+                float dist = std::sqrt(dx * dx + dy * dy);
+                if (dist > 1.0f) {
+                    float desiredAngle = std::atan2(dy, dx);
+                    float angleDiff = desiredAngle - snk.headingAngle;
+                    while (angleDiff > SHADOW_DEMO_PI) angleDiff -= SHADOW_DEMO_TAU;
+                    while (angleDiff < -SHADOW_DEMO_PI) angleDiff += SHADOW_DEMO_TAU;
+                    float maxTurn = 6.5f * dt;
+                    snk.headingAngle += std::clamp(angleDiff, -maxTurn, maxTurn);
+                }
+
+                snk.headRelPos.x += std::cos(snk.headingAngle) * snk.moveSpeed * dt;
+                snk.headRelPos.y += std::sin(snk.headingAngle) * snk.moveSpeed * dt;
+
+                if (snk.headRelPos.x < margin) {
+                    snk.headRelPos.x = margin;
+                    snk.headingAngle = SHADOW_DEMO_PI - snk.headingAngle;
+                }
+                else if (snk.headRelPos.x > arenaW - margin) {
+                    snk.headRelPos.x = arenaW - margin;
+                    snk.headingAngle = SHADOW_DEMO_PI - snk.headingAngle;
+                }
+                if (snk.headRelPos.y < margin) {
+                    snk.headRelPos.y = margin;
+                    snk.headingAngle = -snk.headingAngle;
+                }
+                else if (snk.headRelPos.y > arenaH - margin) {
+                    snk.headRelPos.y = arenaH - margin;
+                    snk.headingAngle = -snk.headingAngle;
+                }
+
+                if (snk.mode == 0) {
+                    float fdx = snk.foodRelPos.x - snk.headRelPos.x;
+                    float fdy = snk.foodRelPos.y - snk.headRelPos.y;
+                    if (fdx * fdx + fdy * fdy < (snk.headRadius + 10.0f) * (snk.headRadius + 10.0f)) {
+                        snk.eatenCount++;
+                        float safeW = std::max(40.0f, arenaW - margin * 2.0f);
+                        float safeH = std::max(40.0f, arenaH - margin * 2.0f);
+                        snk.foodRelPos = {
+                            margin + snk.NextRand01() * safeW,
+                            margin + snk.NextRand01() * safeH
+                        };
+                    }
+                }
+            }
+
+            snk.segments[0] = snk.headRelPos;
+            const float spacing = snk.headRadius * 1.15f;
+            for (size_t i = 1; i < snk.segments.size(); ++i) {
+                Vec2 prev = snk.segments[i - 1];
+                Vec2 cur = snk.segments[i];
+                float dx = cur.x - prev.x;
+                float dy = cur.y - prev.y;
+                float len = std::sqrt(dx * dx + dy * dy);
+                if (len > 0.0001f) {
+                    snk.segments[i] = {
+                        prev.x + (dx / len) * spacing,
+                        prev.y + (dy / len) * spacing
+                    };
+                }
+            }
+        }
+
+        if (!Shadow::IsRectVisible(arenaPos, { arenaW, arenaH })) return;
+
+        dl->AddRectFilled(arenaPos, { arenaW, arenaH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
+        DemoAddGrid(dl, arenaPos, { arenaW, arenaH }, 28.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.05f }), 1.0f);
+        dl->AddRect(arenaPos, { arenaW, arenaH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+
+        Shadow::PushClipRect(arenaPos, { arenaPos.x + arenaW, arenaPos.y + arenaH });
+
+        if (snk.mode == 0) {
+            Vec2 foodAbs = { arenaPos.x + snk.foodRelPos.x, arenaPos.y + snk.foodRelPos.y };
+            float pulse = 1.0f + 0.25f * std::sin(t * 6.0f);
+            dl->AddCircleFilled(foodAbs, 10.5f * pulse, Shadow::GetColor({ 1.0f, 0.78f, 0.15f, 0.22f }));
+            dl->AddCircleFilled(foodAbs, 5.5f * pulse, Shadow::GetColor({ 1.0f, 0.85f, 0.20f, 1.0f }));
+            dl->AddCircleFilled({ foodAbs.x - 1.5f, foodAbs.y - 1.5f }, 2.0f, Shadow::GetColor({ 1.0f, 1.0f, 0.85f, 0.9f }));
+
+            if (snk.showPathGuide) {
+                Vec2 headAbs = { arenaPos.x + snk.headRelPos.x, arenaPos.y + snk.headRelPos.y };
+                dl->AddLine(headAbs, foodAbs, Shadow::GetColor({ 1.0f, 0.85f, 0.2f, 0.20f }), 1.0f);
+            }
+        }
+        else if (snk.mode == 2 && snk.showPathGuide) {
+            Vec2 prevP = { arenaPos.x + arenaW * 0.5f, arenaPos.y + arenaH * 0.5f };
+            for (int k = 0; k <= 64; ++k) {
+                float ang = static_cast<float>(k) / 64.0f * SHADOW_DEMO_TAU;
+                Vec2 curP = {
+                    arenaPos.x + arenaW * 0.5f + std::sin(ang) * (arenaW * 0.38f),
+                    arenaPos.y + arenaH * 0.5f + std::sin(ang * 2.0f) * (arenaH * 0.34f)
+                };
+                if (k > 0) dl->AddLine(prevP, curP, Shadow::GetColor({ 0.4f, 0.8f, 1.0f, 0.16f }), 1.0f);
+                prevP = curP;
+            }
+        }
+
+        const int segN = static_cast<int>(snk.segments.size());
+        for (int i = segN - 1; i >= 0; --i) {
+            float u = (segN > 1) ? static_cast<float>(i) / static_cast<float>(segN - 1) : 0.0f;
+            float wave = 1.0f + 0.12f * std::sin(t * 7.0f - static_cast<float>(i) * 0.55f);
+            float rad = snk.headRadius * (1.0f - 0.58f * u) * wave;
+
+            Color col = Shadow::GetColor(snk.rainbowMode
+                ? DemoColorFromHSV(u * 0.75f - t * 0.22f, 0.85f, 1.0f - 0.18f * u, 0.96f)
+                : DemoLerpColor(snk.customHeadColor, snk.customTailColor, u));
+
+            Vec2 absC = { arenaPos.x + snk.segments[i].x, arenaPos.y + snk.segments[i].y };
+            if (i == 0) {
+                dl->AddCircleFilled(absC, rad + 3.5f, { col.r, col.g, col.b, col.a * 0.25f });
+            }
+            dl->AddCircleFilled(absC, rad, col);
+        }
+
+        if (!snk.segments.empty()) {
+            Vec2 headAbs = { arenaPos.x + snk.segments[0].x, arenaPos.y + snk.segments[0].y };
+            float fwdX = std::cos(snk.headingAngle);
+            float fwdY = std::sin(snk.headingAngle);
+            float sideX = -fwdY;
+            float sideY = fwdX;
+            float eyeFwd = snk.headRadius * 0.35f;
+            float eyeSide = snk.headRadius * 0.42f;
+            float eyeR = std::max(2.0f, snk.headRadius * 0.24f);
+
+            Vec2 eyeL = { headAbs.x + fwdX * eyeFwd + sideX * eyeSide, headAbs.y + fwdY * eyeFwd + sideY * eyeSide };
+            Vec2 eyeRPos = { headAbs.x + fwdX * eyeFwd - sideX * eyeSide, headAbs.y + fwdY * eyeFwd - sideY * eyeSide };
+            dl->AddCircleFilled(eyeL, eyeR, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }));
+            dl->AddCircleFilled(eyeRPos, eyeR, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }));
+            dl->AddCircleFilled({ eyeL.x + fwdX * 0.8f, eyeL.y + fwdY * 0.8f }, eyeR * 0.5f, Shadow::GetColor({ 0.05f, 0.05f, 0.1f, 1.f }));
+            dl->AddCircleFilled({ eyeRPos.x + fwdX * 0.8f, eyeRPos.y + fwdY * 0.8f }, eyeR * 0.5f, Shadow::GetColor({ 0.05f, 0.05f, 0.1f, 1.f }));
+        }
+
+        std::string hud = std::format("Mode: {} | Eaten: {} | Segments: {}",
+            snakeModes[snk.mode], snk.eatenCount, segN);
+        dl->AddText({ arenaPos.x + 10.f, arenaPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), hud);
+
+        Shadow::PopClipRect();
+    }
+
+    inline void RenderDrawListRadarParticlesClock(DrawListAnimDemoState& anim, float dt) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Vec2 rowPos = Shadow::GetCursorScreenPos();
+        float rowW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+        float rowH = 165.0f;
+        Shadow::Dummy({ rowW, rowH });
+
+        if (!anim.particles_initialized) {
+            anim.particles_initialized = true;
+            anim.particles.clear();
+            for (int i = 0; i < 36; ++i) {
+                float ang = static_cast<float>(i) * 0.7f;
+                float spd = 45.0f + static_cast<float>((i * 19) % 90);
+                anim.particles.push_back({
+                    { 30.0f + static_cast<float>((i * 23) % 120), 30.0f + static_cast<float>((i * 17) % 80) },
+                    { std::cos(ang) * spd, std::sin(ang) * spd },
+                    3.0f + static_cast<float>(i % 4),
+                    static_cast<float>(i) / 36.0f
+                    });
+            }
+        }
+
+        float colW = rowW / 3.0f;
+        float partBoxW = std::max(80.0f, colW - 8.0f);
+        if (dt > 0.0f) {
+            for (auto& pt : anim.particles) {
+                pt.vel.y += anim.particle_gravity * dt;
+                pt.relPos.x += pt.vel.x * anim.particle_speed * dt;
+                pt.relPos.y += pt.vel.y * anim.particle_speed * dt;
+                if (pt.relPos.x < pt.radius) { pt.relPos.x = pt.radius; pt.vel.x = std::abs(pt.vel.x); }
+                if (pt.relPos.x > partBoxW - pt.radius) { pt.relPos.x = partBoxW - pt.radius; pt.vel.x = -std::abs(pt.vel.x); }
+                if (pt.relPos.y < pt.radius) { pt.relPos.y = pt.radius; pt.vel.y = std::abs(pt.vel.y); }
+                if (pt.relPos.y > rowH - 26.0f - pt.radius) {
+                    pt.relPos.y = rowH - 26.0f - pt.radius;
+                    pt.vel.y = -std::abs(pt.vel.y) * 0.94f;
+                    if (std::abs(pt.vel.y) < 30.0f) pt.vel.y = -95.0f;
+                }
+            }
+        }
+
+        if (!Shadow::IsRectVisible(rowPos, { rowW, rowH })) return;
+
+        dl->AddRectFilled(rowPos, { rowW, rowH }, Shadow::GetColor({ 0.02f, 0.03f, 0.06f, 0.9f }), 6.0f);
+        dl->AddRect(rowPos, { rowW, rowH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+        Shadow::PushClipRect(rowPos, { rowPos.x + rowW, rowPos.y + rowH });
+
+        // 面板 A: 雷达扫描
+        {
+            Vec2 c = { rowPos.x + colW * 0.5f, rowPos.y + rowH * 0.5f - 8.0f };
+            float rMax = std::min(colW * 0.4f, rowH * 0.38f);
+            for (int ring = 1; ring <= 3; ++ring) {
+                DemoAddCircleOutline(dl, c, rMax * (static_cast<float>(ring) / 3.0f), Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.30f }), 32, 1.0f);
+            }
+            dl->AddLine({ c.x - rMax, c.y }, { c.x + rMax, c.y }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.25f }), 1.0f);
+            dl->AddLine({ c.x, c.y - rMax }, { c.x, c.y + rMax }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.25f }), 1.0f);
+
+            float sweepAng = t * 1.9f;
+            const int trailSlices = 14;
+            for (int sIdx = 0; sIdx < trailSlices; ++sIdx) {
+                float frac = static_cast<float>(sIdx) / static_cast<float>(trailSlices);
+                float a0 = sweepAng - (1.0f - frac) * 0.85f;
+                float a1 = a0 + 0.85f / static_cast<float>(trailSlices);
+                DemoAddPieSectorFilled(dl, c, rMax, a0, a1, Shadow::GetColor({ 0.15f, 0.95f, 0.45f, 0.24f * frac }), 2);
+            }
+            dl->AddLine(c, { c.x + std::cos(sweepAng) * rMax, c.y + std::sin(sweepAng) * rMax }, Shadow::GetColor({ 0.4f, 1.0f, 0.6f, 0.95f }), 2.0f);
+
+            const Vec2 blips[] = { { 0.45f, 0.65f },{ -0.55f, -0.35f },{ 0.25f, -0.72f },{ -0.30f, 0.55f } };
+            for (const auto& bp : blips) {
+                float bAng = std::atan2(bp.y, bp.x);
+                float diff = std::fmod(sweepAng - bAng + SHADOW_DEMO_TAU * 4.0f, SHADOW_DEMO_TAU);
+                float fade = std::clamp(1.0f - diff / 4.5f, 0.15f, 1.0f);
+                Vec2 p = { c.x + bp.x * rMax, c.y + bp.y * rMax };
+                dl->AddCircleFilled(p, 3.0f + fade * 2.0f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, fade }));
+            }
+            const char* lbl = "Radar Sweep";
+            dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        }
+
+        // 面板 B: 物理粒子弹跳盒
+        {
+            Vec2 bPos = { rowPos.x + colW + 4.0f, rowPos.y + 4.0f };
+            dl->AddRect(bPos, { partBoxW, rowH - 28.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.10f }), 1.0f, 4.0f);
+            for (const auto& pt : anim.particles) {
+                Color c = Shadow::GetColor(DemoColorFromHSV(pt.hue + t * 0.12f, 0.85f, 1.0f, 0.92f));
+                dl->AddCircleFilled({ bPos.x + pt.relPos.x, bPos.y + pt.relPos.y }, pt.radius, c);
+            }
+            const char* lbl = "Bouncing Particles";
+            dl->AddText({ bPos.x + partBoxW * 0.5f - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        }
+
+        // 面板 C: 实时模拟时钟
+        {
+            Vec2 c = { rowPos.x + colW * 2.5f, rowPos.y + rowH * 0.5f - 8.0f };
+            float rClock = std::min(colW * 0.4f, rowH * 0.38f);
+            dl->AddCircleFilled(c, rClock, Shadow::GetColor({ 0.08f, 0.12f, 0.20f, 0.85f }));
+            DemoAddCircleOutline(dl, c, rClock, Shadow::GetColor(Shadow::GuiCol_Border), 40, 2.0f);
+            for (int h = 0; h < 12; ++h) {
+                float ang = static_cast<float>(h) / 12.0f * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+                Vec2 p0 = { c.x + std::cos(ang) * (rClock - 7.0f), c.y + std::sin(ang) * (rClock - 7.0f) };
+                Vec2 p1 = { c.x + std::cos(ang) * (rClock - 2.0f), c.y + std::sin(ang) * (rClock - 2.0f) };
+                dl->AddLine(p0, p1, Shadow::GetColor(Shadow::GuiCol_TextHighlight), (h % 3 == 0) ? 2.2f : 1.2f);
+            }
+            float secA = (t / 60.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+            float minA = (t / 3600.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+            float hrA = (t / 43200.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+            dl->AddLine(c, { c.x + std::cos(hrA) * (rClock * 0.48f), c.y + std::sin(hrA) * (rClock * 0.48f) }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), 3.0f);
+            dl->AddLine(c, { c.x + std::cos(minA) * (rClock * 0.70f), c.y + std::sin(minA) * (rClock * 0.70f) }, Shadow::GetColor({ 0.45f, 0.85f, 1.0f, 1.0f }), 2.2f);
+            dl->AddLine(c, { c.x + std::cos(secA) * (rClock * 0.84f), c.y + std::sin(secA) * (rClock * 0.84f) }, Shadow::GetColor({ 1.0f, 0.35f, 0.35f, 1.0f }), 1.4f);
+            dl->AddCircleFilled(c, 3.5f, Shadow::GetColor({ 1.0f, 0.35f, 0.35f, 1.0f }));
+
+            const char* lbl = "Analog Clock";
+            dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        }
+
+        Shadow::PopClipRect();
+    }
+
+    inline void RenderDrawListBezierAndSpectrum(DrawListAnimDemoState& anim) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Shadow::Checkbox("Animate Control Points##BezAnim", &anim.bezier_animate_ctrl);
+        Shadow::SameLine(0.f, 18.f);
+        Shadow::Checkbox("De Casteljau Construction##BezDeC", &anim.bezier_show_decasteljau);
+        Shadow::Slider("Curve Thickness##BezThick", &anim.bezier_thickness, 1.0f, 6.0f, 0.5f);
+
+        static const std::vector<std::string> easingNames = {
+            "EaseInOut (0.42, 0.0, 0.58, 1.0)",
+            "EaseOutBack (0.34, 1.56, 0.64, 1.0)",
+            "FastInSlowOut (0.16, 1.0, 0.30, 1.0)",
+            "SymmetricS (0.85, 0.0, 0.15, 1.0)"
+        };
+        struct EasingDef { float x1, y1, x2, y2; };
+        static constexpr EasingDef easingDefs[] = {
+            { 0.42f, 0.00f, 0.58f, 1.00f },
+            { 0.34f, 1.56f, 0.64f, 1.00f },
+            { 0.16f, 1.00f, 0.30f, 1.00f },
+            { 0.85f, 0.00f, 0.15f, 1.00f }
+        };
+        Shadow::Combo("Easing Preset##BezEase", &anim.bezier_easing_preset, easingNames);
+
+        if (!anim.bezier_animate_ctrl) {
+            Shadow::Slider("Curve Parameter t##BezT", &anim.bezier_t_manual, 0.0f, 1.0f, 0.01f);
+        }
+
+        // 第一画布：De Casteljau 三次贝塞尔构造动画 + UI 节点连线信号脉冲流
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float cH = 185.0f;
+            Shadow::Dummy({ availW, cH });
+
+            if (Shadow::IsRectVisible(cPos, { availW, cH })) {
+                dl->AddRectFilled(cPos, { availW, cH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+                dl->AddRect(cPos, { availW, cH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + cH });
+
+                float halfW = availW * 0.5f;
+
+                // 左半区：Cubic Bezier + De Casteljau 算法实时插值线段与控制点动画
+                Vec2 p0 = { cPos.x + 22.f, cPos.y + cH - 30.f };
+                Vec2 p3 = { cPos.x + halfW - 22.f, cPos.y + 38.f };
+                float phase = anim.bezier_animate_ctrl ? t : 0.0f;
+                Vec2 p1 = { cPos.x + halfW * 0.28f + std::cos(phase * 1.35f) * 32.f, cPos.y + 32.f + std::sin(phase * 1.85f) * 18.f };
+                Vec2 p2 = { cPos.x + halfW * 0.72f + std::sin(phase * 1.55f) * 32.f, cPos.y + cH - 28.f + std::cos(phase * 1.25f) * 18.f };
+
+                dl->AddLine(p0, p1, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.22f }), 1.0f);
+                dl->AddLine(p1, p2, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.16f }), 1.0f);
+                dl->AddLine(p2, p3, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.22f }), 1.0f);
+
+                // 分段渐变绘制曲线本体
+                const int segs = 40;
+                Vec2 prevPt = p0;
+                for (int i = 1; i <= segs; ++i) {
+                    float u = static_cast<float>(i) / static_cast<float>(segs);
+                    Vec2 curPt = DemoEvalBezierCubic(p0, p1, p2, p3, u);
+                    Color segCol = Shadow::GetColor(DemoColorFromHSV(0.50f + u * 0.22f, 0.85f, 1.0f));
+                    dl->AddLine(prevPt, curPt, segCol, anim.bezier_thickness);
+                    prevPt = curPt;
+                }
+
+                float evalT = anim.bezier_animate_ctrl ? (0.5f + 0.5f * std::sin(t * 1.25f)) : anim.bezier_t_manual;
+                auto LerpPt = [](Vec2 a, Vec2 b, float u) -> Vec2 {
+                    return { a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u };
+                    };
+
+                if (anim.bezier_show_decasteljau) {
+                    Vec2 q0 = LerpPt(p0, p1, evalT);
+                    Vec2 q1 = LerpPt(p1, p2, evalT);
+                    Vec2 q2 = LerpPt(p2, p3, evalT);
+                    dl->AddLine(q0, q1, Shadow::GetColor({ 0.3f, 0.95f, 0.45f, 0.55f }), 1.4f);
+                    dl->AddLine(q1, q2, Shadow::GetColor({ 0.3f, 0.95f, 0.45f, 0.55f }), 1.4f);
+                    dl->AddCircleFilled(q0, 3.2f, Shadow::GetColor({ 0.3f, 0.95f, 0.45f, 0.9f }));
+                    dl->AddCircleFilled(q1, 3.2f, Shadow::GetColor({ 0.3f, 0.95f, 0.45f, 0.9f }));
+                    dl->AddCircleFilled(q2, 3.2f, Shadow::GetColor({ 0.3f, 0.95f, 0.45f, 0.9f }));
+
+                    Vec2 r0 = LerpPt(q0, q1, evalT);
+                    Vec2 r1 = LerpPt(q1, q2, evalT);
+                    dl->AddLine(r0, r1, Shadow::GetColor({ 1.0f, 0.85f, 0.2f, 0.80f }), 1.6f);
+                    dl->AddCircleFilled(r0, 3.5f, Shadow::GetColor({ 1.0f, 0.85f, 0.2f, 1.0f }));
+                    dl->AddCircleFilled(r1, 3.5f, Shadow::GetColor({ 1.0f, 0.85f, 0.2f, 1.0f }));
+                }
+
+                dl->AddCircleFilled(p0, 4.5f, Shadow::GetColor({ 0.3f, 1.0f, 0.45f, 1.0f }));
+                dl->AddCircleFilled(p1, 4.5f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
+                dl->AddCircleFilled(p2, 4.5f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
+                dl->AddCircleFilled(p3, 4.5f, Shadow::GetColor({ 0.3f, 1.0f, 0.45f, 1.0f }));
+
+                Vec2 ptOnCurve = DemoEvalBezierCubic(p0, p1, p2, p3, evalT);
+                dl->AddCircleFilled(ptOnCurve, 7.0f, Shadow::GetColor({ 1.0f, 0.3f, 0.45f, 0.30f }));
+                dl->AddCircleFilled(ptOnCurve, 4.5f, Shadow::GetColor({ 1.0f, 0.3f, 0.45f, 1.0f }));
+                dl->AddText({ cPos.x + 10.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight),
+                    std::format("De Casteljau Bezier (t={:.2f})", evalT));
+
+                // 右半区：UI 节点编辑器连线（Node-Graph Bezier Wires + 信号脉冲流）
+                dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+                float wireX0 = cPos.x + halfW + 24.f;
+                float wireX1 = cPos.x + availW - 24.f;
+                float wireSpan = std::max(40.f, wireX1 - wireX0);
+
+                // 左右端口节点小框
+                dl->AddRectFilled({ cPos.x + halfW + 10.f, cPos.y + 34.f }, { 16.f, cH - 46.f }, Shadow::GetColor({ 0.12f, 0.18f, 0.28f, 0.9f }), 4.0f);
+                dl->AddRectFilled({ wireX1 - 2.f, cPos.y + 34.f }, { 16.f, cH - 46.f }, Shadow::GetColor({ 0.12f, 0.18f, 0.28f, 0.9f }), 4.0f);
+
+                struct WireSpec { float yStartFrac, yEndFrac, hue, speed; };
+                const WireSpec wires[] = {
+                    { 0.30f, 0.78f, 0.54f, 0.55f },
+                    { 0.55f, 0.32f, 0.82f, 0.75f },
+                    { 0.80f, 0.56f, 0.14f, 0.42f }
+                };
+                for (int wIdx = 0; wIdx < 3; ++wIdx) {
+                    const auto& w = wires[wIdx];
+                    float yA = cPos.y + 24.f + (cH - 36.f) * w.yStartFrac;
+                    float yB = cPos.y + 24.f + (cH - 36.f) * w.yEndFrac + std::sin(phase * 1.4f + static_cast<float>(wIdx) * 1.8f) * 10.f;
+                    Vec2 wp0 = { wireX0, yA };
+                    Vec2 wp1 = { wireX0 + wireSpan * 0.52f, yA };
+                    Vec2 wp2 = { wireX1 - wireSpan * 0.52f, yB };
+                    Vec2 wp3 = { wireX1, yB };
+
+                    Color wireCol = Shadow::GetColor(DemoColorFromHSV(w.hue, 0.85f, 0.95f, 0.85f));
+                    DemoAddBezierCubic(dl, wp0, wp1, wp2, wp3, wireCol, anim.bezier_thickness, 32);
+                    dl->AddCircleFilled(wp0, 4.0f, wireCol);
+                    dl->AddCircleFilled(wp3, 4.0f, wireCol);
+
+                    // 沿贝塞尔连线流动的信号脉冲与拖尾
+                    float pulseT = std::fmod(t * w.speed + static_cast<float>(wIdx) * 0.33f, 1.0f);
+                    for (int tr = 4; tr >= 0; --tr) {
+                        float sampleT = std::clamp(pulseT - static_cast<float>(tr) * 0.028f, 0.0f, 1.0f);
+                        Vec2 sp = DemoEvalBezierCubic(wp0, wp1, wp2, wp3, sampleT);
+                        float alpha = (1.0f - static_cast<float>(tr) * 0.20f);
+                        float rad = 4.6f - static_cast<float>(tr) * 0.65f;
+                        dl->AddCircleFilled(sp, rad, Shadow::GetColor({ 1.0f, 1.0f, 1.0f, alpha }));
+                    }
+                }
+                dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Node-Graph Bezier Wires");
+
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // 第二画布：UI 缓动曲线 (cubic-bezier) 实时对比 + 频谱柱状图
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float cH = 165.0f;
+            Shadow::Dummy({ availW, cH });
+            if (!Shadow::IsRectVisible(cPos, { availW, cH })) return;
+
+            dl->AddRectFilled(cPos, { availW, cH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+            dl->AddRect(cPos, { availW, cH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+            Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + cH });
+
+            float halfW = availW * 0.5f;
+
+            // 左半区：UI cubic-bezier 缓动曲线与往复运动对比
+            {
+                const EasingDef& ed = easingDefs[std::clamp(anim.bezier_easing_preset, 0, 3)];
+                float boxSize = 86.0f;
+                float gx = cPos.x + 18.f;
+                float gy = cPos.y + 42.f;
+
+                dl->AddRect({ gx, gy }, { boxSize, boxSize }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.16f }), 1.0f);
+                dl->AddLine({ gx, gy + boxSize }, { gx + boxSize, gy }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.15f }), 1.0f);
+
+                Vec2 ep0 = { gx, gy + boxSize };
+                Vec2 ep1 = { gx + ed.x1 * boxSize, gy + (1.0f - ed.y1) * boxSize };
+                Vec2 ep2 = { gx + ed.x2 * boxSize, gy + (1.0f - ed.y2) * boxSize };
+                Vec2 ep3 = { gx + boxSize, gy };
+
+                dl->AddLine(ep0, ep1, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 0.45f }), 1.0f);
+                dl->AddLine(ep3, ep2, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 0.45f }), 1.0f);
+                DemoAddBezierCubic(dl, ep0, ep1, ep2, ep3, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 1.0f }), anim.bezier_thickness, 32);
+                dl->AddCircleFilled(ep1, 3.5f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
+                dl->AddCircleFilled(ep2, 3.5f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
+
+                // 往复时间推进（ping-pong）
+                float cycle = std::fmod(t * 0.55f, 2.0f);
+                float linT = (cycle <= 1.0f) ? cycle : (2.0f - cycle);
+                float easeY = DemoEvalCubicBezierEasingY(ed.x1, ed.y1, ed.x2, ed.y2, linT);
+
+                dl->AddCircleFilled({ gx + linT * boxSize, gy + (1.0f - easeY) * boxSize }, 4.5f, Shadow::GetColor({ 1.0f, 0.35f, 0.45f, 1.0f }));
+
+                // 轨道对比：顶部线性参考 vs 底部贝塞尔缓动球
+                float trackX0 = gx + boxSize + 20.f;
+                float trackW = std::max(40.f, (cPos.x + halfW - 14.f) - trackX0);
+                float linTrackY = gy + 26.f;
+                float easeTrackY = gy + 64.f;
+
+                dl->AddText({ trackX0, linTrackY - 18.f }, Shadow::GetColor(Shadow::GuiCol_TextDisabled), "Linear");
+                dl->AddLine({ trackX0, linTrackY }, { trackX0 + trackW, linTrackY }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 2.0f);
+                dl->AddCircleFilled({ trackX0 + linT * trackW, linTrackY }, 5.5f, Shadow::GetColor({ 0.7f, 0.75f, 0.82f, 0.9f }));
+
+                dl->AddText({ trackX0, easeTrackY - 18.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Bezier Easing");
+                dl->AddLine({ trackX0, easeTrackY }, { trackX0 + trackW, easeTrackY }, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 0.30f }), 2.0f);
+                dl->AddCircleFilled({ trackX0 + easeY * trackW, easeTrackY }, 6.5f, Shadow::GetColor({ 1.0f, 0.35f, 0.45f, 1.0f }));
+
+                dl->AddText({ cPos.x + 10.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Easing Curve Motion");
+            }
+
+            // 右半区：动画频谱柱状图
+            {
+                float specX0 = cPos.x + halfW + 14.f;
+                float specW = halfW - 28.f;
+                dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+
+                const int bars = 18;
+                float barSlot = specW / static_cast<float>(bars);
+                float barW = std::max(3.0f, barSlot - 3.0f);
+                for (int b = 0; b < bars; ++b) {
+                    float fb = static_cast<float>(b);
+                    float amp = 0.25f + 0.35f * (0.5f + 0.5f * std::sin(t * 4.5f + fb * 0.6f))
+                        + 0.30f * (0.5f + 0.5f * std::cos(t * 2.7f - fb * 0.9f));
+                    float bh = amp * (cH - 42.0f);
+                    float bx = specX0 + fb * barSlot;
+                    float by = cPos.y + cH - 12.0f - bh;
+                    Color bc = Shadow::GetColor(DemoColorFromHSV(0.58f - amp * 0.45f, 0.85f, 1.0f, 0.9f));
+                    dl->AddRectFilled({ bx, by }, { barW, bh }, bc, 2.0f, Shadow::ShadowDrawFlags_RoundCornersTop);
+                    dl->AddRectFilled({ bx, by - 4.0f }, { barW, 2.5f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.85f }));
+                }
+                dl->AddText({ specX0, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Animated Spectrum Bars");
+            }
+
+            Shadow::PopClipRect();
+        }
+    }
+
+    inline void RenderDrawListInteractiveCanvas(DrawListAnimDemoState& anim) {
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Shadow::ColorPicker("Brush Color##CanvCol", &anim.canvas_brush_color, Shadow::ShadowColorPickerFlags_NoRightAlign);
+        Shadow::SameLine(0.f, 18.f);
+        Shadow::Slider("Brush Size##CanvThk", &anim.canvas_brush_thickness, 1.0f, 14.0f, 0.5f, Shadow::ShadowSliderFlags_NoRightAlign, { 140.f, 0.f });
+
+        Shadow::Checkbox("Show Grid##CanvGrid", &anim.canvas_show_grid);
+        Shadow::SameLine();
+        Shadow::Checkbox("Snap to Grid (20px)##CanvSnap", &anim.canvas_snap_grid);
+        Shadow::SameLine();
+        if (Shadow::Button("Undo##CanvUndo") && !anim.canvas_strokes.empty()) {
+            anim.canvas_strokes.pop_back();
+        }
+        Shadow::SameLine();
+        if (Shadow::Button("Clear##CanvClear")) {
+            anim.canvas_strokes.clear();
+        }
+
+        Vec2 canvPos = Shadow::GetCursorScreenPos();
+        float availW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - canvPos.x);
+        float canvH = 200.0f;
+        Shadow::Dummy({ availW, canvH });
+
+        bool hovered = Shadow::IsMouseHovering(canvPos, { availW, canvH });
+        if (hovered && Shadow::g_Ctx.MouseDown) {
+            // 阻止拖拽画布时触发窗口整体移动
+            Shadow::g_Ctx.IsDragging = false;
+            Vec2 rel = { Shadow::g_Ctx.MousePos.x - canvPos.x, Shadow::g_Ctx.MousePos.y - canvPos.y };
+            if (anim.canvas_snap_grid) {
+                rel.x = std::round(rel.x / 20.0f) * 20.0f;
+                rel.y = std::round(rel.y / 20.0f) * 20.0f;
+            }
+            if (!anim.canvas_is_drawing) {
+                anim.canvas_is_drawing = true;
+                anim.canvas_strokes.push_back({ { rel }, anim.canvas_brush_color, anim.canvas_brush_thickness });
+            }
+            else if (!anim.canvas_strokes.empty()) {
+                auto& pts = anim.canvas_strokes.back().points;
+                if (pts.empty()) {
+                    pts.push_back(rel);
+                }
+                else {
+                    float dx = rel.x - pts.back().x;
+                    float dy = rel.y - pts.back().y;
+                    if (dx * dx + dy * dy >= 4.0f) {
+                        pts.push_back(rel);
+                    }
+                }
+            }
+        }
+        else if (!Shadow::g_Ctx.MouseDown) {
+            anim.canvas_is_drawing = false;
+        }
+
+        if (hovered && Shadow::g_Ctx.RightMouseClicked) {
+            if (!anim.canvas_strokes.empty()) {
+                anim.canvas_strokes.pop_back();
+            }
+        }
+
+        if (!Shadow::IsRectVisible(canvPos, { availW, canvH })) return;
+
+        dl->AddRectFilled(canvPos, { availW, canvH }, Shadow::GetColor({ 0.015f, 0.02f, 0.035f, 0.95f }), 6.0f);
+        if (anim.canvas_show_grid) {
+            DemoAddGrid(dl, canvPos, { availW, canvH }, 20.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.07f }), 1.0f);
+        }
+        dl->AddRect(canvPos, { availW, canvH }, Shadow::GetColor(hovered ? Shadow::GuiCol_TextHighlight : Shadow::GuiCol_Border), 1.0f, 6.0f);
+
+        Shadow::PushClipRect(canvPos, { canvPos.x + availW, canvPos.y + canvH });
+        for (const auto& stroke : anim.canvas_strokes) {
+            Color sCol = Shadow::GetColor(stroke.color);
+            if (stroke.points.size() == 1) {
+                dl->AddCircleFilled({ canvPos.x + stroke.points[0].x, canvPos.y + stroke.points[0].y }, stroke.thickness * 0.5f, sCol);
+            }
+            else {
+                for (size_t i = 1; i < stroke.points.size(); ++i) {
+                    Vec2 p0 = { canvPos.x + stroke.points[i - 1].x, canvPos.y + stroke.points[i - 1].y };
+                    Vec2 p1 = { canvPos.x + stroke.points[i].x, canvPos.y + stroke.points[i].y };
+                    dl->AddLine(p0, p1, sCol, stroke.thickness);
+                    dl->AddCircleFilled(p1, stroke.thickness * 0.48f, sCol);
+                }
+            }
+        }
+        dl->AddText({ canvPos.x + 10.f, canvPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextDisabled),
+            std::format("Drag Left-Mouse to Draw | Right-Click to Undo | Strokes: {}", anim.canvas_strokes.size()));
+        Shadow::PopClipRect();
+    }
+
+    inline void ShowDrawListAnimationsWindow() {
+        if (!g_DemoState.show_drawlist_anim_window) return;
+
+        auto& anim = g_DemoState.drawlist_anim;
+        const float dt = anim.anim_paused ? 0.0f : std::clamp(static_cast<float>(Shadow::g_Ctx.DeltaTime), 0.0f, 0.05f) * anim.anim_speed;
+        anim.anim_time += static_cast<double>(dt);
+
+        Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
+        Shadow::SetNextWindowPos({ screen_size.x * 0.48f, screen_size.y * 0.06f }, Shadow::ShadowCond_Once);
+        Shadow::SetNextWindowSize({ 680.0f, 700.0f }, Shadow::ShadowCond_Once);
+
+        if (Shadow::Begin("DrawList Animations & Canvas##DLAnimWindow")) {
+            Shadow::Checkbox("Pause Animations##DLAnimPause", &anim.anim_paused);
+            Shadow::SameLine(0.f, 20.f);
+            if (Shadow::Button("Close##DLAnimClose")) {
+                g_DemoState.show_drawlist_anim_window = false;
+            }
+            Shadow::Slider("Anim Speed##DLAnimSpd", &anim.anim_speed, 0.1f, 3.0f, 0.05f);
+            Shadow::Separator();
+
+            if (Shadow::TreeNode("1. Orbital Arcs & Spinners##DLAnimArcs", Shadow::ShadowTreeNodeFlags_DefaultOpen)) {
+                RenderDrawListOrbitalArcs(anim);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("2. Circle Snake Effect##DLAnimSnake", Shadow::ShadowTreeNodeFlags_DefaultOpen)) {
+                RenderDrawListSnakeEffect(anim, dt);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("3. Radar, Particles & Clock##DLAnimRadarClock")) {
+                RenderDrawListRadarParticlesClock(anim, dt);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("4. Bezier & Spectrum##DLCurves")) {
+                RenderDrawListBezierAndSpectrum(anim);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("5. Paint Canvas##DLCanvas")) {
+                RenderDrawListInteractiveCanvas(anim);
+            }
+            Shadow::TreePop();
+        }
+        Shadow::End();
+    }
 
     // ShowDemoWindow
     inline void ShowDemoWindow() {
@@ -163,6 +1164,8 @@ namespace Shadow {
 
                 // Page 1: All standard controls and full flag tests (with combined flag demos)
                 if (Shadow::BeginTabItem("Standard Controls")) {
+                    Shadow::Checkbox("Show DrawList Animations & Canvas Window##ToggleDLAnim", &g_DemoState.show_drawlist_anim_window);
+                    Shadow::HelpMarker("Opens a dedicated window with Orbital Arcs, Snake Effect, Radar/Particles/Clock, Bezier/Spectrum, and Interactive Paint Canvas.");
 
                     if (Shadow::TreeNode("Text Elements")) {
                         Shadow::Text("Standard Text");
@@ -1560,5 +2563,7 @@ namespace Shadow {
         }
         Shadow::End(); // Unconditional End
         Shadow::PopGamma(); // 弹出全局伽马值，恢复默认渲染状态
+
+        Shadow::ShowDrawListAnimationsWindow();
     }
 } // namespace Shadow
