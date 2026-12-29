@@ -83,29 +83,32 @@ namespace Shadow {
     }
 
     inline void DemoAddCircleOutline(ShadowDrawList* dl, Vec2 center, float radius, Color col, int segments = 32, float thickness = 1.5f) {
-        if (!dl || radius <= 0.0f || segments < 3) return;
+        if (!dl || radius <= 0.0f || segments < 3 || thickness <= 0.0f) return;
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments));
         for (int i = 0; i < segments; ++i) {
-            float a0 = (static_cast<float>(i) / static_cast<float>(segments)) * SHADOW_DEMO_TAU;
-            float a1 = (static_cast<float>(i + 1) / static_cast<float>(segments)) * SHADOW_DEMO_TAU;
-            Vec2 p0 = { center.x + std::cos(a0) * radius, center.y + std::sin(a0) * radius };
-            Vec2 p1 = { center.x + std::cos(a1) * radius, center.y + std::sin(a1) * radius };
-            dl->AddLine(p0, p1, col, thickness);
+            float a = (static_cast<float>(i) / static_cast<float>(segments)) * SHADOW_DEMO_TAU;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
         }
+        dl->AddPolyline(pts.data(), segments, col, thickness, ShadowDrawFlags_Closed);
     }
 
     inline void DemoAddArcOutline(ShadowDrawList* dl, Vec2 center, float radius, float startAngleRad, float endAngleRad, Color col, float thickness = 2.0f, int segments = 32) {
-        if (!dl || radius <= 0.0f || segments < 1) return;
+        if (!dl || radius <= 0.0f || segments < 1 || thickness <= 0.0f) return;
         float span = endAngleRad - startAngleRad;
         if (std::abs(span) < 0.0001f) return;
-        for (int i = 0; i < segments; ++i) {
-            float t0 = static_cast<float>(i) / static_cast<float>(segments);
-            float t1 = static_cast<float>(i + 1) / static_cast<float>(segments);
-            float a0 = startAngleRad + span * t0;
-            float a1 = startAngleRad + span * t1;
-            Vec2 p0 = { center.x + std::cos(a0) * radius, center.y + std::sin(a0) * radius };
-            Vec2 p1 = { center.x + std::cos(a1) * radius, center.y + std::sin(a1) * radius };
-            dl->AddLine(p0, p1, col, thickness);
+        if (std::abs(span) >= SHADOW_DEMO_TAU - 0.001f) {
+            DemoAddCircleOutline(dl, center, radius, col, std::max(segments, 3), thickness);
+            return;
         }
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 1);
+        for (int i = 0; i <= segments; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segments);
+            float a = startAngleRad + span * t;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
+        }
+        dl->AddPolyline(pts.data(), segments + 1, col, thickness, ShadowDrawFlags_None);
     }
 
     inline void DemoAddArcRibbonFilled(ShadowDrawList* dl, Vec2 center, float innerRadius, float outerRadius, float startAngleRad, float endAngleRad, Color col, int segments = 36, bool roundedCaps = false) {
@@ -113,26 +116,26 @@ namespace Shadow {
         float span = endAngleRad - startAngleRad;
         if (std::abs(span) < 0.0001f) return;
 
-        for (int i = 0; i < segments; ++i) {
-            float t0 = static_cast<float>(i) / static_cast<float>(segments);
-            float t1 = static_cast<float>(i + 1) / static_cast<float>(segments);
-            float a0 = startAngleRad + span * t0;
-            float a1 = startAngleRad + span * t1;
-
-            Vec2 in0 = { center.x + std::cos(a0) * innerRadius, center.y + std::sin(a0) * innerRadius };
-            Vec2 out0 = { center.x + std::cos(a0) * outerRadius, center.y + std::sin(a0) * outerRadius };
-            Vec2 in1 = { center.x + std::cos(a1) * innerRadius, center.y + std::sin(a1) * innerRadius };
-            Vec2 out1 = { center.x + std::cos(a1) * outerRadius, center.y + std::sin(a1) * outerRadius };
-
-            dl->AddTriangleFilled(in0, out0, out1, col);
-            dl->AddTriangleFilled(in0, out1, in1, col);
+        const float midR = (innerRadius + outerRadius) * 0.5f;
+        const float thickness = outerRadius - innerRadius;
+        if (std::abs(span) >= SHADOW_DEMO_TAU - 0.001f) {
+            DemoAddCircleOutline(dl, center, midR, col, std::max(segments, 3), thickness);
+            return;
         }
 
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 1);
+        for (int i = 0; i <= segments; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(segments);
+            float a = startAngleRad + span * t;
+            pts.push_back({ center.x + std::cos(a) * midR, center.y + std::sin(a) * midR });
+        }
+        dl->AddPolyline(pts.data(), segments + 1, col, thickness, ShadowDrawFlags_None);
+
         if (roundedCaps) {
-            float midR = (innerRadius + outerRadius) * 0.5f;
-            float capR = (outerRadius - innerRadius) * 0.5f;
-            dl->AddCircleFilled({ center.x + std::cos(startAngleRad) * midR, center.y + std::sin(startAngleRad) * midR }, capR, col);
-            dl->AddCircleFilled({ center.x + std::cos(endAngleRad) * midR, center.y + std::sin(endAngleRad) * midR }, capR, col);
+            float capR = thickness * 0.5f;
+            dl->AddCircleFilled(pts.front(), capR, col);
+            dl->AddCircleFilled(pts.back(), capR, col);
         }
     }
 
@@ -149,13 +152,7 @@ namespace Shadow {
     }
 
     inline Vec2 DemoEvalBezierCubic(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
-        float u = 1.0f - t;
-        float u2 = u * u;
-        float t2 = t * t;
-        return {
-            u2 * u * p0.x + 3.0f * u2 * t * p1.x + 3.0f * u * t2 * p2.x + t2 * t * p3.x,
-            u2 * u * p0.y + 3.0f * u2 * t * p1.y + 3.0f * u * t2 * p2.y + t2 * t * p3.y
-        };
+        return Shadow::EvalBezierCubic(p0, p1, p2, p3, t);
     }
 
     inline float DemoEvalCubicBezierEasingY(float x1, float y1, float x2, float y2, float targetX) noexcept {
@@ -174,15 +171,32 @@ namespace Shadow {
         return 3.0f * inv * inv * u * y1 + 3.0f * inv * u * u * y2 + u * u * u;
     }
 
-    inline void DemoAddBezierCubic(ShadowDrawList* dl, Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, Color col, float thickness = 2.0f, int segments = 32) {
-        if (!dl || segments < 1) return;
-        Vec2 prev = p0;
-        for (int i = 1; i <= segments; ++i) {
-            float t = static_cast<float>(i) / static_cast<float>(segments);
-            Vec2 cur = DemoEvalBezierCubic(p0, p1, p2, p3, t);
-            dl->AddLine(prev, cur, col, thickness);
-            prev = cur;
-        }
+    inline void DemoAddBezierCubic(ShadowDrawList* dl, Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, Color col, float thickness = 2.0f, int segments = 0) {
+        if (!dl) return;
+        dl->AddBezierCubic(p0, p1, p2, p3, col, thickness, segments);
+    }
+
+    inline Vec2 DemoEvalBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
+        return Shadow::EvalBezierQuadratic(p1, p2, p3, t);
+    }
+
+    inline void DemoAddBezierQuadratic(ShadowDrawList* dl, Vec2 p1, Vec2 p2, Vec2 p3, Color col, float thickness = 2.0f, int segments = 0, ShadowDrawFlags flags = ShadowDrawFlags_None) {
+        if (!dl) return;
+        dl->AddBezierQuadratic(p1, p2, p3, col, thickness, segments, flags);
+    }
+
+    inline float DemoSampleSpectrum(float t, float u, float intensity = 1.0f) noexcept {
+        // 模拟多频段音频能量：低频鼓点脉冲 + 中频旋律起伏 + 高频泛音抖动
+        const float bassBeat = std::pow(0.5f + 0.5f * std::sin(t * 3.1f), 3.0f);
+        const float bassEnvelope = std::exp(-u * 4.5f) * (0.35f + 0.65f * bassBeat);
+        const float midWave = (0.5f + 0.5f * std::sin(t * 4.6f - u * 11.0f)) *
+            (0.55f + 0.45f * std::cos(t * 2.3f + u * 7.5f)) *
+            (1.0f - 0.35f * u);
+        const float highRipple = (0.5f + 0.5f * std::sin(t * 9.8f + u * 29.0f)) *
+            (0.5f + 0.5f * std::cos(t * 6.4f - u * 17.0f)) *
+            (0.25f + 0.55f * u);
+        const float val = 0.08f + 0.48f * bassEnvelope + 0.34f * midWave + 0.22f * highRipple;
+        return std::clamp(val * intensity, 0.04f, 1.0f);
     }
 
     inline void DemoAddGrid(ShadowDrawList* dl, Vec2 pos, Vec2 size, float step, Color col, float thickness = 1.0f) {
@@ -234,23 +248,129 @@ namespace Shadow {
         }
     };
 
+    struct DemoAtcFlight {
+        uint32_t id = 0;
+        std::string flightNumber;
+        std::string callsign;
+        std::string airlineCode;
+        std::string aircraftType;
+        std::string origin;
+        std::string destination;
+        std::string squawk;
+        Vec2 posNm = { 0.f, 0.f };
+        float headingDeg = 0.0f;
+        float speedKts = 450.0f;
+        float targetSpeedKts = 450.0f;
+        int altitudeFt = 33000;
+        int assignedAltFt = 33000;
+        float verticalRateFpm = 0.0f;
+        int category = 0; // 0: Overflight, 1: Arrival, 2: Departure
+        bool alertConflict = false;
+        float labelAngleRad = -0.785f;
+        float spawnAge = 0.0f;
+        float trailTimer = 0.0f;
+        std::deque<Vec2> trailNm;
+    };
+
+    struct DemoAtcRadarState {
+        bool initialized = false;
+        float rangeNm = 80.0f;
+        float timeScale = 18.0f;
+        int targetFlights = 22;
+        bool showDataBlocks = true;
+        bool showTrails = true;
+        bool showAirways = true;
+        float sweepAngleDeg = 0.0f;
+        float spawnCooldown = 0.0f;
+        uint32_t nextFlightId = 1;
+        uint32_t spawnedTotal = 0;
+        uint32_t exitedTotal = 0;
+        uint32_t landedTotal = 0;
+        uint32_t rngState = 0x2468ACE1u;
+        std::vector<DemoAtcFlight> flights;
+        std::deque<std::string> eventLog;
+
+        float NextRand01() noexcept {
+            rngState ^= rngState << 13;
+            rngState ^= rngState >> 17;
+            rngState ^= rngState << 5;
+            return static_cast<float>(rngState & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+        }
+
+        int NextRandRange(int minVal, int maxVal) noexcept {
+            if (maxVal <= minVal) return minVal;
+            return minVal + static_cast<int>(NextRand01() * static_cast<float>(maxVal - minVal + 1));
+        }
+
+        void PushEvent(std::string msg) {
+            eventLog.push_front(std::move(msg));
+            while (eventLog.size() > 4) {
+                eventLog.pop_back();
+            }
+        }
+    };
+
+    struct DemoVortexParticle {
+        Vec2 relPos = { 0.f, 0.f };
+        Vec2 vel = { 0.f, 0.f };
+        float size = 2.5f;
+        float hue = 0.0f;
+    };
+
+    struct DemoFireworkRocket {
+        Vec2 relPos = { 0.f, 0.f };
+        Vec2 vel = { 0.f, 0.f };
+        float fuse = 1.0f;
+        float hue = 0.0f;
+        std::vector<Vec2> trail;
+    };
+
+    struct DemoFireworkSpark {
+        Vec2 relPos = { 0.f, 0.f };
+        Vec2 vel = { 0.f, 0.f };
+        float life = 1.0f;
+        float maxLife = 1.0f;
+        float hue = 0.0f;
+    };
+
+    struct DemoSwarmNode {
+        Vec2 relPos = { 0.f, 0.f };
+        Vec2 vel = { 0.f, 0.f };
+        float hue = 0.0f;
+    };
+
     struct DrawListAnimDemoState {
         bool anim_paused = false;
         float anim_speed = 1.0f;
         double anim_time = 0.0;
 
         DemoSnakeState snake;
+        DemoAtcRadarState atc;
 
         std::vector<DemoParticle> particles;
         bool particles_initialized = false;
         float particle_speed = 1.0f;
         float particle_gravity = 40.0f;
+        bool particle_mouse_interact = true;
+        bool particles_v2_init = false;
+        std::vector<DemoVortexParticle> vortex_particles;
+        std::vector<DemoFireworkRocket> fw_rockets;
+        std::vector<DemoFireworkSpark> fw_sparks;
+        float fw_spawn_timer = 0.0f;
+        std::vector<DemoSwarmNode> swarm_nodes;
+
+        bool clock_use_system_time = true;
+        bool clock_smooth_seconds = true;
 
         bool bezier_animate_ctrl = true;
         bool bezier_show_decasteljau = true;
         int bezier_easing_preset = 0;
         float bezier_t_manual = 0.5f;
         float bezier_thickness = 2.5f;
+
+        bool spectrum_mirror = true;
+        float spectrum_intensity = 1.0f;
+        int spectrum_bars = 24;
 
         std::vector<DemoCanvasStroke> canvas_strokes;
         bool canvas_is_drawing = false;
@@ -1002,128 +1122,1383 @@ namespace Shadow {
         Shadow::PopClipRect();
     }
 
-    inline void RenderDrawListRadarParticlesClock(DrawListAnimDemoState& anim, float dt) {
-        const float t = static_cast<float>(anim.anim_time);
-        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+    inline bool AtcHasCallsign(const DemoAtcRadarState& atc, std::string_view cs) noexcept {
+        for (const auto& f : atc.flights) {
+            if (f.callsign == cs) return true;
+        }
+        return false;
+    }
 
-        Vec2 rowPos = Shadow::GetCursorScreenPos();
-        float rowW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
-        float rowH = 165.0f;
-        Shadow::Dummy({ rowW, rowH });
+    inline bool AtcHasSquawk(const DemoAtcRadarState& atc, std::string_view sq) noexcept {
+        for (const auto& f : atc.flights) {
+            if (f.squawk == sq) return true;
+        }
+        return false;
+    }
 
-        if (!anim.particles_initialized) {
-            anim.particles_initialized = true;
-            anim.particles.clear();
-            for (int i = 0; i < 36; ++i) {
-                float ang = static_cast<float>(i) * 0.7f;
-                float spd = 45.0f + static_cast<float>((i * 19) % 90);
-                anim.particles.push_back({
-                    { 30.0f + static_cast<float>((i * 23) % 120), 30.0f + static_cast<float>((i * 17) % 80) },
-                    { std::cos(ang) * spd, std::sin(ang) * spd },
-                    3.0f + static_cast<float>(i % 4),
-                    static_cast<float>(i) / 36.0f
-                    });
+    inline std::string AtcGenerateSquawk(DemoAtcRadarState& atc) {
+        for (int attempt = 0; attempt < 32; ++attempt) {
+            int d0 = atc.NextRandRange(0, 7);
+            int d1 = atc.NextRandRange(0, 7);
+            int d2 = atc.NextRandRange(0, 7);
+            int d3 = atc.NextRandRange(0, 7);
+            std::string code = std::format("{}{}{}{}", d0, d1, d2, d3);
+            // 避开保留应答机代码（劫机/通讯故障/紧急/VFR/未分配/全零）
+            if (code == "7500" || code == "7600" || code == "7700" ||
+                code == "1200" || code == "2000" || code == "0000") {
+                continue;
+            }
+            if (!AtcHasSquawk(atc, code)) return code;
+        }
+        return "4217";
+    }
+
+    inline int AtcPickRvsmAltitude(DemoAtcRadarState& atc, float headingDeg, int maxCeilingFt, bool isTurboprop) noexcept {
+        const bool eastbound = (headingDeg >= 0.0f && headingDeg < 180.0f);
+        if (isTurboprop) {
+            static constexpr int oddLevels[] = { 17000, 19000, 21000, 23000, 25000 };
+            static constexpr int evenLevels[] = { 16000, 18000, 20000, 22000, 24000 };
+            const int* arr = eastbound ? oddLevels : evenLevels;
+            int chosen = arr[atc.NextRandRange(0, 4)];
+            return std::min(chosen, maxCeilingFt);
+        }
+        static constexpr int oddFl[] = { 29000, 31000, 33000, 35000, 37000, 39000, 41000 };
+        static constexpr int evenFl[] = { 28000, 30000, 32000, 34000, 36000, 38000, 40000 };
+        const int* arr = eastbound ? oddFl : evenFl;
+        std::vector<int> valid;
+        for (int i = 0; i < 7; ++i) {
+            if (arr[i] <= maxCeilingFt) valid.push_back(arr[i]);
+        }
+        if (valid.empty()) return eastbound ? 29000 : 28000;
+        return valid[static_cast<size_t>(atc.NextRandRange(0, static_cast<int>(valid.size()) - 1))];
+    }
+
+    inline float AtcTargetSpeedForAltitude(int altFt, float cruiseKts) noexcept {
+        // 10,000 ft 以下遵守民航 <= 250 kts 速度限制，以上平滑过渡到巡航真空速
+        if (altFt <= 10000) {
+            return std::min(cruiseKts, 245.0f);
+        }
+        if (altFt < 26000) {
+            const float u = static_cast<float>(altFt - 10000) / 16000.0f;
+            return std::min(cruiseKts, 250.0f + u * (cruiseKts - 250.0f));
+        }
+        return cruiseKts;
+    }
+
+    inline DemoAtcFlight AtcSpawnFlight(DemoAtcRadarState& atc, bool scatterInside = false) {
+        struct AirlineDef {
+            const char* iata;
+            const char* icao;
+            int numMin;
+            int numMax;
+            bool cargoOnly;
+        };
+        static constexpr AirlineDef airlines[] = {
+            { "NH", "ANA", 1,   999,  false },
+            { "JL", "JAL", 1,   999,  false },
+            { "CX", "CPA", 100, 899,  false },
+            { "SQ", "SIA", 1,   999,  false },
+            { "CA", "CCA", 100, 999,  false },
+            { "MU", "CES", 200, 799,  false },
+            { "CZ", "CSN", 300, 899,  false },
+            { "KE", "KAL", 1,   999,  false },
+            { "BR", "EVA", 1,   399,  false },
+            { "DL", "DAL", 1,   999,  false },
+            { "UA", "UAL", 1,   999,  false },
+            { "BA", "BAW", 1,   399,  false },
+            { "LH", "DLH", 100, 799,  false },
+            { "AF", "AFR", 100, 699,  false },
+            { "QF", "QFA", 1,   199,  false },
+            { "FX", "FDX", 5000,5999, true },
+            { "5X", "UPS", 1,   199,  true },
+            { "CV", "CLX", 600, 999,  true }
+        };
+
+        struct AircraftDef {
+            const char* type;
+            float minKts;
+            float maxKts;
+            int maxCeilingFt;
+            float climbFpm;
+            float descentFpm;
+            bool isCargo;
+            bool isTurboprop;
+        };
+        static constexpr AircraftDef fleet[] = {
+            { "A388", 470.f, 510.f, 41000, 1750.f, 2000.f, false, false },
+            { "B77W", 465.f, 505.f, 41000, 1950.f, 2200.f, false, false },
+            { "B789", 460.f, 496.f, 43000, 2200.f, 2300.f, false, false },
+            { "A359", 460.f, 498.f, 43000, 2200.f, 2300.f, false, false },
+            { "A333", 445.f, 476.f, 41000, 1800.f, 2100.f, false, false },
+            { "B738", 420.f, 458.f, 39000, 2250.f, 2350.f, false, false },
+            { "A321", 425.f, 460.f, 39000, 2100.f, 2250.f, false, false },
+            { "E190", 390.f, 435.f, 35000, 2000.f, 2150.f, false, false },
+            { "DH8D", 260.f, 325.f, 25000, 1400.f, 1600.f, false, true },
+            { "B77F", 465.f, 500.f, 41000, 1900.f, 2100.f, true,  false },
+            { "B748", 475.f, 515.f, 41000, 1800.f, 2100.f, true,  false },
+            { "MD11", 455.f, 485.f, 39000, 1700.f, 2000.f, true,  false }
+        };
+
+        static constexpr const char* airports[] = {
+            "RJBB", "VHHH", "WSSS", "ZSPD", "ZBAA", "RKSI", "RCTP",
+            "KLAX", "KSFO", "EGLL", "LFPG", "EDDF", "YSSY", "OMDB"
+        };
+        constexpr const char* hubAirport = "RJTT";
+
+        const AirlineDef& al = airlines[atc.NextRandRange(0, static_cast<int>(sizeof(airlines) / sizeof(airlines[0])) - 1)];
+
+        // 匹配符合航司性质的机型（货航只飞货机，客航只飞客机）
+        std::vector<int> acIndices;
+        for (int i = 0; i < static_cast<int>(sizeof(fleet) / sizeof(fleet[0])); ++i) {
+            if (al.cargoOnly == fleet[i].isCargo) acIndices.push_back(i);
+        }
+        const AircraftDef& ac = fleet[acIndices[static_cast<size_t>(atc.NextRandRange(0, static_cast<int>(acIndices.size()) - 1))]];
+
+        DemoAtcFlight f{};
+        f.id = atc.nextFlightId++;
+        f.airlineCode = al.icao;
+        f.aircraftType = ac.type;
+
+        for (int attempt = 0; attempt < 24; ++attempt) {
+            int fltNum = atc.NextRandRange(al.numMin, al.numMax);
+            std::string numStr = (fltNum < 100 && !al.cargoOnly) ? std::format("{:02}", fltNum) : std::format("{}", fltNum);
+            std::string cs = std::string(al.icao) + numStr;
+            if (!AtcHasCallsign(atc, cs)) {
+                f.flightNumber = std::string(al.iata) + numStr;
+                f.callsign = std::move(cs);
+                break;
             }
         }
+        if (f.callsign.empty()) {
+            std::string numStr = std::format("{}", atc.nextFlightId);
+            f.flightNumber = std::string(al.iata) + numStr;
+            f.callsign = std::string(al.icao) + numStr;
+        }
+        f.squawk = AtcGenerateSquawk(atc);
 
-        float colW = rowW / 3.0f;
-        float partBoxW = std::max(80.0f, colW - 8.0f);
-        if (dt > 0.0f) {
-            for (auto& pt : anim.particles) {
-                pt.vel.y += anim.particle_gravity * dt;
-                pt.relPos.x += pt.vel.x * anim.particle_speed * dt;
-                pt.relPos.y += pt.vel.y * anim.particle_speed * dt;
-                if (pt.relPos.x < pt.radius) { pt.relPos.x = pt.radius; pt.vel.x = std::abs(pt.vel.x); }
-                if (pt.relPos.x > partBoxW - pt.radius) { pt.relPos.x = partBoxW - pt.radius; pt.vel.x = -std::abs(pt.vel.x); }
-                if (pt.relPos.y < pt.radius) { pt.relPos.y = pt.radius; pt.vel.y = std::abs(pt.vel.y); }
-                if (pt.relPos.y > rowH - 26.0f - pt.radius) {
-                    pt.relPos.y = rowH - 26.0f - pt.radius;
-                    pt.vel.y = -std::abs(pt.vel.y) * 0.94f;
-                    if (std::abs(pt.vel.y) < 30.0f) pt.vel.y = -95.0f;
+        // 航线类别：55% 过境 / 25% 进近降落 / 20% 离场爬升
+        float catRoll = atc.NextRand01();
+        f.category = (catRoll < 0.55f) ? 0 : (catRoll < 0.80f ? 1 : 2);
+
+        const int apCount = static_cast<int>(sizeof(airports) / sizeof(airports[0]));
+        if (f.category == 1) {
+            f.origin = airports[atc.NextRandRange(0, apCount - 1)];
+            f.destination = hubAirport;
+        }
+        else if (f.category == 2) {
+            f.origin = hubAirport;
+            f.destination = airports[atc.NextRandRange(0, apCount - 1)];
+        }
+        else {
+            int oIdx = atc.NextRandRange(0, apCount - 1);
+            int dIdx = (oIdx + atc.NextRandRange(1, apCount - 1)) % apCount;
+            f.origin = airports[oIdx];
+            f.destination = airports[dIdx];
+        }
+
+        const float cruiseKts = ac.minKts + atc.NextRand01() * (ac.maxKts - ac.minKts);
+        const float entryDist = atc.rangeNm * 0.99f;
+        const float entryAng = atc.NextRand01() * SHADOW_DEMO_TAU;
+
+        if (f.category == 0) {
+            // 过境航班：从边界进入并穿过中心 70% 区域
+            Vec2 startNm = { std::sin(entryAng) * entryDist, -std::cos(entryAng) * entryDist };
+            float aimAng = atc.NextRand01() * SHADOW_DEMO_TAU;
+            float aimRad = atc.NextRand01() * (atc.rangeNm * 0.65f);
+            Vec2 aimNm = { std::sin(aimAng) * aimRad, -std::cos(aimAng) * aimRad };
+            float dx = aimNm.x - startNm.x;
+            float dy = aimNm.y - startNm.y;
+            f.headingDeg = std::fmod(std::atan2(dx, -dy) * (180.0f / SHADOW_DEMO_PI) + 360.0f, 360.0f);
+            if (scatterInside) {
+                float along = atc.NextRand01() * (atc.rangeNm * 1.45f);
+                float hRad = f.headingDeg * (SHADOW_DEMO_PI / 180.0f);
+                f.posNm = { startNm.x + std::sin(hRad) * along, startNm.y - std::cos(hRad) * along };
+                if (f.posNm.x * f.posNm.x + f.posNm.y * f.posNm.y > atc.rangeNm * atc.rangeNm * 0.92f) {
+                    f.posNm = startNm;
+                }
+            }
+            else {
+                f.posNm = startNm;
+            }
+            f.assignedAltFt = AtcPickRvsmAltitude(atc, f.headingDeg, ac.maxCeilingFt, ac.isTurboprop);
+            f.altitudeFt = f.assignedAltFt;
+            f.verticalRateFpm = 0.0f;
+            f.targetSpeedKts = cruiseKts;
+            f.speedKts = cruiseKts;
+        }
+        else if (f.category == 1) {
+            // 进近航班：朝向中心机场下降并逐渐减速
+            Vec2 startNm = { std::sin(entryAng) * entryDist, -std::cos(entryAng) * entryDist };
+            float dx = -startNm.x;
+            float dy = -startNm.y;
+            f.headingDeg = std::fmod(std::atan2(dx, -dy) * (180.0f / SHADOW_DEMO_PI) + 360.0f, 360.0f);
+            if (scatterInside) {
+                float frac = 0.25f + atc.NextRand01() * 0.70f;
+                f.posNm = { startNm.x * frac, startNm.y * frac };
+            }
+            else {
+                f.posNm = startNm;
+            }
+            float distNow = std::sqrt(f.posNm.x * f.posNm.x + f.posNm.y * f.posNm.y);
+            f.altitudeFt = std::clamp(static_cast<int>(std::round((distNow / atc.rangeNm) * 240.0f)) * 100, 4500, ac.maxCeilingFt);
+            f.assignedAltFt = 3000;
+            f.verticalRateFpm = -ac.descentFpm * (0.75f + atc.NextRand01() * 0.25f);
+            f.targetSpeedKts = AtcTargetSpeedForAltitude(f.altitudeFt, cruiseKts);
+            f.speedKts = f.targetSpeedKts;
+        }
+        else {
+            // 离场航班：从中心跑道轴线爬升离场
+            static constexpr float rwyHeadings[] = { 160.f, 340.f, 50.f, 230.f };
+            float baseHdg = rwyHeadings[atc.NextRandRange(0, 3)];
+            f.headingDeg = std::fmod(baseHdg + (atc.NextRand01() - 0.5f) * 38.0f + 360.0f, 360.0f);
+            float hRad = f.headingDeg * (SHADOW_DEMO_PI / 180.0f);
+            float initDist = scatterInside ? (4.0f + atc.NextRand01() * (atc.rangeNm * 0.72f)) : (3.0f + atc.NextRand01() * 3.0f);
+            f.posNm = { std::sin(hRad) * initDist, -std::cos(hRad) * initDist };
+            f.assignedAltFt = AtcPickRvsmAltitude(atc, f.headingDeg, ac.maxCeilingFt, ac.isTurboprop);
+            f.altitudeFt = std::clamp(static_cast<int>(std::round((initDist / atc.rangeNm) * 280.0f)) * 100 + 2500, 2800, f.assignedAltFt);
+            f.verticalRateFpm = (f.altitudeFt < f.assignedAltFt) ? (ac.climbFpm * (0.75f + atc.NextRand01() * 0.25f)) : 0.0f;
+            f.targetSpeedKts = AtcTargetSpeedForAltitude(f.altitudeFt, cruiseKts);
+            f.speedKts = f.targetSpeedKts;
+        }
+
+        // 数据标牌偏移到航向相反象限，减少遮挡轨迹线
+        float oppRad = (f.headingDeg + 150.0f) * (SHADOW_DEMO_PI / 180.0f);
+        f.labelAngleRad = std::atan2(-std::cos(oppRad), std::sin(oppRad));
+        f.spawnAge = scatterInside ? 2.0f : 0.0f;
+
+        if (scatterInside) {
+            float hRad = f.headingDeg * (SHADOW_DEMO_PI / 180.0f);
+            for (int k = 5; k >= 1; --k) {
+                float stepNm = (f.speedKts / 3600.0f) * 14.0f * static_cast<float>(k);
+                f.trailNm.push_back({ f.posNm.x - std::sin(hRad) * stepNm, f.posNm.y + std::cos(hRad) * stepNm });
+            }
+        }
+        return f;
+    }
+
+    inline void AtcUpdateSimulation(DemoAtcRadarState& atc, float dt) {
+        if (!atc.initialized) {
+            atc.initialized = true;
+            atc.flights.clear();
+            atc.eventLog.clear();
+            for (int i = 0; i < atc.targetFlights; ++i) {
+                atc.flights.push_back(AtcSpawnFlight(atc, true));
+            }
+            atc.PushEvent(std::format("SYS: ATC Sector initialized with {} tracks", atc.targetFlights));
+        }
+
+        if (dt <= 0.0f) return;
+
+        atc.sweepAngleDeg = std::fmod(atc.sweepAngleDeg + dt * 60.0f, 360.0f);
+
+        // 1. 更新航班运动、高度与速度逻辑
+        for (auto it = atc.flights.begin(); it != atc.flights.end(); ) {
+            auto& f = *it;
+            f.spawnAge += dt;
+
+            const float simDt = dt * atc.timeScale;
+            const float distNm = std::sqrt(f.posNm.x * f.posNm.x + f.posNm.y * f.posNm.y);
+
+            // 高度变化
+            if (f.altitudeFt < f.assignedAltFt) {
+                f.altitudeFt = std::min(f.assignedAltFt, f.altitudeFt + static_cast<int>(std::round(f.verticalRateFpm * (simDt / 60.0f))));
+                if (f.altitudeFt >= f.assignedAltFt) f.verticalRateFpm = 0.0f;
+            }
+            else if (f.altitudeFt > f.assignedAltFt) {
+                f.altitudeFt = std::max(f.assignedAltFt, f.altitudeFt + static_cast<int>(std::round(f.verticalRateFpm * (simDt / 60.0f))));
+                if (f.altitudeFt <= f.assignedAltFt) f.verticalRateFpm = 0.0f;
+            }
+
+            // 速度随高度层平滑调整
+            const float desiredCruise = (f.category == 1) ? std::min(f.targetSpeedKts, 480.0f) : f.targetSpeedKts;
+            float dynTargetSpd = AtcTargetSpeedForAltitude(f.altitudeFt, std::max(desiredCruise, f.speedKts));
+            if (f.category == 1) {
+                dynTargetSpd = std::min(dynTargetSpd, (distNm < 12.0f) ? 175.0f : ((distNm < 24.0f) ? 225.0f : dynTargetSpd));
+            }
+            const float spdDelta = dynTargetSpd - f.speedKts;
+            const float maxSpdStep = 2.8f * simDt;
+            f.speedKts += std::clamp(spdDelta, -maxSpdStep, maxSpdStep);
+
+            // 位置推进
+            const float hRad = f.headingDeg * (SHADOW_DEMO_PI / 180.0f);
+            const float stepNm = (f.speedKts / 3600.0f) * simDt;
+            f.posNm.x += std::sin(hRad) * stepNm;
+            f.posNm.y -= std::cos(hRad) * stepNm;
+
+            // 记录历史尾迹点
+            f.trailTimer += dt;
+            if (f.trailTimer >= 0.45f) {
+                f.trailTimer = 0.0f;
+                f.trailNm.push_back(f.posNm);
+                if (f.trailNm.size() > 6) f.trailNm.pop_front();
+            }
+
+            // 销毁判断：离开雷达范围 或 进近航班降落抵达终端
+            const float newDist = std::sqrt(f.posNm.x * f.posNm.x + f.posNm.y * f.posNm.y);
+            if (f.category == 1 && newDist < 3.6f && f.altitudeFt <= 4400) {
+                atc.landedTotal++;
+                atc.PushEvent(std::format("ARR: {} ({}) landed {}", f.callsign, f.aircraftType, f.destination));
+                it = atc.flights.erase(it);
+                continue;
+            }
+            if (newDist > atc.rangeNm * 1.04f) {
+                atc.exitedTotal++;
+                atc.PushEvent(std::format("OUT: {} exited sector ({:.0f}deg)", f.callsign, f.headingDeg));
+                it = atc.flights.erase(it);
+                continue;
+            }
+            ++it;
+        }
+
+        // 2. STCA 短期冲突告警检测（水平 < 5 NM 且 垂直 < 1000 ft，跳过机场终端近距区）
+        for (auto& f : atc.flights) f.alertConflict = false;
+        for (size_t i = 0; i < atc.flights.size(); ++i) {
+            auto& a = atc.flights[i];
+            float dA = a.posNm.x * a.posNm.x + a.posNm.y * a.posNm.y;
+            if (dA < 25.0f) continue;
+            for (size_t j = i + 1; j < atc.flights.size(); ++j) {
+                auto& b = atc.flights[j];
+                float dB = b.posNm.x * b.posNm.x + b.posNm.y * b.posNm.y;
+                if (dB < 25.0f) continue;
+                float dx = a.posNm.x - b.posNm.x;
+                float dy = a.posNm.y - b.posNm.y;
+                if (dx * dx + dy * dy < 25.0f && std::abs(a.altitudeFt - b.altitudeFt) < 1000) {
+                    a.alertConflict = true;
+                    b.alertConflict = true;
                 }
             }
         }
 
-        if (!Shadow::IsRectVisible(rowPos, { rowW, rowH })) return;
-
-        dl->AddRectFilled(rowPos, { rowW, rowH }, Shadow::GetColor({ 0.02f, 0.03f, 0.06f, 0.9f }), 6.0f);
-        dl->AddRect(rowPos, { rowW, rowH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
-        Shadow::PushClipRect(rowPos, { rowPos.x + rowW, rowPos.y + rowH });
-
-        // 面板 A: 雷达扫描
-        {
-            Vec2 c = { rowPos.x + colW * 0.5f, rowPos.y + rowH * 0.5f - 8.0f };
-            float rMax = std::min(colW * 0.4f, rowH * 0.38f);
-            for (int ring = 1; ring <= 3; ++ring) {
-                DemoAddCircleOutline(dl, c, rMax * (static_cast<float>(ring) / 3.0f), Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.30f }), 32, 1.0f);
-            }
-            dl->AddLine({ c.x - rMax, c.y }, { c.x + rMax, c.y }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.25f }), 1.0f);
-            dl->AddLine({ c.x, c.y - rMax }, { c.x, c.y + rMax }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.25f }), 1.0f);
-
-            float sweepAng = t * 1.9f;
-            const int trailSlices = 14;
-            for (int sIdx = 0; sIdx < trailSlices; ++sIdx) {
-                float frac = static_cast<float>(sIdx) / static_cast<float>(trailSlices);
-                float a0 = sweepAng - (1.0f - frac) * 0.85f;
-                float a1 = a0 + 0.85f / static_cast<float>(trailSlices);
-                DemoAddPieSectorFilled(dl, c, rMax, a0, a1, Shadow::GetColor({ 0.15f, 0.95f, 0.45f, 0.24f * frac }), 2);
-            }
-            dl->AddLine(c, { c.x + std::cos(sweepAng) * rMax, c.y + std::sin(sweepAng) * rMax }, Shadow::GetColor({ 0.4f, 1.0f, 0.6f, 0.95f }), 2.0f);
-
-            const Vec2 blips[] = { { 0.45f, 0.65f },{ -0.55f, -0.35f },{ 0.25f, -0.72f },{ -0.30f, 0.55f } };
-            for (const auto& bp : blips) {
-                float bAng = std::atan2(bp.y, bp.x);
-                float diff = std::fmod(sweepAng - bAng + SHADOW_DEMO_TAU * 4.0f, SHADOW_DEMO_TAU);
-                float fade = std::clamp(1.0f - diff / 4.5f, 0.15f, 1.0f);
-                Vec2 p = { c.x + bp.x * rMax, c.y + bp.y * rMax };
-                dl->AddCircleFilled(p, 3.0f + fade * 2.0f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, fade }));
-            }
-            const char* lbl = "Radar Sweep";
-            dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+        // 3. 自动补充新航班（平稳错峰生成）
+        if (static_cast<int>(atc.flights.size()) > atc.targetFlights) {
+            atc.flights.resize(static_cast<size_t>(atc.targetFlights));
         }
-
-        // 面板 B: 物理粒子弹跳盒
-        {
-            Vec2 bPos = { rowPos.x + colW + 4.0f, rowPos.y + 4.0f };
-            dl->AddRect(bPos, { partBoxW, rowH - 28.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.10f }), 1.0f, 4.0f);
-            for (const auto& pt : anim.particles) {
-                Color c = Shadow::GetColor(DemoColorFromHSV(pt.hue + t * 0.12f, 0.85f, 1.0f, 0.92f));
-                dl->AddCircleFilled({ bPos.x + pt.relPos.x, bPos.y + pt.relPos.y }, pt.radius, c);
+        if (static_cast<int>(atc.flights.size()) < atc.targetFlights) {
+            atc.spawnCooldown -= dt;
+            if (atc.spawnCooldown <= 0.0f) {
+                DemoAtcFlight nf = AtcSpawnFlight(atc, false);
+                atc.spawnedTotal++;
+                const char* tag = (nf.category == 1) ? "ARR" : (nf.category == 2 ? "DEP" : "OVF");
+                atc.PushEvent(std::format("NEW: {} {} {}-{} FL{:03}", tag, nf.callsign, nf.origin, nf.destination, nf.assignedAltFt / 100));
+                atc.flights.push_back(std::move(nf));
+                atc.spawnCooldown = 0.35f + atc.NextRand01() * 0.65f;
             }
-            const char* lbl = "Bouncing Particles";
-            dl->AddText({ bPos.x + partBoxW * 0.5f - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
         }
-
-        // 面板 C: 实时模拟时钟
-        {
-            Vec2 c = { rowPos.x + colW * 2.5f, rowPos.y + rowH * 0.5f - 8.0f };
-            float rClock = std::min(colW * 0.4f, rowH * 0.38f);
-            dl->AddCircleFilled(c, rClock, Shadow::GetColor({ 0.08f, 0.12f, 0.20f, 0.85f }));
-            DemoAddCircleOutline(dl, c, rClock, Shadow::GetColor(Shadow::GuiCol_Border), 40, 2.0f);
-            for (int h = 0; h < 12; ++h) {
-                float ang = static_cast<float>(h) / 12.0f * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
-                Vec2 p0 = { c.x + std::cos(ang) * (rClock - 7.0f), c.y + std::sin(ang) * (rClock - 7.0f) };
-                Vec2 p1 = { c.x + std::cos(ang) * (rClock - 2.0f), c.y + std::sin(ang) * (rClock - 2.0f) };
-                dl->AddLine(p0, p1, Shadow::GetColor(Shadow::GuiCol_TextHighlight), (h % 3 == 0) ? 2.2f : 1.2f);
-            }
-            float secA = (t / 60.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
-            float minA = (t / 3600.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
-            float hrA = (t / 43200.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
-            dl->AddLine(c, { c.x + std::cos(hrA) * (rClock * 0.48f), c.y + std::sin(hrA) * (rClock * 0.48f) }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), 3.0f);
-            dl->AddLine(c, { c.x + std::cos(minA) * (rClock * 0.70f), c.y + std::sin(minA) * (rClock * 0.70f) }, Shadow::GetColor({ 0.45f, 0.85f, 1.0f, 1.0f }), 2.2f);
-            dl->AddLine(c, { c.x + std::cos(secA) * (rClock * 0.84f), c.y + std::sin(secA) * (rClock * 0.84f) }, Shadow::GetColor({ 1.0f, 0.35f, 0.35f, 1.0f }), 1.4f);
-            dl->AddCircleFilled(c, 3.5f, Shadow::GetColor({ 1.0f, 0.35f, 0.35f, 1.0f }));
-
-            const char* lbl = "Analog Clock";
-            dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
-        }
-
-        Shadow::PopClipRect();
     }
 
-    inline void RenderDrawListBezierAndSpectrum(DrawListAnimDemoState& anim) {
+    inline void RenderDrawListRadars(DrawListAnimDemoState& anim, float dt) {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        // 顶部画布：3 种经典雷达样式
+        {
+            Vec2 rowPos = Shadow::GetCursorScreenPos();
+            float rowW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+            float rowH = 175.0f;
+            Shadow::Dummy({ rowW, rowH });
+
+            if (Shadow::IsRectVisible(rowPos, { rowW, rowH })) {
+                dl->AddRectFilled(rowPos, { rowW, rowH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
+                dl->AddRect(rowPos, { rowW, rowH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(rowPos, { rowPos.x + rowW, rowPos.y + rowH });
+
+                float colW = rowW / 3.0f;
+
+                // 样式 A: 经典军用绿 PPI 扫描雷达
+                {
+                    Vec2 c = { rowPos.x + colW * 0.5f, rowPos.y + rowH * 0.5f - 8.0f };
+                    float rMax = std::min(colW * 0.39f, rowH * 0.37f);
+                    for (int ring = 1; ring <= 3; ++ring) {
+                        DemoAddCircleOutline(dl, c, rMax * (static_cast<float>(ring) / 3.0f), Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.30f }), 32, 1.0f);
+                    }
+                    dl->AddLine({ c.x - rMax, c.y }, { c.x + rMax, c.y }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.22f }), 1.0f);
+                    dl->AddLine({ c.x, c.y - rMax }, { c.x, c.y + rMax }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.22f }), 1.0f);
+                    for (int k = 0; k < 12; ++k) {
+                        float a = static_cast<float>(k) / 12.0f * SHADOW_DEMO_TAU;
+                        dl->AddLine({ c.x + std::cos(a) * (rMax - 4.f), c.y + std::sin(a) * (rMax - 4.f) },
+                            { c.x + std::cos(a) * rMax, c.y + std::sin(a) * rMax }, Shadow::GetColor({ 0.2f, 0.9f, 0.5f, 0.45f }), 1.0f);
+                    }
+
+                    float sweepAng = t * 1.9f;
+                    const int trailSlices = 14;
+                    for (int sIdx = 0; sIdx < trailSlices; ++sIdx) {
+                        float frac = static_cast<float>(sIdx) / static_cast<float>(trailSlices);
+                        float a0 = sweepAng - (1.0f - frac) * 0.85f;
+                        float a1 = a0 + 0.85f / static_cast<float>(trailSlices);
+                        DemoAddPieSectorFilled(dl, c, rMax, a0, a1, Shadow::GetColor({ 0.15f, 0.95f, 0.45f, 0.24f * frac }), 1);
+                    }
+                    dl->AddLine(c, { c.x + std::cos(sweepAng) * rMax, c.y + std::sin(sweepAng) * rMax }, Shadow::GetColor({ 0.4f, 1.0f, 0.6f, 0.95f }), 2.0f);
+
+                    const Vec2 blips[] = { { 0.45f, 0.65f },{ -0.55f, -0.35f },{ 0.25f, -0.72f },{ -0.30f, 0.55f },{ 0.68f, -0.18f } };
+                    for (const auto& bp : blips) {
+                        float bAng = std::atan2(bp.y, bp.x);
+                        float diff = std::fmod(sweepAng - bAng + SHADOW_DEMO_TAU * 4.0f, SHADOW_DEMO_TAU);
+                        float fade = std::clamp(1.0f - diff / 4.5f, 0.12f, 1.0f);
+                        Vec2 p = { c.x + bp.x * rMax, c.y + bp.y * rMax };
+                        if (fade > 0.65f) {
+                            DemoAddCircleOutline(dl, p, 4.5f + (1.0f - fade) * 8.0f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, (fade - 0.6f) * 1.4f }), 12, 1.0f);
+                        }
+                        dl->AddCircleFilled(p, 2.6f + fade * 1.8f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, fade }));
+                    }
+                    const char* lbl = "Military PPI Scope";
+                    dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+                }
+
+                // 样式 B: 多普勒气象扇区扫描雷达
+                {
+                    Vec2 c = { rowPos.x + colW * 1.5f, rowPos.y + rowH - 36.0f };
+                    float rMax = std::min(colW * 0.44f, rowH * 0.66f);
+                    float leftAng = -SHADOW_DEMO_PI * 0.5f - 0.92f;
+                    float rightAng = -SHADOW_DEMO_PI * 0.5f + 0.92f;
+
+                    for (int ring = 1; ring <= 3; ++ring) {
+                        DemoAddArcOutline(dl, c, rMax * (static_cast<float>(ring) / 3.0f), leftAng, rightAng, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.30f }), 1.0f, 20);
+                    }
+                    dl->AddLine(c, { c.x + std::cos(leftAng) * rMax, c.y + std::sin(leftAng) * rMax }, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.35f }), 1.0f);
+                    dl->AddLine(c, { c.x + std::cos(rightAng) * rMax, c.y + std::sin(rightAng) * rMax }, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.35f }), 1.0f);
+
+                    float scanAng = -SHADOW_DEMO_PI * 0.5f + std::sin(t * 1.55f) * 0.90f;
+                    DemoAddPieSectorFilled(dl, c, rMax, scanAng - 0.14f, scanAng + 0.14f, Shadow::GetColor({ 0.30f, 0.85f, 1.0f, 0.14f }), 2);
+                    dl->AddLine(c, { c.x + std::cos(scanAng) * rMax, c.y + std::sin(scanAng) * rMax }, Shadow::GetColor({ 0.55f, 0.95f, 1.0f, 0.92f }), 1.8f);
+
+                    // 缓慢移动的多普勒降水回波云团
+                    struct CellSpec { float ox, oy, spd, rad; };
+                    const CellSpec cells[] = {
+                        { -0.28f, -0.58f,  0.18f, 18.0f },
+                        { 0.22f, -0.72f, -0.14f, 15.0f },
+                        { 0.02f, -0.42f,  0.11f, 12.0f }
+                    };
+                    for (const auto& cell : cells) {
+                        float driftX = std::sin(t * cell.spd) * 14.0f;
+                        Vec2 sp = { c.x + cell.ox * rMax + driftX, c.y + cell.oy * rMax };
+                        float angCell = std::atan2(sp.y - c.y, sp.x - c.x);
+                        float lit = std::clamp(1.0f - std::abs(angCell - scanAng) / 0.85f, 0.30f, 1.0f);
+                        dl->AddCircleFilled(sp, cell.rad, Shadow::GetColor({ 0.15f, 0.78f, 0.45f, 0.28f * lit }));
+                        dl->AddCircleFilled(sp, cell.rad * 0.65f, Shadow::GetColor({ 0.98f, 0.82f, 0.18f, 0.42f * lit }));
+                        dl->AddCircleFilled(sp, cell.rad * 0.32f, Shadow::GetColor({ 1.0f, 0.25f, 0.25f, 0.58f * lit }));
+                    }
+
+                    const char* lbl = "Doppler Weather Sector";
+                    dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+                }
+
+                // 样式 C: 战术极坐标敌我识别雷达 (IFF)
+                {
+                    Vec2 c = { rowPos.x + colW * 2.5f, rowPos.y + rowH * 0.5f - 8.0f };
+                    float rMax = std::min(colW * 0.39f, rowH * 0.37f);
+                    DemoAddCircleOutline(dl, c, rMax, Shadow::GetColor({ 1.0f, 0.58f, 0.18f, 0.55f }), 32, 1.5f);
+                    DemoAddCircleOutline(dl, c, rMax * 0.62f, Shadow::GetColor({ 1.0f, 0.58f, 0.18f, 0.28f }), 24, 1.0f);
+
+                    float pulse = std::fmod(t * 0.7f, 1.0f);
+                    DemoAddCircleOutline(dl, c, rMax * pulse, Shadow::GetColor({ 1.0f, 0.35f, 0.25f, (1.0f - pulse) * 0.45f }), 28, 1.2f);
+                    DemoAddArcOutline(dl, c, rMax * 0.82f, t * 2.2f, t * 2.2f + 1.35f, Shadow::GetColor({ 1.0f, 0.65f, 0.20f, 0.85f }), 2.2f, 16);
+                    DemoAddArcOutline(dl, c, rMax * 0.82f, -t * 1.7f + 2.0f, -t * 1.7f + 3.1f, Shadow::GetColor({ 0.30f, 0.85f, 1.0f, 0.75f }), 1.8f, 14);
+
+                    // 己方中心三角
+                    dl->AddTriangleFilled({ c.x, c.y - 5.f }, { c.x - 4.f, c.y + 4.f }, { c.x + 4.f, c.y + 4.f }, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 1.0f }));
+
+                    // 敌对锁定目标
+                    Vec2 foe = { c.x + std::cos(t * 0.65f) * (rMax * 0.56f), c.y + std::sin(t * 0.90f) * (rMax * 0.46f) };
+                    dl->AddTriangleFilled({ foe.x, foe.y - 4.f }, { foe.x + 4.f, foe.y + 3.f }, { foe.x - 4.f, foe.y + 3.f }, Shadow::GetColor({ 1.0f, 0.25f, 0.28f, 1.0f }));
+                    dl->AddRect({ foe.x - 7.f, foe.y - 7.f }, { 14.f, 14.f }, Shadow::GetColor({ 1.0f, 0.32f, 0.32f, 0.85f }), 1.2f);
+
+                    // 友方目标
+                    Vec2 ally1 = { c.x + std::cos(-t * 0.45f + 1.8f) * (rMax * 0.70f), c.y + std::sin(-t * 0.45f + 1.8f) * (rMax * 0.70f) };
+                    dl->AddCircleFilled(ally1, 3.2f, Shadow::GetColor({ 0.25f, 0.92f, 1.0f, 1.0f }));
+                    Vec2 neut = { c.x + std::cos(t * 0.35f + 3.8f) * (rMax * 0.42f), c.y + std::sin(t * 0.35f + 3.8f) * (rMax * 0.42f) };
+                    dl->AddRectFilled({ neut.x - 2.5f, neut.y - 2.5f }, { 5.f, 5.f }, Shadow::GetColor({ 1.0f, 0.82f, 0.22f, 0.95f }));
+
+                    const char* lbl = "Tactical IFF Polar";
+                    dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+                }
+
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // ATC 空管雷达控制栏与超大自适应雷达画布
+        auto& atc = anim.atc;
+        AtcUpdateSimulation(atc, dt);
+
+        Shadow::Text("ATC Airspace Scope Controls:");
+        Shadow::Slider("Sim Speed (x)##AtcSpd", &atc.timeScale, 1.0f, 60.0f, 1.0f);
+        Shadow::Slider("Radar Range (NM)##AtcRng", &atc.rangeNm, 40.0f, 160.0f, 10.0f);
+        float tgtF = static_cast<float>(atc.targetFlights);
+        Shadow::Slider("Target Tracks##AtcTgt", &tgtF, 8.0f, 36.0f, 1.0f);
+        atc.targetFlights = std::clamp(static_cast<int>(std::round(tgtF)), 8, 36);
+
+        Shadow::Checkbox("Data Blocks##AtcBlk", &atc.showDataBlocks);
+        Shadow::SameLine(0.f, 14.f);
+        Shadow::Checkbox("History Trails##AtcTrl", &atc.showTrails);
+        Shadow::SameLine(0.f, 14.f);
+        Shadow::Checkbox("Airways & Fixes##AtcAw", &atc.showAirways);
+        Shadow::SameLine(0.f, 14.f);
+        if (Shadow::Button("Reset Traffic##AtcRst")) {
+            atc.initialized = false;
+            atc.spawnedTotal = 0;
+            atc.exitedTotal = 0;
+            atc.landedTotal = 0;
+            AtcUpdateSimulation(atc, 0.0f);
+        }
+
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(380.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            // 随窗口高度动态放大，确保呈现大型全景 ATC 管制雷达视野
+            float atcH = std::clamp(Shadow::g_Ctx.WindowSize.y - 120.0f, 440.0f, 820.0f);
+            Shadow::Dummy({ availW, atcH });
+
+            if (!Shadow::IsRectVisible(cPos, { availW, atcH })) return;
+
+            dl->AddRectFilled(cPos, { availW, atcH }, Shadow::GetColor({ 0.010f, 0.018f, 0.028f, 0.96f }), 6.0f);
+            dl->AddRect(cPos, { availW, atcH }, Shadow::GetColor({ 0.14f, 0.42f, 0.36f, 0.85f }), 1.2f, 6.0f);
+            Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + atcH });
+
+            Vec2 center = { cPos.x + availW * 0.5f, cPos.y + atcH * 0.5f };
+            float radarR = std::min(availW * 0.47f, (atcH - 76.0f) * 0.49f);
+            float pxPerNm = radarR / atc.rangeNm;
+
+            auto NmToScreen = [&](Vec2 nm) -> Vec2 {
+                return { center.x + nm.x * pxPerNm, center.y + nm.y * pxPerNm };
+                };
+
+            // 1. 雷达底盘范围圈与方位刻度盘
+            dl->AddCircleFilled(center, radarR, Shadow::GetColor({ 0.012f, 0.028f, 0.032f, 0.92f }));
+            for (int rIdx = 1; rIdx <= 4; ++rIdx) {
+                float frac = static_cast<float>(rIdx) * 0.25f;
+                float ringR = radarR * frac;
+                DemoAddCircleOutline(dl, center, ringR, Shadow::GetColor({ 0.16f, 0.58f, 0.45f, rIdx == 4 ? 0.55f : 0.22f }), 64, rIdx == 4 ? 1.5f : 1.0f);
+                std::string rTxt = std::format("{:.0f}", atc.rangeNm * frac);
+                dl->AddText({ center.x + 4.f, center.y - ringR + 3.f }, Shadow::GetColor({ 0.28f, 0.72f, 0.58f, 0.55f }), rTxt);
+            }
+
+            // 十字基准线
+            dl->AddLine({ center.x - radarR, center.y }, { center.x + radarR, center.y }, Shadow::GetColor({ 0.16f, 0.52f, 0.42f, 0.16f }), 1.0f);
+            dl->AddLine({ center.x, center.y - radarR }, { center.x, center.y + radarR }, Shadow::GetColor({ 0.16f, 0.52f, 0.42f, 0.16f }), 1.0f);
+
+            // 方位刻度（每 10°，每 30° 标注航向）
+            for (int deg = 0; deg < 360; deg += 10) {
+                float rad = static_cast<float>(deg) * (SHADOW_DEMO_PI / 180.0f);
+                float sx = std::sin(rad);
+                float sy = -std::cos(rad);
+                bool major = (deg % 30 == 0);
+                float tickIn = major ? (radarR - 9.f) : (radarR - 4.f);
+                dl->AddLine({ center.x + sx * tickIn, center.y + sy * tickIn },
+                    { center.x + sx * radarR, center.y + sy * radarR },
+                    Shadow::GetColor({ 0.25f, 0.78f, 0.62f, major ? 0.62f : 0.30f }), 1.0f);
+                if (major) {
+                    std::string degStr = (deg == 0) ? "360" : std::format("{:03}", deg);
+                    Vec2 ds = Shadow::MeasureTextSize(degStr);
+                    dl->AddText({ center.x + sx * (radarR + 13.f) - ds.x * 0.5f, center.y + sy * (radarR + 13.f) - ds.y * 0.5f },
+                        Shadow::GetColor({ 0.38f, 0.85f, 0.70f, 0.75f }), degStr);
+                }
+            }
+
+            // 2. 航路与航路点 (Airways & Fixes)
+            if (atc.showAirways) {
+                struct FixDef { const char* name; float nx; float ny; };
+                static constexpr FixDef fixes[] = {
+                    { "ALPHA",  -0.48f, -0.45f },
+                    { "BRAVO",   0.46f, -0.38f },
+                    { "DELTA",   0.52f,  0.34f },
+                    { "ECHO",   -0.42f,  0.46f },
+                    { "HOTEL",   0.00f, -0.68f },
+                    { "SIERRA",  0.06f,  0.66f },
+                    { "TANGO",  -0.68f,  0.02f },
+                    { "ZULU",    0.66f, -0.02f }
+                };
+                static constexpr int links[][2] = {
+                    { 0, 4 },{ 4, 1 },{ 1, 7 },{ 7, 2 },
+                    { 2, 5 },{ 5, 3 },{ 3, 6 },{ 6, 0 },
+                    { 0, 2 },{ 1, 3 }
+                };
+                const Color awCol = Shadow::GetColor({ 0.18f, 0.45f, 0.56f, 0.25f });
+                for (const auto& lk : links) {
+                    Vec2 pA = { center.x + fixes[lk[0]].nx * radarR, center.y + fixes[lk[0]].ny * radarR };
+                    Vec2 pB = { center.x + fixes[lk[1]].nx * radarR, center.y + fixes[lk[1]].ny * radarR };
+                    dl->AddLine(pA, pB, awCol, 1.0f);
+                }
+                const Color fixCol = Shadow::GetColor({ 0.35f, 0.70f, 0.78f, 0.50f });
+                for (const auto& fx : fixes) {
+                    Vec2 fp = { center.x + fx.nx * radarR, center.y + fx.ny * radarR };
+                    dl->AddTriangle({ fp.x, fp.y - 3.5f }, { fp.x + 3.2f, fp.y + 2.5f }, { fp.x - 3.2f, fp.y + 2.5f }, fixCol, 1.0f);
+                    dl->AddText({ fp.x + 5.f, fp.y - 5.f }, Shadow::GetColor({ 0.35f, 0.68f, 0.76f, 0.45f }), fx.name);
+                }
+            }
+
+            // 中心枢纽机场跑道示意 (RJTT)
+            {
+                dl->AddLine({ center.x - 9.f, center.y - 5.f }, { center.x + 9.f, center.y + 5.f }, Shadow::GetColor({ 0.65f, 0.92f, 0.85f, 0.80f }), 2.0f);
+                dl->AddLine({ center.x - 6.f, center.y + 7.f }, { center.x + 6.f, center.y - 7.f }, Shadow::GetColor({ 0.65f, 0.92f, 0.85f, 0.80f }), 2.0f);
+                dl->AddText({ center.x + 10.f, center.y + 6.f }, Shadow::GetColor({ 0.55f, 0.95f, 0.82f, 0.72f }), "RJTT");
+            }
+
+            // 3. 缓慢扫描线余辉
+            {
+                float swRad = (atc.sweepAngleDeg - 90.0f) * (SHADOW_DEMO_PI / 180.0f);
+                DemoAddPieSectorFilled(dl, center, radarR, swRad - 0.32f, swRad, Shadow::GetColor({ 0.14f, 0.88f, 0.58f, 0.08f }), 2);
+                dl->AddLine(center, { center.x + std::cos(swRad) * radarR, center.y + std::sin(swRad) * radarR },
+                    Shadow::GetColor({ 0.25f, 0.95f, 0.68f, 0.35f }), 1.2f);
+            }
+
+            // 4. 绘制所有动态航班目标、历史尾迹、速度预测矢量与数据标牌
+            int cntOvf = 0, cntArr = 0, cntDep = 0, cntStca = 0;
+            const DemoAtcFlight* hoveredFlight = nullptr;
+            float bestHoverDistSq = 18.0f * 18.0f;
+            const bool insideScope = Shadow::IsMouseHovering(cPos, { availW, atcH });
+
+            for (const auto& f : atc.flights) {
+                if (f.category == 0) cntOvf++;
+                else if (f.category == 1) cntArr++;
+                else cntDep++;
+                if (f.alertConflict) cntStca++;
+
+                Vec2 sp = NmToScreen(f.posNm);
+                float fadeIn = std::clamp(f.spawnAge / 0.8f, 0.15f, 1.0f);
+
+                // 按航类区分颜色：过境=绿色，进近=青色，离场=琥珀黄，冲突告警=闪烁红
+                Color symCol = (f.category == 0) ? Color{ 0.28f, 0.98f, 0.58f, fadeIn }
+                    : (f.category == 1 ? Color{ 0.30f, 0.88f, 1.0f, fadeIn }
+                : Color{ 1.0f, 0.82f, 0.28f, fadeIn });
+                if (f.alertConflict) {
+                    float blink = 0.55f + 0.45f * std::sin(t * 10.0f);
+                    symCol = { 1.0f, 0.25f, 0.28f, blink };
+                    DemoAddCircleOutline(dl, sp, 10.5f + 3.5f * std::sin(t * 8.0f), Shadow::GetColor({ 1.0f, 0.25f, 0.28f, 0.80f * blink }), 20, 1.5f);
+                }
+                symCol = Shadow::GetColor(symCol);
+
+                if (insideScope) {
+                    float mx = Shadow::g_Ctx.MousePos.x - sp.x;
+                    float my = Shadow::g_Ctx.MousePos.y - sp.y;
+                    float md2 = mx * mx + my * my;
+                    if (md2 < bestHoverDistSq) {
+                        bestHoverDistSq = md2;
+                        hoveredFlight = &f;
+                    }
+                }
+
+                // 历史航迹点
+                if (atc.showTrails && !f.trailNm.empty()) {
+                    const size_t tn = f.trailNm.size();
+                    for (size_t k = 0; k < tn; ++k) {
+                        Vec2 tp = NmToScreen(f.trailNm[k]);
+                        float tf = static_cast<float>(k + 1) / static_cast<float>(tn + 1);
+                        dl->AddRectFilled({ tp.x - 1.2f, tp.y - 1.2f }, { 2.4f, 2.4f }, { symCol.r, symCol.g, symCol.b, symCol.a * (0.18f + 0.48f * tf) });
+                    }
+                }
+
+                // 航向预测速度矢量线（约 2 分钟航程比例）
+                float hRad = f.headingDeg * (SHADOW_DEMO_PI / 180.0f);
+                float vecLenPx = std::clamp((f.speedKts / 500.0f) * 26.0f, 8.0f, 28.0f);
+                dl->AddLine(sp, { sp.x + std::sin(hRad) * vecLenPx, sp.y - std::cos(hRad) * vecLenPx }, { symCol.r, symCol.g, symCol.b, symCol.a * 0.82f }, 1.2f);
+
+                // 目标空心方框符号
+                dl->AddRect({ sp.x - 3.5f, sp.y - 3.5f }, { 7.f, 7.f }, symCol, 1.2f);
+
+                // 简洁双行 ATC 数据标牌
+                if (atc.showDataBlocks) {
+                    const char* trend = (f.verticalRateFpm > 100.f) ? "^" : (f.verticalRateFpm < -100.f ? "v" : "=");
+                    std::string line1 = f.alertConflict ? std::format("{}!", f.callsign) : f.callsign;
+                    std::string line2 = std::format("{:03}{} {:03}", f.altitudeFt / 100, trend, static_cast<int>(std::round(f.speedKts)));
+
+                    float offDist = 16.0f;
+                    Vec2 anchor = { sp.x + std::cos(f.labelAngleRad) * offDist, sp.y + std::sin(f.labelAngleRad) * offDist };
+                    dl->AddLine({ sp.x + std::cos(f.labelAngleRad) * 5.0f, sp.y + std::sin(f.labelAngleRad) * 5.0f },
+                        anchor, { symCol.r, symCol.g, symCol.b, symCol.a * 0.42f }, 1.0f);
+
+                    float lineH = Shadow::MeasureTextSize("A").y;
+                    float w1 = Shadow::MeasureTextSize(line1).x;
+                    float w2 = Shadow::MeasureTextSize(line2).x;
+                    float boxW = std::max(w1, w2) + 4.0f;
+                    float boxX = (std::cos(f.labelAngleRad) < 0.0f) ? (anchor.x - boxW) : anchor.x;
+                    float boxY = anchor.y - lineH * 0.9f;
+                    boxX = std::clamp(boxX, cPos.x + 4.0f, cPos.x + availW - boxW - 4.0f);
+                    boxY = std::clamp(boxY, cPos.y + 24.0f, cPos.y + atcH - lineH * 2.0f - 24.0f);
+
+                    dl->AddRectFilled({ boxX - 1.f, boxY }, { boxW + 2.f, lineH * 1.92f }, Shadow::GetColor({ 0.01f, 0.02f, 0.03f, 0.62f }));
+                    dl->AddText({ boxX + 1.f, boxY }, symCol, line1);
+                    dl->AddText({ boxX + 1.f, boxY + lineH * 0.92f }, Shadow::GetColor({ symCol.r * 0.85f, symCol.g * 0.92f, symCol.b * 0.88f, symCol.a * 0.92f }), line2);
+                }
+            }
+
+            if (hoveredFlight) {
+                Vec2 hsp = NmToScreen(hoveredFlight->posNm);
+                DemoAddCircleOutline(dl, hsp, 11.0f, Shadow::GetColor({ 1.0f, 1.0f, 1.0f, 0.92f }), 20, 1.5f);
+            }
+
+            // 5. 四角战术 HUD 信息与底部最新动态日志
+            const Color hudCol = Shadow::GetColor({ 0.45f, 0.92f, 0.78f, 0.90f });
+            const Color dimHudCol = Shadow::GetColor({ 0.35f, 0.68f, 0.60f, 0.72f });
+            dl->AddText({ cPos.x + 12.f, cPos.y + 8.f }, hudCol,
+                std::format("SHADOW ATC | HUB: RJTT | RNG: {:.0f} NM | SIM: {:.0f}x", atc.rangeNm, atc.timeScale));
+
+            std::string statStr = std::format("TRK: {} | OVF: {} | ARR: {} | DEP: {} | STCA: {}",
+                atc.flights.size(), cntOvf, cntArr, cntDep, cntStca);
+            Vec2 stSz = Shadow::MeasureTextSize(statStr);
+            dl->AddText({ cPos.x + availW - stSz.x - 12.f, cPos.y + 8.f },
+                cntStca > 0 ? Shadow::GetColor({ 1.0f, 0.35f, 0.35f, 0.95f }) : hudCol, statStr);
+
+            float lineH = Shadow::MeasureTextSize("A").y;
+            for (size_t i = 0; i < atc.eventLog.size(); ++i) {
+                dl->AddText({ cPos.x + 12.f, cPos.y + atcH - 10.f - lineH * static_cast<float>(i + 1) },
+                    Shadow::GetColor({ 0.35f, 0.75f, 0.64f, 0.85f - static_cast<float>(i) * 0.18f }), atc.eventLog[i]);
+            }
+
+            std::string totStr = std::format("SPAWN: {} | EXIT: {} | LAND: {}", atc.spawnedTotal, atc.exitedTotal, atc.landedTotal);
+            Vec2 totSz = Shadow::MeasureTextSize(totStr);
+            dl->AddText({ cPos.x + availW - totSz.x - 12.f, cPos.y + atcH - lineH - 10.f }, dimHudCol, totStr);
+
+            Shadow::PopClipRect();
+
+            // 悬停航班详情提示框
+            if (hoveredFlight) {
+                const auto& hf = *hoveredFlight;
+                const char* catName = (hf.category == 0) ? "Overflight" : (hf.category == 1 ? "Arrival (Descending)" : "Departure (Climbing)");
+                Shadow::BeginTooltip();
+                Shadow::TextColored(hf.alertConflict ? Color{ 1.f, 0.35f, 0.35f, 1.f } : Color{ 0.4f, 1.f, 0.75f, 1.f },
+                    std::format("{} ({}) [{}]", hf.callsign, hf.flightNumber, hf.aircraftType));
+                Shadow::Text(std::format("Route: {} -> {} | {}", hf.origin, hf.destination, catName));
+                Shadow::Text(std::format("ALT: {} ft (Assigned {} ft) | V/S: {:+.0f} fpm", hf.altitudeFt, hf.assignedAltFt, hf.verticalRateFpm));
+                Shadow::Text(std::format("GS: {:.0f} kts | HDG: {:03.0f} deg | SQK: {}", hf.speedKts, hf.headingDeg, hf.squawk));
+                if (hf.alertConflict) {
+                    Shadow::TextColored({ 1.f, 0.3f, 0.3f, 1.f }, "STCA CONFLICT ALERT (<5NM & <1000ft)");
+                }
+                Shadow::EndTooltip();
+            }
+        }
+    }
+
+    inline void RenderDrawListParticles(DrawListAnimDemoState& anim, float dt) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Shadow::Slider("Sim Speed##PartSpd", &anim.particle_speed, 0.2f, 2.5f, 0.05f);
+        Shadow::Slider("Gravity##PartGrav", &anim.particle_gravity, -60.0f, 160.0f, 5.0f);
+        Shadow::Checkbox("Mouse Interaction##PartMouse", &anim.particle_mouse_interact);
+        Shadow::SameLine(0.f, 18.f);
+        if (Shadow::Button("Respawn / Burst##PartRst")) {
+            anim.particles_initialized = false;
+            anim.particles_v2_init = false;
+        }
+
+        const float simDt = dt * anim.particle_speed;
+        const float gap = 10.0f;
+        float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - Shadow::GetCursorScreenPos().x);
+        float cellW = std::max(120.f, (availW - gap) * 0.5f);
+        float cellH = 175.0f;
+
+        if (!anim.particles_initialized) {
+            anim.particles_initialized = true;
+            anim.particles.clear();
+            for (int i = 0; i < 30; ++i) {
+                float ang = static_cast<float>(i) * 0.7f;
+                float spd = 48.0f + static_cast<float>((i * 19) % 90);
+                anim.particles.push_back({
+                    { 25.0f + static_cast<float>((i * 23) % 160), 30.0f + static_cast<float>((i * 17) % 90) },
+                    { std::cos(ang) * spd, std::sin(ang) * spd },
+                    3.0f + static_cast<float>(i % 4),
+                    static_cast<float>(i) / 30.0f
+                    });
+            }
+        }
+
+        if (!anim.particles_v2_init) {
+            anim.particles_v2_init = true;
+            anim.vortex_particles.clear();
+            for (int i = 0; i < 56; ++i) {
+                float a = (static_cast<float>(i) / 56.0f) * SHADOW_DEMO_TAU * 2.0f;
+                float r = 18.0f + static_cast<float>(i % 14) * 4.5f;
+                float tangSpd = 60.0f + static_cast<float>(i % 7) * 8.0f;
+                anim.vortex_particles.push_back({
+                    { cellW * 0.5f + std::cos(a) * r, cellH * 0.5f + std::sin(a) * r },
+                    { -std::sin(a) * tangSpd, std::cos(a) * tangSpd },
+                    2.0f + static_cast<float>(i % 3) * 0.8f,
+                    static_cast<float>(i) / 56.0f
+                    });
+            }
+            anim.fw_rockets.clear();
+            anim.fw_sparks.clear();
+            anim.fw_spawn_timer = 0.1f;
+
+            anim.swarm_nodes.clear();
+            for (int i = 0; i < 28; ++i) {
+                float a = static_cast<float>(i) * 2.399f;
+                float spd = 28.0f + static_cast<float>((i * 13) % 42);
+                anim.swarm_nodes.push_back({
+                    { 20.0f + static_cast<float>((i * 37) % static_cast<int>(std::max(40.f, cellW - 40.f))),
+                      28.0f + static_cast<float>((i * 29) % static_cast<int>(std::max(40.f, cellH - 56.f))) },
+                    { std::cos(a) * spd, std::sin(a) * spd },
+                    static_cast<float>(i) / 28.0f
+                    });
+            }
+        }
+
+        // 第一行：重力弹跳盒 + 星系引力漩涡
+        {
+            Vec2 rowPos = Shadow::GetCursorScreenPos();
+            Shadow::Dummy({ availW, cellH });
+
+            Vec2 boxA = rowPos;
+            Vec2 boxB = { rowPos.x + cellW + gap, rowPos.y };
+
+            // 更新 1: 重力弹跳盒
+            if (simDt > 0.0f) {
+                bool hoverA = anim.particle_mouse_interact && Shadow::IsMouseHovering(boxA, { cellW, cellH });
+                Vec2 mRelA = { Shadow::g_Ctx.MousePos.x - boxA.x, Shadow::g_Ctx.MousePos.y - boxA.y };
+                for (auto& pt : anim.particles) {
+                    pt.vel.y += anim.particle_gravity * simDt;
+                    if (hoverA) {
+                        float dx = pt.relPos.x - mRelA.x;
+                        float dy = pt.relPos.y - mRelA.y;
+                        float d2 = dx * dx + dy * dy;
+                        if (d2 > 4.0f && d2 < 4200.0f) {
+                            float invD = 1.0f / std::sqrt(d2);
+                            float push = (1.0f - d2 / 4200.0f) * 380.0f * simDt;
+                            pt.vel.x += dx * invD * push;
+                            pt.vel.y += dy * invD * push;
+                        }
+                    }
+                    pt.relPos.x += pt.vel.x * simDt;
+                    pt.relPos.y += pt.vel.y * simDt;
+                    if (pt.relPos.x < pt.radius) { pt.relPos.x = pt.radius; pt.vel.x = std::abs(pt.vel.x) * 0.96f; }
+                    if (pt.relPos.x > cellW - pt.radius) { pt.relPos.x = cellW - pt.radius; pt.vel.x = -std::abs(pt.vel.x) * 0.96f; }
+                    if (pt.relPos.y < 24.0f + pt.radius) { pt.relPos.y = 24.0f + pt.radius; pt.vel.y = std::abs(pt.vel.y) * 0.96f; }
+                    if (pt.relPos.y > cellH - pt.radius) {
+                        pt.relPos.y = cellH - pt.radius;
+                        pt.vel.y = -std::abs(pt.vel.y) * 0.94f;
+                        if (std::abs(pt.vel.y) < 35.0f && anim.particle_gravity > 5.0f) pt.vel.y = -110.0f;
+                    }
+                }
+            }
+
+            // 更新 2: 星系引力漩涡
+            Vec2 attractorRel = { cellW * 0.5f, cellH * 0.54f };
+            bool hoverB = anim.particle_mouse_interact && Shadow::IsMouseHovering(boxB, { cellW, cellH });
+            if (hoverB) {
+                attractorRel = { Shadow::g_Ctx.MousePos.x - boxB.x, Shadow::g_Ctx.MousePos.y - boxB.y };
+            }
+            if (simDt > 0.0f) {
+                for (auto& vp : anim.vortex_particles) {
+                    float dx = attractorRel.x - vp.relPos.x;
+                    float dy = attractorRel.y - vp.relPos.y;
+                    float distSq = dx * dx + dy * dy + 220.0f;
+                    float dist = std::sqrt(distSq);
+                    float pull = 68000.0f / distSq;
+                    vp.vel.x += (dx / dist) * pull * simDt;
+                    vp.vel.y += (dy / dist) * pull * simDt;
+                    // 阻尼保持稳定螺旋轨道
+                    float drag = std::max(0.0f, 1.0f - 0.14f * simDt);
+                    vp.vel.x *= drag;
+                    vp.vel.y *= drag;
+                    // 轻柔切向推进避免塌缩到中心
+                    vp.vel.x += (-dy / dist) * 18.0f * simDt;
+                    vp.vel.y += (dx / dist) * 18.0f * simDt;
+                    vp.relPos.x += vp.vel.x * simDt;
+                    vp.relPos.y += vp.vel.y * simDt;
+                }
+            }
+
+            if (Shadow::IsRectVisible(rowPos, { availW, cellH })) {
+                // 绘制 1: 重力弹跳盒
+                dl->AddRectFilled(boxA, { cellW, cellH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
+                dl->AddRect(boxA, { cellW, cellH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(boxA, { boxA.x + cellW, boxA.y + cellH });
+                for (const auto& pt : anim.particles) {
+                    Color c = Shadow::GetColor(DemoColorFromHSV(pt.hue + t * 0.12f, 0.85f, 1.0f, 0.92f));
+                    Vec2 pAbs = { boxA.x + pt.relPos.x, boxA.y + pt.relPos.y };
+                    dl->AddLine(pAbs, { pAbs.x - pt.vel.x * 0.045f, pAbs.y - pt.vel.y * 0.045f }, { c.r, c.g, c.b, c.a * 0.35f }, pt.radius * 0.9f);
+                    dl->AddCircleFilled(pAbs, pt.radius, c);
+                }
+                dl->AddText({ boxA.x + 10.f, boxA.y + 7.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Gravity Bounce (Hover Repel)");
+                Shadow::PopClipRect();
+
+                // 绘制 2: 星系引力漩涡
+                dl->AddRectFilled(boxB, { cellW, cellH }, Shadow::GetColor({ 0.012f, 0.016f, 0.036f, 0.94f }), 6.0f);
+                dl->AddRect(boxB, { cellW, cellH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(boxB, { boxB.x + cellW, boxB.y + cellH });
+                Vec2 coreAbs = { boxB.x + attractorRel.x, boxB.y + attractorRel.y };
+                dl->AddCircleFilled(coreAbs, 14.0f + 3.0f * std::sin(t * 4.0f), Shadow::GetColor({ 0.45f, 0.65f, 1.0f, 0.18f }));
+                dl->AddCircleFilled(coreAbs, 5.5f, Shadow::GetColor({ 1.0f, 0.95f, 0.85f, 0.95f }));
+                for (const auto& vp : anim.vortex_particles) {
+                    float d = std::sqrt((vp.relPos.x - attractorRel.x) * (vp.relPos.x - attractorRel.x) + (vp.relPos.y - attractorRel.y) * (vp.relPos.y - attractorRel.y));
+                    float hue = std::clamp(0.10f + d / 110.0f * 0.65f, 0.08f, 0.82f);
+                    Color vc = Shadow::GetColor(DemoColorFromHSV(hue + t * 0.05f, 0.88f, 1.0f, 0.90f));
+                    Vec2 pAbs = { boxB.x + vp.relPos.x, boxB.y + vp.relPos.y };
+                    dl->AddLine(pAbs, { pAbs.x - vp.vel.x * 0.05f, pAbs.y - vp.vel.y * 0.05f }, { vc.r, vc.g, vc.b, vc.a * 0.32f }, 1.6f);
+                    dl->AddCircleFilled(pAbs, vp.size, vc);
+                }
+                dl->AddText({ boxB.x + 10.f, boxB.y + 7.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Galaxy Vortex (Hover Attract)");
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // 第二行：烟花火箭喷泉 + 磁力群聚星座网
+        {
+            Vec2 rowPos = Shadow::GetCursorScreenPos();
+            Shadow::Dummy({ availW, cellH });
+
+            Vec2 boxC = rowPos;
+            Vec2 boxD = { rowPos.x + cellW + gap, rowPos.y };
+
+            auto SpawnBurst = [&](Vec2 origin, float hue) {
+                constexpr int count = 24;
+                for (int i = 0; i < count; ++i) {
+                    if (anim.fw_sparks.size() >= 190) break;
+                    float a = (static_cast<float>(i) / static_cast<float>(count)) * SHADOW_DEMO_TAU + std::sin(t * 7.0f + static_cast<float>(i)) * 0.12f;
+                    float spd = 55.0f + static_cast<float>((i * 23) % 55);
+                    anim.fw_sparks.push_back({ origin,{ std::cos(a) * spd, std::sin(a) * spd }, 0.95f + static_cast<float>(i % 4) * 0.14f, 1.25f, hue + static_cast<float>(i % 3) * 0.04f });
+                }
+                };
+
+            bool hoverC = Shadow::IsMouseHovering(boxC, { cellW, cellH });
+            if (hoverC && Shadow::g_Ctx.MouseClicked) {
+                SpawnBurst({ Shadow::g_Ctx.MousePos.x - boxC.x, Shadow::g_Ctx.MousePos.y - boxC.y }, std::fmod(t * 0.37f, 1.0f));
+            }
+
+            // 更新 3: 烟花火箭与爆炸火花
+            if (simDt > 0.0f) {
+                anim.fw_spawn_timer -= simDt;
+                if (anim.fw_spawn_timer <= 0.0f && anim.fw_rockets.size() < 4) {
+                    float rx = 28.0f + std::fmod(t * 83.7f + static_cast<float>(anim.fw_sparks.size()) * 17.3f, std::max(20.f, cellW - 56.f));
+                    float vx = std::sin(t * 3.9f) * 32.0f;
+                    float vy = -(128.0f + std::fmod(t * 47.0f, 38.0f));
+                    anim.fw_rockets.push_back({ { rx, cellH - 6.0f },{ vx, vy }, 0.65f + std::fmod(t * 0.31f, 0.35f), std::fmod(t * 0.43f, 1.0f),{} });
+                    anim.fw_spawn_timer = 0.68f;
+                }
+
+                for (auto it = anim.fw_rockets.begin(); it != anim.fw_rockets.end(); ) {
+                    it->trail.push_back(it->relPos);
+                    if (it->trail.size() > 7) it->trail.erase(it->trail.begin());
+                    it->vel.y += 85.0f * simDt;
+                    it->relPos.x += it->vel.x * simDt;
+                    it->relPos.y += it->vel.y * simDt;
+                    it->fuse -= simDt;
+                    if (it->fuse <= 0.0f || it->vel.y >= -10.0f) {
+                        SpawnBurst(it->relPos, it->hue);
+                        it = anim.fw_rockets.erase(it);
+                    }
+                    else {
+                        ++it;
+                    }
+                }
+
+                for (auto it = anim.fw_sparks.begin(); it != anim.fw_sparks.end(); ) {
+                    it->vel.y += 68.0f * simDt;
+                    float drag = std::max(0.0f, 1.0f - 1.35f * simDt);
+                    it->vel.x *= drag;
+                    it->vel.y *= drag;
+                    it->relPos.x += it->vel.x * simDt;
+                    it->relPos.y += it->vel.y * simDt;
+                    it->life -= simDt;
+                    if (it->life <= 0.0f) it = anim.fw_sparks.erase(it);
+                    else ++it;
+                }
+            }
+
+            // 更新 4: 磁力群聚星座网
+            bool hoverD = anim.particle_mouse_interact && Shadow::IsMouseHovering(boxD, { cellW, cellH });
+            Vec2 mRelD = { Shadow::g_Ctx.MousePos.x - boxD.x, Shadow::g_Ctx.MousePos.y - boxD.y };
+            if (simDt > 0.0f) {
+                for (auto& nd : anim.swarm_nodes) {
+                    if (hoverD) {
+                        float dx = mRelD.x - nd.relPos.x;
+                        float dy = mRelD.y - nd.relPos.y;
+                        float d2 = dx * dx + dy * dy;
+                        if (d2 > 25.0f && d2 < 9000.0f) {
+                            float invD = 1.0f / std::sqrt(d2);
+                            nd.vel.x += dx * invD * 95.0f * simDt;
+                            nd.vel.y += dy * invD * 95.0f * simDt;
+                        }
+                    }
+                    // 限速
+                    float spd2 = nd.vel.x * nd.vel.x + nd.vel.y * nd.vel.y;
+                    if (spd2 > 75.0f * 75.0f) {
+                        float sc = 75.0f / std::sqrt(spd2);
+                        nd.vel.x *= sc;
+                        nd.vel.y *= sc;
+                    }
+                    nd.relPos.x += nd.vel.x * simDt;
+                    nd.relPos.y += nd.vel.y * simDt;
+                    if (nd.relPos.x < 6.0f) { nd.relPos.x = 6.0f; nd.vel.x = std::abs(nd.vel.x); }
+                    if (nd.relPos.x > cellW - 6.0f) { nd.relPos.x = cellW - 6.0f; nd.vel.x = -std::abs(nd.vel.x); }
+                    if (nd.relPos.y < 26.0f) { nd.relPos.y = 26.0f; nd.vel.y = std::abs(nd.vel.y); }
+                    if (nd.relPos.y > cellH - 6.0f) { nd.relPos.y = cellH - 6.0f; nd.vel.y = -std::abs(nd.vel.y); }
+                }
+            }
+
+            if (Shadow::IsRectVisible(rowPos, { availW, cellH })) {
+                // 绘制 3: 烟花
+                dl->AddRectFilled(boxC, { cellW, cellH }, Shadow::GetColor({ 0.012f, 0.016f, 0.032f, 0.94f }), 6.0f);
+                dl->AddRect(boxC, { cellW, cellH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(boxC, { boxC.x + cellW, boxC.y + cellH });
+                for (const auto& rk : anim.fw_rockets) {
+                    Color rc = Shadow::GetColor(DemoColorFromHSV(rk.hue, 0.75f, 1.0f, 0.95f));
+                    for (size_t k = 0; k < rk.trail.size(); ++k) {
+                        float f = static_cast<float>(k + 1) / static_cast<float>(rk.trail.size() + 1);
+                        dl->AddCircleFilled({ boxC.x + rk.trail[k].x, boxC.y + rk.trail[k].y }, 1.2f + f * 1.4f, { rc.r, rc.g, rc.b, rc.a * f * 0.55f });
+                    }
+                    dl->AddCircleFilled({ boxC.x + rk.relPos.x, boxC.y + rk.relPos.y }, 2.8f, Shadow::GetColor({ 1.f, 1.f, 0.9f, 1.f }));
+                }
+                for (const auto& sp : anim.fw_sparks) {
+                    float a = std::clamp(sp.life / sp.maxLife, 0.0f, 1.0f);
+                    Color sc = Shadow::GetColor(DemoColorFromHSV(sp.hue, 0.88f, 1.0f, a));
+                    Vec2 pAbs = { boxC.x + sp.relPos.x, boxC.y + sp.relPos.y };
+                    dl->AddLine(pAbs, { pAbs.x - sp.vel.x * 0.04f, pAbs.y - sp.vel.y * 0.04f }, { sc.r, sc.g, sc.b, sc.a * 0.45f }, 1.4f);
+                    dl->AddCircleFilled(pAbs, 1.6f + a * 1.6f, sc);
+                }
+                dl->AddText({ boxC.x + 10.f, boxC.y + 7.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Fireworks (Click to Burst)");
+                Shadow::PopClipRect();
+
+                // 绘制 4: 磁力群聚星座网
+                dl->AddRectFilled(boxD, { cellW, cellH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
+                dl->AddRect(boxD, { cellW, cellH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(boxD, { boxD.x + cellW, boxD.y + cellH });
+                constexpr float linkDist = 52.0f;
+                constexpr float linkDistSq = linkDist * linkDist;
+                for (size_t i = 0; i < anim.swarm_nodes.size(); ++i) {
+                    const auto& a = anim.swarm_nodes[i];
+                    Vec2 pa = { boxD.x + a.relPos.x, boxD.y + a.relPos.y };
+                    for (size_t j = i + 1; j < anim.swarm_nodes.size(); ++j) {
+                        const auto& b = anim.swarm_nodes[j];
+                        float dx = a.relPos.x - b.relPos.x;
+                        float dy = a.relPos.y - b.relPos.y;
+                        float d2 = dx * dx + dy * dy;
+                        if (d2 < linkDistSq) {
+                            float f = 1.0f - std::sqrt(d2) / linkDist;
+                            dl->AddLine(pa, { boxD.x + b.relPos.x, boxD.y + b.relPos.y }, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, f * 0.58f }), 1.1f);
+                        }
+                    }
+                    if (hoverD) {
+                        float dx = a.relPos.x - mRelD.x;
+                        float dy = a.relPos.y - mRelD.y;
+                        float d2 = dx * dx + dy * dy;
+                        if (d2 < linkDistSq * 1.4f) {
+                            float f = 1.0f - std::sqrt(d2) / (linkDist * 1.18f);
+                            dl->AddLine(pa, { boxD.x + mRelD.x, boxD.y + mRelD.y }, Shadow::GetColor({ 1.0f, 0.72f, 0.28f, std::max(0.f, f) * 0.65f }), 1.2f);
+                        }
+                    }
+                    dl->AddCircleFilled(pa, 2.8f, Shadow::GetColor(DemoColorFromHSV(0.50f + a.hue * 0.30f + t * 0.05f, 0.82f, 1.0f, 0.95f)));
+                }
+                dl->AddText({ boxD.x + 10.f, boxD.y + 7.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Constellation Swarm");
+                Shadow::PopClipRect();
+            }
+        }
+    }
+
+    inline void RenderDrawListClocks(DrawListAnimDemoState& anim) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Shadow::Checkbox("Use Real System Time##ClkReal", &anim.clock_use_system_time);
+        Shadow::SameLine(0.f, 18.f);
+        Shadow::Checkbox("Smooth Sweep Seconds##ClkSwp", &anim.clock_smooth_seconds);
+
+        int hour = 0, minute = 0, second = 0, millis = 0;
+        if (anim.clock_use_system_time) {
+#if defined(_WIN32)
+            SYSTEMTIME st{};
+            GetLocalTime(&st);
+            hour = static_cast<int>(st.wHour);
+            minute = static_cast<int>(st.wMinute);
+            second = static_cast<int>(st.wSecond);
+            millis = static_cast<int>(st.wMilliseconds);
+#else
+            double totalSec = std::fmod(anim.anim_time * 60.0 + 37230.0, 86400.0);
+            hour = static_cast<int>(totalSec / 3600.0);
+            minute = static_cast<int>(std::fmod(totalSec, 3600.0) / 60.0);
+            second = static_cast<int>(std::fmod(totalSec, 60.0));
+            millis = static_cast<int>((totalSec - std::floor(totalSec)) * 1000.0);
+#endif
+        }
+        else {
+            double totalSec = std::fmod(anim.anim_time * 120.0 + 37230.0, 86400.0);
+            hour = static_cast<int>(totalSec / 3600.0);
+            minute = static_cast<int>(std::fmod(totalSec, 3600.0) / 60.0);
+            second = static_cast<int>(std::fmod(totalSec, 60.0));
+            millis = static_cast<int>((totalSec - std::floor(totalSec)) * 1000.0);
+        }
+
+        const float secF = anim.clock_smooth_seconds ? (static_cast<float>(second) + static_cast<float>(millis) / 1000.0f) : static_cast<float>(second);
+        const float minF = static_cast<float>(minute) + secF / 60.0f;
+        const float hr12F = static_cast<float>(hour % 12) + minF / 60.0f;
+        const float hr24F = static_cast<float>(hour) + minF / 60.0f;
+
+        // 第一画布：经典模拟表 + 极坐标同心弧环表 + 二进制 BCD 矩阵表
+        {
+            Vec2 rowPos = Shadow::GetCursorScreenPos();
+            float rowW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+            float rowH = 178.0f;
+            Shadow::Dummy({ rowW, rowH });
+
+            if (Shadow::IsRectVisible(rowPos, { rowW, rowH })) {
+                dl->AddRectFilled(rowPos, { rowW, rowH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
+                dl->AddRect(rowPos, { rowW, rowH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(rowPos, { rowPos.x + rowW, rowPos.y + rowH });
+
+                float colW = rowW / 3.0f;
+
+                // 样式 1: 经典机械模拟钟表
+                {
+                    Vec2 c = { rowPos.x + colW * 0.5f, rowPos.y + rowH * 0.5f - 8.0f };
+                    float rClock = std::min(colW * 0.39f, rowH * 0.37f);
+                    dl->AddCircleFilled(c, rClock, Shadow::GetColor({ 0.06f, 0.09f, 0.16f, 0.92f }));
+                    DemoAddCircleOutline(dl, c, rClock, Shadow::GetColor(Shadow::GuiCol_Border), 40, 2.0f);
+                    for (int h = 0; h < 60; ++h) {
+                        float ang = static_cast<float>(h) / 60.0f * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+                        bool maj = (h % 5 == 0);
+                        float inR = maj ? (rClock - 7.5f) : (rClock - 3.5f);
+                        dl->AddLine({ c.x + std::cos(ang) * inR, c.y + std::sin(ang) * inR },
+                            { c.x + std::cos(ang) * (rClock - 1.5f), c.y + std::sin(ang) * (rClock - 1.5f) },
+                            Shadow::GetColor(maj ? Shadow::GuiCol_TextHighlight : Shadow::GuiCol_TextDisabled), maj ? 2.0f : 1.0f);
+                    }
+                    float hrA = (hr12F / 12.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+                    float minA = (minF / 60.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+                    float secA = (secF / 60.0f) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+                    dl->AddLine(c, { c.x + std::cos(hrA) * (rClock * 0.48f), c.y + std::sin(hrA) * (rClock * 0.48f) }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), 3.0f);
+                    dl->AddLine(c, { c.x + std::cos(minA) * (rClock * 0.70f), c.y + std::sin(minA) * (rClock * 0.70f) }, Shadow::GetColor({ 0.45f, 0.85f, 1.0f, 1.0f }), 2.2f);
+                    dl->AddLine({ c.x - std::cos(secA) * 9.f, c.y - std::sin(secA) * 9.f },
+                        { c.x + std::cos(secA) * (rClock * 0.84f), c.y + std::sin(secA) * (rClock * 0.84f) }, Shadow::GetColor({ 1.0f, 0.35f, 0.38f, 1.0f }), 1.4f);
+                    dl->AddCircleFilled(c, 3.6f, Shadow::GetColor({ 1.0f, 0.35f, 0.38f, 1.0f }));
+
+                    const char* lbl = "Analog Mechanical";
+                    dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+                }
+
+                // 样式 2: 同心极坐标弧环表
+                {
+                    Vec2 c = { rowPos.x + colW * 1.5f, rowPos.y + rowH * 0.5f - 8.0f };
+                    float rMax = std::min(colW * 0.40f, rowH * 0.38f);
+                    const float startA = -SHADOW_DEMO_PI * 0.5f;
+
+                    struct PolarRing { float r, frac; Color col; };
+                    const PolarRing rings[] = {
+                        { rMax,         secF / 60.0f,{ 0.25f, 0.92f, 1.00f, 0.95f } },
+                        { rMax - 9.5f,  minF / 60.0f,{ 0.82f, 0.42f, 1.00f, 0.95f } },
+                        { rMax - 19.0f, hr12F / 12.0f,{ 1.00f, 0.72f, 0.22f, 0.95f } }
+                    };
+                    for (const auto& rg : rings) {
+                        if (rg.r <= 6.0f) continue;
+                        DemoAddCircleOutline(dl, c, rg.r, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 32, 6.0f);
+                        float span = std::max(0.02f, rg.frac) * SHADOW_DEMO_TAU;
+                        DemoAddArcRibbonFilled(dl, c, rg.r - 3.0f, rg.r + 3.0f, startA, startA + span, Shadow::GetColor(rg.col), 32, true);
+                    }
+
+                    std::string hm = std::format("{:02}:{:02}", hour, minute);
+                    Vec2 hmsz = Shadow::MeasureTextSize(hm);
+                    dl->AddText({ c.x - hmsz.x * 0.5f, c.y - hmsz.y * 0.5f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), hm);
+
+                    const char* lbl = "Polar Arc Clock";
+                    dl->AddText({ c.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+                }
+
+                // 样式 3: 二进制 BCD 点阵表
+                {
+                    Vec2 centerC = { rowPos.x + colW * 2.5f, rowPos.y + rowH * 0.5f - 10.0f };
+                    int digits[6] = { hour / 10, hour % 10, minute / 10, minute % 10, second / 10, second % 10 };
+                    int maxBits[6] = { 2, 4, 3, 4, 3, 4 };
+                    Color colColors[6] = {
+                        { 0.30f, 0.88f, 1.0f, 1.0f },{ 0.30f, 0.88f, 1.0f, 1.0f },
+                        { 0.80f, 0.48f, 1.0f, 1.0f },{ 0.80f, 0.48f, 1.0f, 1.0f },
+                        { 0.25f, 0.96f, 0.60f, 1.0f },{ 0.25f, 0.96f, 0.60f, 1.0f }
+                    };
+
+                    float colStep = std::min(22.0f, (colW - 28.0f) / 6.6f);
+                    float bitStep = 22.0f;
+                    float dotR = std::min(7.0f, colStep * 0.34f);
+                    float startX = centerC.x - colStep * 2.75f;
+                    float baseY = centerC.y + bitStep * 1.4f;
+
+                    for (int col = 0; col < 6; ++col) {
+                        float gapOff = (col / 2) * (colStep * 0.28f);
+                        float x = startX + static_cast<float>(col) * colStep + gapOff;
+                        for (int bit = 0; bit < maxBits[col]; ++bit) {
+                            bool on = ((digits[col] >> bit) & 1) != 0;
+                            float y = baseY - static_cast<float>(bit) * bitStep;
+                            if (on) {
+                                Color bc = Shadow::GetColor(colColors[col]);
+                                dl->AddCircleFilled({ x, y }, dotR + 2.2f, { bc.r, bc.g, bc.b, 0.25f });
+                                dl->AddCircleFilled({ x, y }, dotR, bc);
+                            }
+                            else {
+                                dl->AddCircleFilled({ x, y }, dotR * 0.88f, Shadow::GetColor({ 0.20f, 0.26f, 0.36f, 0.35f }));
+                            }
+                        }
+                        std::string dStr = std::format("{}", digits[col]);
+                        Vec2 dSz = Shadow::MeasureTextSize(dStr);
+                        dl->AddText({ x - dSz.x * 0.5f, baseY + 12.0f }, Shadow::GetColor(Shadow::GuiCol_TextDisabled), dStr);
+                    }
+
+                    const char* lbl = "Binary BCD Clock";
+                    dl->AddText({ centerC.x - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+                }
+
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // 第二画布：赛博朋克 7 段 LED 数码管 + 24 小时日月天象地平线表
+        {
+            Vec2 rowPos = Shadow::GetCursorScreenPos();
+            float rowW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+            float rowH = 165.0f;
+            Shadow::Dummy({ rowW, rowH });
+            if (!Shadow::IsRectVisible(rowPos, { rowW, rowH })) return;
+
+            dl->AddRectFilled(rowPos, { rowW, rowH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
+            dl->AddRect(rowPos, { rowW, rowH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+            Shadow::PushClipRect(rowPos, { rowPos.x + rowW, rowPos.y + rowH });
+
+            float halfW = rowW * 0.5f;
+
+            // 样式 4: 赛博朋克 7 段 LED 数码管
+            {
+                static constexpr uint8_t segMasks[10] = {
+                    0b0111111, 0b0000110, 0b1011011, 0b1001111, 0b1100110,
+                    0b1101101, 0b1111101, 0b0000111, 0b1111111, 0b1101111
+                };
+                auto Draw7SegDigit = [&](Vec2 pos, float dw, float dh, int digit, Color onCol, Color offCol) {
+                    const uint8_t mask = segMasks[std::clamp(digit, 0, 9)];
+                    const float thick = std::max(2.6f, dw * 0.16f);
+                    const float gap = 1.5f;
+                    const float halfH = dh * 0.5f;
+                    // a, b, c, d, e, f, g
+                    dl->AddRectFilled({ pos.x + thick * 0.5f + gap, pos.y }, { dw - thick - gap * 2.f, thick }, (mask & (1 << 0)) ? onCol : offCol);
+                    dl->AddRectFilled({ pos.x + dw - thick, pos.y + thick * 0.5f + gap }, { thick, halfH - thick * 0.5f - gap * 1.5f }, (mask & (1 << 1)) ? onCol : offCol);
+                    dl->AddRectFilled({ pos.x + dw - thick, pos.y + halfH + gap * 0.5f }, { thick, halfH - thick * 0.5f - gap * 1.5f }, (mask & (1 << 2)) ? onCol : offCol);
+                    dl->AddRectFilled({ pos.x + thick * 0.5f + gap, pos.y + dh - thick }, { dw - thick - gap * 2.f, thick }, (mask & (1 << 3)) ? onCol : offCol);
+                    dl->AddRectFilled({ pos.x, pos.y + halfH + gap * 0.5f }, { thick, halfH - thick * 0.5f - gap * 1.5f }, (mask & (1 << 4)) ? onCol : offCol);
+                    dl->AddRectFilled({ pos.x, pos.y + thick * 0.5f + gap }, { thick, halfH - thick * 0.5f - gap * 1.5f }, (mask & (1 << 5)) ? onCol : offCol);
+                    dl->AddRectFilled({ pos.x + thick * 0.5f + gap, pos.y + halfH - thick * 0.5f }, { dw - thick - gap * 2.f, thick }, (mask & (1 << 6)) ? onCol : offCol);
+                    };
+
+                float segW = std::min(32.0f, (halfW - 76.0f) / 6.8f);
+                float segH = segW * 1.85f;
+                float digitGap = segW * 0.24f;
+                float colonGap = segW * 0.42f;
+                float totalW = segW * 6.0f + digitGap * 3.0f + colonGap * 2.0f;
+                float sx = rowPos.x + (halfW - totalW) * 0.5f;
+                float sy = rowPos.y + (rowH - 28.0f - segH) * 0.5f + 6.0f;
+
+                int d[6] = { hour / 10, hour % 10, minute / 10, minute % 10, second / 10, second % 10 };
+                Color ledOn = Shadow::GetColor({ 0.25f, 0.96f, 1.0f, 0.96f });
+                Color ledOff = Shadow::GetColor({ 0.14f, 0.22f, 0.30f, 0.22f });
+                Color colonCol = Shadow::GetColor({ 0.25f, 0.96f, 1.0f, (millis < 500) ? 0.95f : 0.20f });
+
+                float curX = sx;
+                for (int i = 0; i < 6; ++i) {
+                    Draw7SegDigit({ curX, sy }, segW, segH, d[i], ledOn, ledOff);
+                    curX += segW;
+                    if (i == 1 || i == 3) {
+                        float cx = curX + colonGap * 0.5f;
+                        dl->AddCircleFilled({ cx, sy + segH * 0.32f }, 2.6f, colonCol);
+                        dl->AddCircleFilled({ cx, sy + segH * 0.68f }, 2.6f, colonCol);
+                        curX += colonGap;
+                    }
+                    else if (i < 5) {
+                        curX += digitGap;
+                    }
+                }
+
+                // 亚秒进度条
+                float subFrac = static_cast<float>(millis) / 1000.0f;
+                float barY = sy + segH + 14.0f;
+                dl->AddRectFilled({ sx, barY }, { totalW, 3.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }));
+                dl->AddRectFilled({ sx, barY }, { totalW * subFrac, 3.0f }, Shadow::GetColor({ 0.30f, 0.92f, 1.0f, 0.90f }));
+
+                const char* lbl = "7-Segment LED Digital";
+                dl->AddText({ rowPos.x + halfW * 0.5f - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+            }
+
+            // 样式 5: 24 小时日月天象地平线表
+            {
+                dl->AddLine({ rowPos.x + halfW, rowPos.y + 8.f }, { rowPos.x + halfW, rowPos.y + rowH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+                float ox = rowPos.x + halfW + 14.f;
+                float ow = halfW - 28.f;
+                float skyH = rowH - 42.f;
+                float horizonY = rowPos.y + 10.f + skyH * 0.80f;
+
+                bool isDay = (hr24F >= 6.0f && hr24F < 18.0f);
+                Color skyCol = { 0.04f, 0.06f, 0.14f, 0.95f };
+                const char* phaseTxt = "NIGHT";
+                if (hr24F >= 5.0f && hr24F < 8.0f) {
+                    skyCol = DemoLerpColor({ 0.06f, 0.07f, 0.16f, 0.95f }, { 0.28f, 0.20f, 0.24f, 0.95f }, (hr24F - 5.0f) / 3.0f);
+                    phaseTxt = "DAWN";
+                }
+                else if (hr24F >= 8.0f && hr24F < 16.5f) {
+                    skyCol = { 0.09f, 0.20f, 0.36f, 0.95f };
+                    phaseTxt = "DAY";
+                }
+                else if (hr24F >= 16.5f && hr24F < 19.5f) {
+                    skyCol = DemoLerpColor({ 0.30f, 0.18f, 0.16f, 0.95f }, { 0.05f, 0.06f, 0.14f, 0.95f }, (hr24F - 16.5f) / 3.0f);
+                    phaseTxt = "DUSK";
+                }
+
+                dl->AddRectFilled({ ox, rowPos.y + 10.f }, { ow, skyH }, Shadow::GetColor(skyCol), 6.0f);
+
+                // 夜晚闪烁星辰
+                if (!isDay || hr24F < 7.0f || hr24F > 17.5f) {
+                    for (int s = 0; s < 14; ++s) {
+                        float fs = static_cast<float>(s);
+                        float sx = ox + 12.f + std::fmod(fs * 47.3f, std::max(20.f, ow - 24.f));
+                        float sy = rowPos.y + 18.f + std::fmod(fs * 29.1f, std::max(20.f, (horizonY - rowPos.y - 26.f)));
+                        float twinkle = 0.25f + 0.70f * (0.5f + 0.5f * std::sin(t * 2.5f + fs * 1.9f));
+                        dl->AddCircleFilled({ sx, sy }, (s % 3 == 0) ? 1.8f : 1.1f, Shadow::GetColor({ 0.90f, 0.95f, 1.0f, twinkle }));
+                    }
+                }
+
+                Vec2 arcCenter = { ox + ow * 0.5f, horizonY };
+                float arcR = std::min(ow * 0.40f, skyH * 0.62f);
+                DemoAddArcOutline(dl, arcCenter, arcR, SHADOW_DEMO_PI, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.2f, 28);
+
+                // 天体弧线位置
+                float arcFrac = isDay ? ((hr24F - 6.0f) / 12.0f) : (((hr24F >= 18.0f) ? (hr24F - 18.0f) : (hr24F + 6.0f)) / 12.0f);
+                float bodyAng = SHADOW_DEMO_PI + arcFrac * SHADOW_DEMO_PI;
+                Vec2 bodyPos = { arcCenter.x + std::cos(bodyAng) * arcR, arcCenter.y + std::sin(bodyAng) * arcR };
+
+                if (isDay) {
+                    dl->AddCircleFilled(bodyPos, 15.0f, Shadow::GetColor({ 1.0f, 0.80f, 0.22f, 0.24f }));
+                    dl->AddCircleFilled(bodyPos, 8.5f, Shadow::GetColor({ 1.0f, 0.86f, 0.32f, 1.0f }));
+                    for (int r = 0; r < 8; ++r) {
+                        float ra = t * 0.6f + static_cast<float>(r) / 8.0f * SHADOW_DEMO_TAU;
+                        dl->AddLine({ bodyPos.x + std::cos(ra) * 11.f, bodyPos.y + std::sin(ra) * 11.f },
+                            { bodyPos.x + std::cos(ra) * 14.5f, bodyPos.y + std::sin(ra) * 14.5f }, Shadow::GetColor({ 1.0f, 0.90f, 0.45f, 0.85f }), 1.4f);
+                    }
+                }
+                else {
+                    dl->AddCircleFilled(bodyPos, 13.0f, Shadow::GetColor({ 0.78f, 0.86f, 1.0f, 0.16f }));
+                    dl->AddCircleFilled(bodyPos, 8.5f, Shadow::GetColor({ 0.92f, 0.94f, 1.0f, 0.96f }));
+                    dl->AddCircleFilled({ bodyPos.x + 3.6f, bodyPos.y - 2.4f }, 7.2f, Shadow::GetColor(skyCol));
+                }
+
+                // 地平线与时段标签
+                dl->AddLine({ ox, horizonY }, { ox + ow, horizonY }, Shadow::GetColor({ 0.45f, 0.68f, 0.82f, 0.65f }), 1.5f);
+                std::string infoStr = std::format("{:02}:{:02}:{:02} | {}", hour, minute, second, phaseTxt);
+                Vec2 iSz = Shadow::MeasureTextSize(infoStr);
+                dl->AddText({ arcCenter.x - iSz.x * 0.5f, horizonY + 5.0f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), infoStr);
+
+                const char* lbl = "Celestial Horizon Clock";
+                dl->AddText({ rowPos.x + halfW + halfW * 0.5f - Shadow::MeasureTextSize(lbl).x * 0.5f, rowPos.y + rowH - 22.0f }, Shadow::GetColor(Shadow::GuiCol_Text), lbl);
+            }
+
+            Shadow::PopClipRect();
+        }
+    }
+
+    inline void RenderDrawListBezierCurves(DrawListAnimDemoState& anim) {
+        const float t = static_cast<float>(anim.anim_time);
+        const float phase = anim.bezier_animate_ctrl ? t : 0.0f;
+        const float evalT = anim.bezier_animate_ctrl ? (0.5f + 0.5f * std::sin(t * 1.25f)) : anim.bezier_t_manual;
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        auto LerpPt = [](Vec2 a, Vec2 b, float u) -> Vec2 {
+            return { a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u };
+            };
 
         Shadow::Checkbox("Animate Control Points##BezAnim", &anim.bezier_animate_ctrl);
         Shadow::SameLine(0.f, 18.f);
@@ -1166,7 +2541,6 @@ namespace Shadow {
                 // 左半区：Cubic Bezier + De Casteljau 算法实时插值线段与控制点动画
                 Vec2 p0 = { cPos.x + 22.f, cPos.y + cH - 30.f };
                 Vec2 p3 = { cPos.x + halfW - 22.f, cPos.y + 38.f };
-                float phase = anim.bezier_animate_ctrl ? t : 0.0f;
                 Vec2 p1 = { cPos.x + halfW * 0.28f + std::cos(phase * 1.35f) * 32.f, cPos.y + 32.f + std::sin(phase * 1.85f) * 18.f };
                 Vec2 p2 = { cPos.x + halfW * 0.72f + std::sin(phase * 1.55f) * 32.f, cPos.y + cH - 28.f + std::cos(phase * 1.25f) * 18.f };
 
@@ -1174,21 +2548,14 @@ namespace Shadow {
                 dl->AddLine(p1, p2, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.16f }), 1.0f);
                 dl->AddLine(p2, p3, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.22f }), 1.0f);
 
-                // 分段渐变绘制曲线本体
-                const int segs = 40;
-                Vec2 prevPt = p0;
-                for (int i = 1; i <= segs; ++i) {
-                    float u = static_cast<float>(i) / static_cast<float>(segs);
-                    Vec2 curPt = DemoEvalBezierCubic(p0, p1, p2, p3, u);
-                    Color segCol = Shadow::GetColor(DemoColorFromHSV(0.50f + u * 0.22f, 0.85f, 1.0f));
-                    dl->AddLine(prevPt, curPt, segCol, anim.bezier_thickness);
-                    prevPt = curPt;
+                std::vector<Vec2> bezierPts;
+                std::vector<float> bezierParams;
+                Shadow::TessellateBezierCubic(p0, p1, p2, p3, bezierPts, &bezierParams, Shadow::BEZIER_TESSELLATION_TOLERANCE, 3);
+                std::vector<Color> bezierCols(bezierPts.size());
+                for (size_t i = 0; i < bezierPts.size(); ++i) {
+                    bezierCols[i] = Shadow::GetColor(DemoColorFromHSV(0.50f + bezierParams[i] * 0.22f, 0.85f, 1.0f));
                 }
-
-                float evalT = anim.bezier_animate_ctrl ? (0.5f + 0.5f * std::sin(t * 1.25f)) : anim.bezier_t_manual;
-                auto LerpPt = [](Vec2 a, Vec2 b, float u) -> Vec2 {
-                    return { a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u };
-                    };
+                dl->AddPolyline(bezierPts.data(), bezierCols.data(), static_cast<int>(bezierPts.size()), anim.bezier_thickness, ShadowDrawFlags_None);
 
                 if (anim.bezier_show_decasteljau) {
                     Vec2 q0 = LerpPt(p0, p1, evalT);
@@ -1216,15 +2583,14 @@ namespace Shadow {
                 dl->AddCircleFilled(ptOnCurve, 7.0f, Shadow::GetColor({ 1.0f, 0.3f, 0.45f, 0.30f }));
                 dl->AddCircleFilled(ptOnCurve, 4.5f, Shadow::GetColor({ 1.0f, 0.3f, 0.45f, 1.0f }));
                 dl->AddText({ cPos.x + 10.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight),
-                    std::format("De Casteljau Bezier (t={:.2f})", evalT));
+                    std::format("Cubic De Casteljau (t={:.2f})", evalT));
 
-                // 右半区：UI 节点编辑器连线（Node-Graph Bezier Wires + 信号脉冲流）
+                // 右半区：UI 节点编辑器连线（Node-Graph Cubic Wires + 信号脉冲流）
                 dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
                 float wireX0 = cPos.x + halfW + 24.f;
                 float wireX1 = cPos.x + availW - 24.f;
                 float wireSpan = std::max(40.f, wireX1 - wireX0);
 
-                // 左右端口节点小框
                 dl->AddRectFilled({ cPos.x + halfW + 10.f, cPos.y + 34.f }, { 16.f, cH - 46.f }, Shadow::GetColor({ 0.12f, 0.18f, 0.28f, 0.9f }), 4.0f);
                 dl->AddRectFilled({ wireX1 - 2.f, cPos.y + 34.f }, { 16.f, cH - 46.f }, Shadow::GetColor({ 0.12f, 0.18f, 0.28f, 0.9f }), 4.0f);
 
@@ -1244,11 +2610,10 @@ namespace Shadow {
                     Vec2 wp3 = { wireX1, yB };
 
                     Color wireCol = Shadow::GetColor(DemoColorFromHSV(w.hue, 0.85f, 0.95f, 0.85f));
-                    DemoAddBezierCubic(dl, wp0, wp1, wp2, wp3, wireCol, anim.bezier_thickness, 32);
+                    DemoAddBezierCubic(dl, wp0, wp1, wp2, wp3, wireCol, anim.bezier_thickness);
                     dl->AddCircleFilled(wp0, 4.0f, wireCol);
                     dl->AddCircleFilled(wp3, 4.0f, wireCol);
 
-                    // 沿贝塞尔连线流动的信号脉冲与拖尾
                     float pulseT = std::fmod(t * w.speed + static_cast<float>(wIdx) * 0.33f, 1.0f);
                     for (int tr = 4; tr >= 0; --tr) {
                         float sampleT = std::clamp(pulseT - static_cast<float>(tr) * 0.028f, 0.0f, 1.0f);
@@ -1258,7 +2623,7 @@ namespace Shadow {
                         dl->AddCircleFilled(sp, rad, Shadow::GetColor({ 1.0f, 1.0f, 1.0f, alpha }));
                     }
                 }
-                dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Node-Graph Bezier Wires");
+                dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Node-Graph Cubic Wires");
 
                 Shadow::PopClipRect();
             }
@@ -1266,11 +2631,113 @@ namespace Shadow {
 
         Shadow::Spacing();
 
-        // 第二画布：UI 缓动曲线 (cubic-bezier) 实时对比 + 频谱柱状图
+        // 第二画布：二次贝塞尔构造与弦切包络（String-Art） + 二次贝塞尔极光丝带波浪
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
             float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
-            float cH = 165.0f;
+            float cH = 185.0f;
+            Shadow::Dummy({ availW, cH });
+
+            if (Shadow::IsRectVisible(cPos, { availW, cH })) {
+                dl->AddRectFilled(cPos, { availW, cH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+                dl->AddRect(cPos, { availW, cH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + cH });
+
+                float halfW = availW * 0.5f;
+
+                // 左半区：Quadratic Bezier + String-Art 弦切抛物线包络 + De Casteljau 构造
+                {
+                    Vec2 qp1 = { cPos.x + 24.f, cPos.y + cH - 28.f };
+                    Vec2 qp3 = { cPos.x + halfW - 24.f, cPos.y + cH - 28.f };
+                    Vec2 qp2 = {
+                        cPos.x + halfW * 0.5f + std::sin(phase * 1.45f) * (halfW * 0.28f),
+                        cPos.y + 38.f + std::cos(phase * 1.85f) * 16.f
+                    };
+
+                    constexpr int stringLines = 12;
+                    for (int i = 1; i < stringLines; ++i) {
+                        float s = static_cast<float>(i) / static_cast<float>(stringLines);
+                        Vec2 a = LerpPt(qp1, qp2, s);
+                        Vec2 b = LerpPt(qp2, qp3, s);
+                        dl->AddLine(a, b, Shadow::GetColor(DemoColorFromHSV(0.06f + s * 0.44f, 0.72f, 0.92f, 0.22f)), 1.0f);
+                    }
+
+                    dl->AddLine(qp1, qp2, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.26f }), 1.0f);
+                    dl->AddLine(qp2, qp3, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.26f }), 1.0f);
+
+                    std::vector<Vec2> qPts;
+                    std::vector<float> qParams;
+                    Shadow::TessellateBezierQuadratic(qp1, qp2, qp3, qPts, &qParams, Shadow::BEZIER_TESSELLATION_TOLERANCE, 3);
+                    std::vector<Color> qCols(qPts.size());
+                    for (size_t i = 0; i < qPts.size(); ++i) {
+                        qCols[i] = Shadow::GetColor(DemoColorFromHSV(0.06f + qParams[i] * 0.44f, 0.90f, 1.0f));
+                    }
+                    dl->AddPolyline(qPts.data(), qCols.data(), static_cast<int>(qPts.size()), anim.bezier_thickness, ShadowDrawFlags_None);
+
+                    if (anim.bezier_show_decasteljau) {
+                        Vec2 m1 = LerpPt(qp1, qp2, evalT);
+                        Vec2 m2 = LerpPt(qp2, qp3, evalT);
+                        dl->AddLine(m1, m2, Shadow::GetColor({ 0.35f, 1.0f, 0.90f, 0.85f }), 1.6f);
+                        dl->AddCircleFilled(m1, 3.5f, Shadow::GetColor({ 0.35f, 1.0f, 0.90f, 1.0f }));
+                        dl->AddCircleFilled(m2, 3.5f, Shadow::GetColor({ 0.35f, 1.0f, 0.90f, 1.0f }));
+                    }
+
+                    dl->AddCircleFilled(qp1, 4.5f, Shadow::GetColor({ 0.3f, 1.0f, 0.45f, 1.0f }));
+                    dl->AddCircleFilled(qp2, 4.8f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
+                    dl->AddCircleFilled(qp3, 4.5f, Shadow::GetColor({ 0.3f, 1.0f, 0.45f, 1.0f }));
+
+                    Vec2 ptQ = DemoEvalBezierQuadratic(qp1, qp2, qp3, evalT);
+                    dl->AddCircleFilled(ptQ, 7.2f, Shadow::GetColor({ 1.0f, 0.3f, 0.45f, 0.30f }));
+                    dl->AddCircleFilled(ptQ, 4.5f, Shadow::GetColor({ 1.0f, 0.3f, 0.45f, 1.0f }));
+                    dl->AddText({ cPos.x + 10.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight),
+                        std::format("Quadratic Envelope (t={:.2f})", evalT));
+                }
+
+                // 右半区：极光丝带波浪（多层二次贝塞尔柔光叠加）
+                {
+                    dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+                    float rx0 = cPos.x + halfW + 16.f;
+                    float rx1 = cPos.x + availW - 16.f;
+                    float rSpan = std::max(40.f, rx1 - rx0);
+                    float midY = cPos.y + cH * 0.56f;
+
+                    constexpr int waveCount = 6;
+                    for (int w = 0; w < waveCount; ++w) {
+                        float fw = static_cast<float>(w);
+                        float frac = fw / static_cast<float>(waveCount - 1);
+                        Vec2 wp1 = { rx0, midY + (frac - 0.5f) * 32.f + std::sin(t * 1.4f + fw * 0.7f) * 14.f };
+                        Vec2 wp3 = { rx1, midY + (0.5f - frac) * 32.f + std::cos(t * 1.6f + fw * 0.9f) * 14.f };
+                        Vec2 wp2 = {
+                            rx0 + rSpan * (0.5f + 0.30f * std::sin(t * 1.15f + fw * 0.55f)),
+                            midY + std::sin(t * 2.15f + fw * 0.85f) * (cH * 0.36f)
+                        };
+
+                        Color wc = Shadow::GetColor(DemoColorFromHSV(0.46f + frac * 0.32f + t * 0.04f, 0.82f, 1.0f, 0.88f));
+                        DemoAddBezierQuadratic(dl, wp1, wp2, wp3, { wc.r, wc.g, wc.b, wc.a * 0.20f }, anim.bezier_thickness + 4.5f, 22);
+                        DemoAddBezierQuadratic(dl, wp1, wp2, wp3, wc, std::max(1.2f, anim.bezier_thickness * 0.70f), 22);
+
+                        if (w == 0 || w == waveCount - 1) {
+                            float glideT = 0.5f + 0.5f * std::sin(t * (w == 0 ? 1.7f : -1.35f) + fw);
+                            Vec2 bead = DemoEvalBezierQuadratic(wp1, wp2, wp3, glideT);
+                            dl->AddCircleFilled(bead, 5.8f, Shadow::GetColor({ wc.r, wc.g, wc.b, 0.35f }));
+                            dl->AddCircleFilled(bead, 3.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.95f }));
+                        }
+                    }
+
+                    dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Quadratic Aurora Ribbons");
+                }
+
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // 第三画布：UI 三次贝塞尔缓动曲线对比 + 谐波莲花曼陀罗（三次 + 二次贝塞尔混合）
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float cH = 180.0f;
             Shadow::Dummy({ availW, cH });
             if (!Shadow::IsRectVisible(cPos, { availW, cH })) return;
 
@@ -1283,9 +2750,9 @@ namespace Shadow {
             // 左半区：UI cubic-bezier 缓动曲线与往复运动对比
             {
                 const EasingDef& ed = easingDefs[std::clamp(anim.bezier_easing_preset, 0, 3)];
-                float boxSize = 86.0f;
+                float boxSize = 90.0f;
                 float gx = cPos.x + 18.f;
-                float gy = cPos.y + 42.f;
+                float gy = cPos.y + 46.f;
 
                 dl->AddRect({ gx, gy }, { boxSize, boxSize }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.16f }), 1.0f);
                 dl->AddLine({ gx, gy + boxSize }, { gx + boxSize, gy }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.15f }), 1.0f);
@@ -1297,22 +2764,20 @@ namespace Shadow {
 
                 dl->AddLine(ep0, ep1, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 0.45f }), 1.0f);
                 dl->AddLine(ep3, ep2, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 0.45f }), 1.0f);
-                DemoAddBezierCubic(dl, ep0, ep1, ep2, ep3, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 1.0f }), anim.bezier_thickness, 32);
+                DemoAddBezierCubic(dl, ep0, ep1, ep2, ep3, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 1.0f }), anim.bezier_thickness);
                 dl->AddCircleFilled(ep1, 3.5f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
                 dl->AddCircleFilled(ep2, 3.5f, Shadow::GetColor({ 1.0f, 0.65f, 0.2f, 1.0f }));
 
-                // 往复时间推进（ping-pong）
                 float cycle = std::fmod(t * 0.55f, 2.0f);
                 float linT = (cycle <= 1.0f) ? cycle : (2.0f - cycle);
                 float easeY = DemoEvalCubicBezierEasingY(ed.x1, ed.y1, ed.x2, ed.y2, linT);
 
                 dl->AddCircleFilled({ gx + linT * boxSize, gy + (1.0f - easeY) * boxSize }, 4.5f, Shadow::GetColor({ 1.0f, 0.35f, 0.45f, 1.0f }));
 
-                // 轨道对比：顶部线性参考 vs 底部贝塞尔缓动球
                 float trackX0 = gx + boxSize + 20.f;
                 float trackW = std::max(40.f, (cPos.x + halfW - 14.f) - trackX0);
-                float linTrackY = gy + 26.f;
-                float easeTrackY = gy + 64.f;
+                float linTrackY = gy + 28.f;
+                float easeTrackY = gy + 66.f;
 
                 dl->AddText({ trackX0, linTrackY - 18.f }, Shadow::GetColor(Shadow::GuiCol_TextDisabled), "Linear");
                 dl->AddLine({ trackX0, linTrackY }, { trackX0 + trackW, linTrackY }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 2.0f);
@@ -1322,32 +2787,345 @@ namespace Shadow {
                 dl->AddLine({ trackX0, easeTrackY }, { trackX0 + trackW, easeTrackY }, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 0.30f }), 2.0f);
                 dl->AddCircleFilled({ trackX0 + easeY * trackW, easeTrackY }, 6.5f, Shadow::GetColor({ 1.0f, 0.35f, 0.45f, 1.0f }));
 
-                dl->AddText({ cPos.x + 10.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Easing Curve Motion");
+                dl->AddText({ cPos.x + 10.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Cubic Easing Motion");
             }
 
-            // 右半区：动画频谱柱状图
+            // 右半区：谐波莲花曼陀罗（三次贝塞尔闭合花瓣 + 二次贝塞尔编织内环）
             {
-                float specX0 = cPos.x + halfW + 14.f;
-                float specW = halfW - 28.f;
                 dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+                Vec2 mc = { cPos.x + halfW + halfW * 0.5f, cPos.y + cH * 0.5f + 8.f };
+                float mRad = std::min(halfW * 0.35f, cH * 0.38f);
 
-                const int bars = 18;
-                float barSlot = specW / static_cast<float>(bars);
-                float barW = std::max(3.0f, barSlot - 3.0f);
-                for (int b = 0; b < bars; ++b) {
-                    float fb = static_cast<float>(b);
-                    float amp = 0.25f + 0.35f * (0.5f + 0.5f * std::sin(t * 4.5f + fb * 0.6f))
-                        + 0.30f * (0.5f + 0.5f * std::cos(t * 2.7f - fb * 0.9f));
-                    float bh = amp * (cH - 42.0f);
-                    float bx = specX0 + fb * barSlot;
-                    float by = cPos.y + cH - 12.0f - bh;
-                    Color bc = Shadow::GetColor(DemoColorFromHSV(0.58f - amp * 0.45f, 0.85f, 1.0f, 0.9f));
-                    dl->AddRectFilled({ bx, by }, { barW, bh }, bc, 2.0f, Shadow::ShadowDrawFlags_RoundCornersTop);
-                    dl->AddRectFilled({ bx, by - 4.0f }, { barW, 2.5f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.85f }));
+                constexpr int petals = 6;
+                for (int i = 0; i < petals; ++i) {
+                    float fi = static_cast<float>(i);
+                    float baseAng = t * 0.45f + (fi / static_cast<float>(petals)) * SHADOW_DEMO_TAU;
+                    float breathe = 0.80f + 0.22f * std::sin(t * 2.2f + fi * 1.05f);
+                    float spread = 0.50f + 0.16f * std::cos(t * 1.7f + fi * 0.7f);
+                    float reach = mRad * 1.38f * breathe;
+                    Vec2 cp1 = { mc.x + std::cos(baseAng - spread) * reach, mc.y + std::sin(baseAng - spread) * reach };
+                    Vec2 cp2 = { mc.x + std::cos(baseAng + spread) * reach, mc.y + std::sin(baseAng + spread) * reach };
+                    Color pCol = Shadow::GetColor(DemoColorFromHSV(fi / static_cast<float>(petals) + t * 0.08f, 0.85f, 1.0f, 0.90f));
+
+                    dl->AddBezierCubic(mc, cp1, cp2, mc, { pCol.r, pCol.g, pCol.b, pCol.a * 0.18f }, anim.bezier_thickness + 3.5f, 20, ShadowDrawFlags_Closed);
+                    dl->AddBezierCubic(mc, cp1, cp2, mc, pCol, std::max(1.2f, anim.bezier_thickness * 0.68f), 20, ShadowDrawFlags_Closed);
+
+                    Vec2 tip = DemoEvalBezierCubic(mc, cp1, cp2, mc, 0.5f);
+                    dl->AddCircleFilled(tip, 2.6f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.88f }));
                 }
-                dl->AddText({ specX0, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Animated Spectrum Bars");
+
+                float innerR = mRad * 0.56f;
+                for (int i = 0; i < petals; ++i) {
+                    float fi = static_cast<float>(i);
+                    float stepA = SHADOW_DEMO_TAU / static_cast<float>(petals);
+                    float angA = -t * 0.65f + fi * stepA;
+                    float angB = angA + stepA;
+                    float angM = angA + stepA * 0.5f;
+                    Vec2 np1 = { mc.x + std::cos(angA) * innerR, mc.y + std::sin(angA) * innerR };
+                    Vec2 np3 = { mc.x + std::cos(angB) * innerR, mc.y + std::sin(angB) * innerR };
+                    float qPull = mRad * (0.16f + 0.82f * (0.5f + 0.5f * std::sin(t * 2.0f + fi * 0.5f)));
+                    Vec2 np2 = { mc.x + std::cos(angM) * qPull, mc.y + std::sin(angM) * qPull };
+                    Color qCol = Shadow::GetColor(DemoColorFromHSV(0.54f + fi * 0.06f - t * 0.1f, 0.78f, 1.0f, 0.90f));
+                    dl->AddBezierQuadratic(np1, np2, np3, qCol, 1.6f, 16);
+                }
+
+                dl->AddCircleFilled(mc, 7.0f + 2.0f * std::sin(t * 3.5f), Shadow::GetColor({ 1.f, 0.95f, 0.8f, 0.28f }));
+                dl->AddCircleFilled(mc, 3.8f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.95f }));
+                dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Harmonic Lotus (Cubic+Quad)");
             }
 
+            Shadow::PopClipRect();
+        }
+    }
+
+    inline void RenderDrawListSpectrum(DrawListAnimDemoState& anim) {
+        const float t = static_cast<float>(anim.anim_time);
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        Shadow::Checkbox("Mirror Symmetry##SpecMir", &anim.spectrum_mirror);
+        Shadow::Slider("Intensity##SpecInt", &anim.spectrum_intensity, 0.2f, 1.8f, 0.05f);
+        float barsF = static_cast<float>(anim.spectrum_bars);
+        Shadow::Slider("Bar Count##SpecBars", &barsF, 12.0f, 40.0f, 2.0f);
+        anim.spectrum_bars = std::clamp(static_cast<int>(std::round(barsF)), 12, 40);
+
+        // 第一画布：经典渐变频谱柱（带峰值点与镜像反射） + 分段 LED 矩阵 VU 表
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float cH = 170.0f;
+            Shadow::Dummy({ availW, cH });
+
+            if (Shadow::IsRectVisible(cPos, { availW, cH })) {
+                dl->AddRectFilled(cPos, { availW, cH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+                dl->AddRect(cPos, { availW, cH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + cH });
+
+                float halfW = availW * 0.5f;
+
+                // 左半区：经典渐变频谱柱 + 峰值保持点
+                {
+                    float specX0 = cPos.x + 14.f;
+                    float specW = halfW - 28.f;
+                    const int bars = anim.spectrum_bars;
+                    float barSlot = specW / static_cast<float>(bars);
+                    float barW = std::max(2.5f, barSlot - 2.5f);
+
+                    float baseY = cPos.y + cH - 12.f;
+                    float maxH = cH - 44.f;
+                    float midY = cPos.y + 32.f + (cH - 44.f) * 0.5f;
+                    float maxHalfH = (cH - 44.f) * 0.48f;
+
+                    if (anim.spectrum_mirror) {
+                        dl->AddLine({ specX0, midY }, { specX0 + specW, midY }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.14f }), 1.0f);
+                    }
+                    else {
+                        dl->AddLine({ specX0, baseY }, { specX0 + specW, baseY }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.14f }), 1.0f);
+                    }
+
+                    for (int b = 0; b < bars; ++b) {
+                        float u = static_cast<float>(b) / static_cast<float>(std::max(1, bars - 1));
+                        float amp = DemoSampleSpectrum(t, u, anim.spectrum_intensity);
+                        float peak = std::max(amp, std::max(DemoSampleSpectrum(t - 0.14f, u, anim.spectrum_intensity), DemoSampleSpectrum(t - 0.28f, u, anim.spectrum_intensity)) * 0.96f);
+                        float bx = specX0 + static_cast<float>(b) * barSlot;
+                        Color bc = Shadow::GetColor(DemoColorFromHSV(0.58f - amp * 0.48f, 0.88f, 1.0f, 0.92f));
+
+                        if (anim.spectrum_mirror) {
+                            float bh = amp * maxHalfH;
+                            float peakH = peak * maxHalfH;
+                            dl->AddRectFilled({ bx, midY - bh }, { barW, bh }, bc, 2.0f, Shadow::ShadowDrawFlags_RoundCornersTop);
+                            dl->AddRectFilled({ bx, midY + 1.5f }, { barW, bh * 0.65f }, { bc.r, bc.g, bc.b, bc.a * 0.30f }, 2.0f, Shadow::ShadowDrawFlags_RoundCornersBottom);
+                            dl->AddRectFilled({ bx, midY - peakH - 3.5f }, { barW, 2.2f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.88f }));
+                        }
+                        else {
+                            float bh = amp * maxH;
+                            float peakH = peak * maxH;
+                            dl->AddRectFilled({ bx, baseY - bh }, { barW, bh }, bc, 2.0f, Shadow::ShadowDrawFlags_RoundCornersTop);
+                            dl->AddRectFilled({ bx, baseY - peakH - 3.5f }, { barW, 2.2f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.88f }));
+                        }
+                    }
+
+                    dl->AddText({ cPos.x + 12.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Gradient Spectrum Bars");
+                }
+
+                // 右半区：分段 LED 矩阵 VU 表
+                {
+                    dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+                    float gridX0 = cPos.x + halfW + 14.f;
+                    float gridY0 = cPos.y + 34.f;
+                    float gridW = halfW - 28.f;
+                    float gridH = cH - 46.f;
+
+                    constexpr int cols = 14;
+                    constexpr int rows = 10;
+                    float cellW = gridW / static_cast<float>(cols);
+                    float cellH = gridH / static_cast<float>(rows);
+                    float brickW = std::max(3.0f, cellW - 3.0f);
+                    float brickH = std::max(3.0f, cellH - 2.5f);
+
+                    for (int c = 0; c < cols; ++c) {
+                        float u = static_cast<float>(c) / static_cast<float>(cols - 1);
+                        float amp = DemoSampleSpectrum(t + 0.06f, u, anim.spectrum_intensity);
+                        float peak = std::max(amp, DemoSampleSpectrum(t - 0.16f, u, anim.spectrum_intensity) * 0.96f);
+                        int litRows = std::clamp(static_cast<int>(std::round(amp * static_cast<float>(rows))), 1, rows);
+                        int peakRow = std::clamp(static_cast<int>(std::round(peak * static_cast<float>(rows))) - 1, 0, rows - 1);
+                        float bx = gridX0 + static_cast<float>(c) * cellW;
+
+                        for (int r = 0; r < rows; ++r) {
+                            float hFrac = static_cast<float>(r) / static_cast<float>(rows - 1);
+                            float by = gridY0 + gridH - static_cast<float>(r + 1) * cellH;
+                            Color ledCol = (hFrac < 0.55f)
+                                ? DemoLerpColor({ 0.12f, 0.95f, 0.45f, 1.0f }, { 0.95f, 0.90f, 0.15f, 1.0f }, hFrac / 0.55f)
+                                : DemoLerpColor({ 0.95f, 0.90f, 0.15f, 1.0f }, { 1.0f, 0.25f, 0.32f, 1.0f }, (hFrac - 0.55f) / 0.45f);
+
+                            if (r < litRows) {
+                                dl->AddRectFilled({ bx, by }, { brickW, brickH }, Shadow::GetColor({ ledCol.r, ledCol.g, ledCol.b, 0.92f }));
+                            }
+                            else if (r == peakRow) {
+                                dl->AddRectFilled({ bx, by }, { brickW, brickH }, Shadow::GetColor({ 1.0f, 0.92f, 0.85f, 0.88f }));
+                            }
+                            else {
+                                dl->AddRectFilled({ bx, by }, { brickW, brickH }, Shadow::GetColor({ 0.20f, 0.28f, 0.38f, 0.24f }));
+                            }
+                        }
+                    }
+
+                    dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "LED Matrix VU-Meter");
+                }
+
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // 第二画布：圆形径向脉冲声波环 + 多层柔光均衡波浪线
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float cH = 185.0f;
+            Shadow::Dummy({ availW, cH });
+
+            if (Shadow::IsRectVisible(cPos, { availW, cH })) {
+                dl->AddRectFilled(cPos, { availW, cH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+                dl->AddRect(cPos, { availW, cH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+                Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + cH });
+
+                float halfW = availW * 0.5f;
+
+                // 左半区：圆形径向脉冲声波环
+                {
+                    Vec2 rc = { cPos.x + halfW * 0.5f, cPos.y + cH * 0.5f + 8.f };
+                    float bass = DemoSampleSpectrum(t, 0.05f, anim.spectrum_intensity);
+                    float baseR = std::min(halfW * 0.22f, cH * 0.23f) + bass * 4.5f;
+
+                    float waveFrac = std::fmod(t * 0.80f, 1.0f);
+                    DemoAddCircleOutline(dl, rc, baseR + waveFrac * 34.0f, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, (1.0f - waveFrac) * 0.28f }), 32, 1.4f);
+
+                    constexpr int spokes = 32;
+                    for (int s = 0; s < spokes; ++s) {
+                        float ang = (static_cast<float>(s) / static_cast<float>(spokes)) * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
+                        float symU = std::abs(static_cast<float>(s) - static_cast<float>(spokes) * 0.5f) / (static_cast<float>(spokes) * 0.5f);
+                        float amp = DemoSampleSpectrum(t, symU, anim.spectrum_intensity);
+                        float outLen = 4.0f + amp * 30.0f;
+                        float inLen = anim.spectrum_mirror ? (amp * 9.0f) : 0.0f;
+                        float ca = std::cos(ang);
+                        float sa = std::sin(ang);
+                        Vec2 p0 = { rc.x + ca * (baseR - inLen), rc.y + sa * (baseR - inLen) };
+                        Vec2 p1 = { rc.x + ca * (baseR + outLen), rc.y + sa * (baseR + outLen) };
+                        Color sCol = Shadow::GetColor(DemoColorFromHSV(symU * 0.65f + t * 0.12f, 0.88f, 1.0f, 0.95f));
+                        dl->AddLine(p0, p1, sCol, 3.0f);
+                    }
+
+                    dl->AddCircleFilled(rc, std::max(4.0f, baseR - 2.0f), Shadow::GetColor({ 0.025f, 0.04f, 0.07f, 0.95f }));
+                    DemoAddCircleOutline(dl, rc, baseR, Shadow::GetColor(DemoColorFromHSV(0.54f + t * 0.08f, 0.85f, 1.0f, 0.90f)), 32, 2.0f);
+                    dl->AddCircleFilled(rc, 6.0f + bass * 6.0f, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 0.25f }));
+                    dl->AddCircleFilled(rc, 3.8f + bass * 2.5f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.92f }));
+
+                    dl->AddText({ cPos.x + 12.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Radial Ring Spectrum");
+                }
+
+                // 右半区：多层柔光均衡波浪线
+                {
+                    dl->AddLine({ cPos.x + halfW, cPos.y + 8.f }, { cPos.x + halfW, cPos.y + cH - 8.f }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+                    float wx0 = cPos.x + halfW + 14.f;
+                    float wx1 = cPos.x + availW - 14.f;
+                    float wSpan = std::max(40.f, wx1 - wx0);
+                    float midY = cPos.y + cH * 0.56f;
+                    float maxAmp = (cH - 46.f) * 0.48f;
+
+                    dl->AddLine({ wx0, midY }, { wx1, midY }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.12f }), 1.0f);
+
+                    constexpr int segPts = 28;
+                    std::vector<Vec2> wavePts(segPts);
+                    struct WaveLayer { float phaseOff, hue, sign, scale; };
+                    const WaveLayer layers[] = {
+                        { 0.00f, 0.52f,  1.0f, 1.00f },
+                        { 0.85f, 0.82f, -1.0f, 0.82f },
+                        { 1.70f, 0.14f,  1.0f, 0.62f }
+                    };
+
+                    for (int lIdx = 0; lIdx < 3; ++lIdx) {
+                        const auto& ly = layers[lIdx];
+                        for (int i = 0; i < segPts; ++i) {
+                            float u = static_cast<float>(i) / static_cast<float>(segPts - 1);
+                            float env = std::pow(std::sin(u * SHADOW_DEMO_PI), 0.75f);
+                            float amp = DemoSampleSpectrum(t + ly.phaseOff, u, anim.spectrum_intensity);
+                            float osc = std::sin(u * 14.0f - t * (3.8f + static_cast<float>(lIdx) * 0.8f));
+                            float dir = (lIdx == 1 && !anim.spectrum_mirror) ? 1.0f : ly.sign;
+                            wavePts[static_cast<size_t>(i)] = {
+                                wx0 + u * wSpan,
+                                midY - dir * amp * env * maxAmp * ly.scale * (0.45f + 0.55f * osc)
+                            };
+                        }
+
+                        if (lIdx == 0) {
+                            for (int i = 2; i < segPts - 2; i += 2) {
+                                const Vec2& pt = wavePts[static_cast<size_t>(i)];
+                                dl->AddLine({ pt.x, midY }, pt, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, 0.20f }), 1.0f);
+                            }
+                        }
+
+                        Color wCol = Shadow::GetColor(DemoColorFromHSV(ly.hue + t * 0.05f, 0.88f, 1.0f, 0.92f));
+                        dl->AddPolyline(wavePts.data(), segPts, { wCol.r, wCol.g, wCol.b, wCol.a * 0.22f }, 5.0f, ShadowDrawFlags_None);
+                        dl->AddPolyline(wavePts.data(), segPts, wCol, 1.8f, ShadowDrawFlags_None);
+                    }
+
+                    dl->AddText({ cPos.x + halfW + 14.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Layered Wave Ribbons");
+                }
+
+                Shadow::PopClipRect();
+            }
+        }
+
+        Shadow::Spacing();
+
+        // 第三画布：全宽镜像胶囊波形 + 地平线环境波与上浮微粒
+        {
+            Vec2 cPos = Shadow::GetCursorScreenPos();
+            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float cH = 165.0f;
+            Shadow::Dummy({ availW, cH });
+            if (!Shadow::IsRectVisible(cPos, { availW, cH })) return;
+
+            dl->AddRectFilled(cPos, { availW, cH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+            dl->AddRect(cPos, { availW, cH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+            Shadow::PushClipRect(cPos, { cPos.x + availW, cPos.y + cH });
+
+            float padX = 20.f;
+            float areaX0 = cPos.x + padX;
+            float areaW = std::max(60.f, availW - padX * 2.f);
+            float midY = cPos.y + 28.f + (cH - 36.f) * 0.5f;
+            float baseY = cPos.y + cH - 16.f;
+            float maxHalfH = (cH - 46.f) * 0.48f;
+
+            // 背景柔和地平线波浪
+            {
+                constexpr int bgPtsCount = 28;
+                std::vector<Vec2> bgPts(bgPtsCount);
+                for (int i = 0; i < bgPtsCount; ++i) {
+                    float u = static_cast<float>(i) / static_cast<float>(bgPtsCount - 1);
+                    float env = std::sin(u * SHADOW_DEMO_PI);
+                    float w = std::sin(u * 12.0f - t * 2.6f) * 0.6f + std::cos(u * 7.0f + t * 1.9f) * 0.4f;
+                    bgPts[static_cast<size_t>(i)] = { areaX0 + u * areaW, (anim.spectrum_mirror ? midY : baseY) + w * env * 22.0f };
+                }
+                dl->AddPolyline(bgPts.data(), bgPtsCount, Shadow::GetColor({ 0.35f, 0.72f, 1.0f, 0.22f }), 4.0f, ShadowDrawFlags_None);
+            }
+
+            const int capsules = anim.spectrum_bars;
+            float slot = areaW / static_cast<float>(capsules);
+            float capW = std::max(3.5f, slot * 0.56f);
+
+            for (int i = 0; i < capsules; ++i) {
+                float u = static_cast<float>(i) / static_cast<float>(std::max(1, capsules - 1));
+                float centerSymU = std::abs(u - 0.5f) * 2.0f;
+                float win = std::pow(std::max(0.0f, std::sin(u * SHADOW_DEMO_PI)), 0.70f);
+                float amp = DemoSampleSpectrum(t * 1.15f, centerSymU, anim.spectrum_intensity);
+                float cx = areaX0 + (static_cast<float>(i) + 0.5f) * slot - capW * 0.5f;
+                Color cc = Shadow::GetColor(DemoColorFromHSV(0.52f + u * 0.34f + t * 0.05f, 0.86f, 1.0f, 0.94f));
+
+                if (anim.spectrum_mirror) {
+                    float halfH = std::max(capW * 0.5f, (0.14f + 0.86f * amp) * win * maxHalfH);
+                    dl->AddRectFilled({ cx, midY - halfH }, { capW, halfH * 2.0f }, cc, capW * 0.5f);
+                    dl->AddRectFilled({ cx + capW * 0.22f, midY - halfH * 0.45f }, { std::max(1.0f, capW * 0.56f), halfH * 0.90f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.22f }), capW * 0.28f);
+                }
+                else {
+                    float h = std::max(capW * 0.5f, (0.14f + 0.86f * amp) * win * (cH - 50.f));
+                    dl->AddRectFilled({ cx, baseY - h }, { capW, h }, cc, capW * 0.5f);
+                }
+            }
+
+            // 上浮微粒（纯确定性计算，零状态开销）
+            for (int p = 0; p < 8; ++p) {
+                float fp = static_cast<float>(p);
+                float life = std::fmod(t * (0.45f + 0.12f * std::fmod(fp * 1.7f, 1.0f)) + fp * 0.19f, 1.0f);
+                float u = 0.18f + 0.64f * std::fmod(fp * 0.37f + std::sin(t * 0.4f + fp) * 0.08f + 1.0f, 1.0f);
+                float px = areaX0 + u * areaW;
+                float py = (anim.spectrum_mirror ? midY : baseY) - life * (cH * 0.45f);
+                float alpha = std::sin(life * SHADOW_DEMO_PI) * 0.75f;
+                dl->AddCircleFilled({ px, py }, 1.6f + (1.0f - life) * 1.8f, Shadow::GetColor({ 0.80f, 0.95f, 1.0f, alpha }));
+            }
+
+            dl->AddText({ cPos.x + 12.f, cPos.y + 8.f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Symmetrical Capsule Waveform");
             Shadow::PopClipRect();
         }
     }
@@ -1471,17 +3249,32 @@ namespace Shadow {
             }
             Shadow::TreePop();
 
-            if (Shadow::TreeNode("3. Radar, Particles & Clock##DLAnimRadarClock")) {
-                RenderDrawListRadarParticlesClock(anim, dt);
+            if (Shadow::TreeNode("3. Radar Systems & ATC Scope##DLAnimRadar")) {
+                RenderDrawListRadars(anim, dt);
             }
             Shadow::TreePop();
 
-            if (Shadow::TreeNode("4. Bezier & Spectrum##DLCurves")) {
-                RenderDrawListBezierAndSpectrum(anim);
+            if (Shadow::TreeNode("4. Particle Simulations##DLAnimParticles")) {
+                RenderDrawListParticles(anim, dt);
             }
             Shadow::TreePop();
 
-            if (Shadow::TreeNode("5. Paint Canvas##DLCanvas")) {
+            if (Shadow::TreeNode("5. Creative Clocks & Timepieces##DLAnimClocks")) {
+                RenderDrawListClocks(anim);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("6. Bezier Curves (Cubic & Quadratic)##DLBezier")) {
+                RenderDrawListBezierCurves(anim);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("7. Audio Spectrum Visualizers##DLSpectrum")) {
+                RenderDrawListSpectrum(anim);
+            }
+            Shadow::TreePop();
+
+            if (Shadow::TreeNode("8. Paint Canvas##DLCanvas")) {
                 RenderDrawListInteractiveCanvas(anim);
             }
             Shadow::TreePop();

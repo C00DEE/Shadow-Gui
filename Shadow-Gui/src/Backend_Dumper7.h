@@ -1506,6 +1506,260 @@ namespace Shadow {
         }
     }
 
+    inline Color Dumper7_ApplyGamma(Color col, float gamma) {
+        if (std::abs(gamma - DUMPER7_DEFAULT_GAMMA) < DUMPER7_MIN_GAMMA_DIFF || gamma <= 0.0f) {
+            return col;
+        }
+        float invGamma = 1.0f / gamma;
+        return Color{
+            std::pow(std::max(0.0f, col.r), invGamma),
+            std::pow(std::max(0.0f, col.g), invGamma),
+            std::pow(std::max(0.0f, col.b), invGamma),
+            col.a
+        };
+    }
+
+    inline void InternalDrawPolyline(
+        const std::vector<Vec2>& points,
+        const std::vector<Color>& colors,
+        Color uniformColor,
+        float thickness,
+        bool closed,
+        bool clipEnabled,
+        Vec2 clipMin,
+        Vec2 clipMax,
+        float gamma,
+        SDK::UTexture* texture = nullptr)
+    {
+        if (!s_CurrentCanvas || points.size() < 2 || thickness <= 0.0f) {
+            return;
+        }
+
+        const size_t n = points.size();
+        const bool isClosed = closed && (n > 2);
+        const size_t segCount = isClosed ? n : (n - 1);
+        const bool hasPerVertexColor = (colors.size() == n);
+
+        if (texture != nullptr) {
+            for (size_t i = 0; i < segCount; ++i) {
+                const size_t j = (i + 1) % n;
+                Color segCol = uniformColor;
+                if (hasPerVertexColor) {
+                    const Color c0 = Dumper7_ApplyGamma(colors[i], gamma);
+                    const Color c1 = Dumper7_ApplyGamma(colors[j], gamma);
+                    segCol = {
+                        (c0.r + c1.r) * 0.5f,
+                        (c0.g + c1.g) * 0.5f,
+                        (c0.b + c1.b) * 0.5f,
+                        (c0.a + c1.a) * 0.5f
+                    };
+                }
+                InternalDrawLine(points[i], points[j], segCol, thickness, clipEnabled, clipMin, clipMax, texture);
+            }
+            return;
+        }
+
+        if (!s_CurrentCanvas->DefaultTexture) {
+            return;
+        }
+
+        const float halfThick = thickness * AA_THICKNESS_HALF_RATIO;
+        const bool thinLine = (thickness < AA_FRINGE_SIZE);
+        const float thinAlphaScale = thinLine ? (thickness / AA_FRINGE_SIZE) : 1.0f;
+        const float outerDist = thinLine ? AA_FRINGE_SIZE : (halfThick + AA_HALF_FRINGE_SIZE);
+        const float outerDistSq = outerDist * outerDist;
+        const float margin = outerDist + AA_HALF_FRINGE_SIZE;
+
+        float bbMinX = points[0].x;
+        float bbMaxX = points[0].x;
+        float bbMinY = points[0].y;
+        float bbMaxY = points[0].y;
+        for (size_t i = 1; i < n; ++i) {
+            bbMinX = std::min(bbMinX, points[i].x);
+            bbMaxX = std::max(bbMaxX, points[i].x);
+            bbMinY = std::min(bbMinY, points[i].y);
+            bbMaxY = std::max(bbMaxY, points[i].y);
+        }
+
+        int startX = static_cast<int>(std::floor(bbMinX - margin));
+        int endX = static_cast<int>(std::ceil(bbMaxX + margin));
+        int startY = static_cast<int>(std::floor(bbMinY - margin));
+        int endY = static_cast<int>(std::ceil(bbMaxY + margin));
+
+        if (s_CurrentCanvas->SizeX > 0 && s_CurrentCanvas->SizeY > 0) {
+            startX = std::max(startX, 0);
+            startY = std::max(startY, 0);
+            endX = std::min(endX, static_cast<int>(s_CurrentCanvas->SizeX));
+            endY = std::min(endY, static_cast<int>(s_CurrentCanvas->SizeY));
+        }
+
+        if (clipEnabled) {
+            startX = std::max(startX, static_cast<int>(std::floor(clipMin.x)));
+            startY = std::max(startY, static_cast<int>(std::floor(clipMin.y)));
+            endX = std::min(endX, static_cast<int>(std::ceil(clipMax.x)));
+            endY = std::min(endY, static_cast<int>(std::ceil(clipMax.y)));
+        }
+
+        if (startX >= endX || startY >= endY) {
+            return;
+        }
+
+        struct PolySeg {
+            Vec2 p0;
+            float dx;
+            float dy;
+            float invLenSq;
+            Color c0;
+            Color c1;
+            int minX;
+            int maxX;
+        };
+
+        std::vector<PolySeg> segs;
+        segs.reserve(segCount);
+
+        const int rowCount = endY - startY;
+        std::vector<std::vector<uint32_t>> rowBuckets(static_cast<size_t>(rowCount));
+
+        for (size_t i = 0; i < segCount; ++i) {
+            const size_t j = (i + 1) % n;
+            const Vec2& p0 = points[i];
+            const Vec2& p1 = points[j];
+            const float dx = p1.x - p0.x;
+            const float dy = p1.y - p0.y;
+            const float lenSq = dx * dx + dy * dy;
+            if (lenSq <= AA_GEOM_EPSILON * AA_GEOM_EPSILON) {
+                continue;
+            }
+
+            const int sMinX = std::max(startX, static_cast<int>(std::floor(std::min(p0.x, p1.x) - margin)));
+            const int sMaxX = std::min(endX, static_cast<int>(std::ceil(std::max(p0.x, p1.x) + margin)));
+            const int sMinY = std::max(startY, static_cast<int>(std::floor(std::min(p0.y, p1.y) - margin)));
+            const int sMaxY = std::min(endY, static_cast<int>(std::ceil(std::max(p0.y, p1.y) + margin)));
+            if (sMinX >= sMaxX || sMinY >= sMaxY) {
+                continue;
+            }
+
+            const uint32_t segIdx = static_cast<uint32_t>(segs.size());
+            Color c0 = uniformColor;
+            Color c1 = uniformColor;
+            if (hasPerVertexColor) {
+                c0 = Dumper7_ApplyGamma(colors[i], gamma);
+                c1 = Dumper7_ApplyGamma(colors[j], gamma);
+            }
+            segs.push_back({ p0, dx, dy, 1.0f / lenSq, c0, c1, sMinX, sMaxX });
+
+            for (int y = sMinY; y < sMaxY; ++y) {
+                rowBuckets[static_cast<size_t>(y - startY)].push_back(segIdx);
+            }
+        }
+
+        if (segs.empty()) {
+            return;
+        }
+
+        std::vector<float> rowBestDistSq;
+        std::vector<Color> rowColors;
+
+        for (int y = startY; y < endY; ++y) {
+            const auto& bucket = rowBuckets[static_cast<size_t>(y - startY)];
+            if (bucket.empty()) {
+                continue;
+            }
+
+            int rowMinX = endX;
+            int rowMaxX = startX;
+            for (uint32_t segIdx : bucket) {
+                rowMinX = std::min(rowMinX, segs[segIdx].minX);
+                rowMaxX = std::max(rowMaxX, segs[segIdx].maxX);
+            }
+            if (rowMinX >= rowMaxX) {
+                continue;
+            }
+
+            const int rowWidth = rowMaxX - rowMinX;
+            rowBestDistSq.assign(static_cast<size_t>(rowWidth), outerDistSq);
+            if (hasPerVertexColor) {
+                rowColors.assign(static_cast<size_t>(rowWidth), uniformColor);
+            }
+
+            const float py = static_cast<float>(y) + 0.5f;
+            for (uint32_t segIdx : bucket) {
+                const PolySeg& seg = segs[segIdx];
+                for (int x = seg.minX; x < seg.maxX; ++x) {
+                    const float px = static_cast<float>(x) + 0.5f;
+                    const float rx = px - seg.p0.x;
+                    const float ry = py - seg.p0.y;
+                    const float t = std::clamp((rx * seg.dx + ry * seg.dy) * seg.invLenSq, 0.0f, 1.0f);
+                    const float qx = rx - t * seg.dx;
+                    const float qy = ry - t * seg.dy;
+                    const float distSq = qx * qx + qy * qy;
+                    const size_t localIdx = static_cast<size_t>(x - rowMinX);
+                    if (distSq < rowBestDistSq[localIdx]) {
+                        rowBestDistSq[localIdx] = distSq;
+                        if (hasPerVertexColor) {
+                            rowColors[localIdx] = {
+                                seg.c0.r + (seg.c1.r - seg.c0.r) * t,
+                                seg.c0.g + (seg.c1.g - seg.c0.g) * t,
+                                seg.c0.b + (seg.c1.b - seg.c0.b) * t,
+                                seg.c0.a + (seg.c1.a - seg.c0.a) * t
+                            };
+                        }
+                    }
+                }
+            }
+
+            int runStart = rowMinX;
+            float runCov = 0.0f;
+            Color runCol = uniformColor;
+            bool hasRun = false;
+
+            for (int x = rowMinX; x < rowMaxX; ++x) {
+                const size_t localIdx = static_cast<size_t>(x - rowMinX);
+                const float distSq = rowBestDistSq[localIdx];
+                float cov = 0.0f;
+                if (distSq < outerDistSq) {
+                    const float d = std::sqrt(distSq);
+                    cov = thinLine
+                        ? (std::clamp(AA_FRINGE_SIZE - d, 0.0f, 1.0f) * thinAlphaScale)
+                        : std::clamp(halfThick + AA_HALF_FRINGE_SIZE - d, 0.0f, 1.0f);
+                }
+
+                if (cov <= AA_COVERAGE_EPSILON) cov = 0.0f;
+                else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+
+                const Color pxCol = hasPerVertexColor ? rowColors[localIdx] : uniformColor;
+
+                if (hasRun) {
+                    const bool sameColor = !hasPerVertexColor || (
+                        std::abs(pxCol.r - runCol.r) <= AA_LINE_QUANT_STEP &&
+                        std::abs(pxCol.g - runCol.g) <= AA_LINE_QUANT_STEP &&
+                        std::abs(pxCol.b - runCol.b) <= AA_LINE_QUANT_STEP &&
+                        std::abs(pxCol.a - runCol.a) <= AA_LINE_QUANT_STEP);
+
+                    const bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
+                    const bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                    if (sameColor && (bothFull || closeCov)) {
+                        continue;
+                    }
+                    InternalDrawAACoverageRect(static_cast<float>(runStart), static_cast<float>(y), static_cast<float>(x - runStart), 1.0f, runCol, runCov, clipEnabled, clipMin, clipMax);
+                    hasRun = false;
+                }
+
+                if (cov > 0.0f) {
+                    runStart = x;
+                    runCov = cov;
+                    runCol = pxCol;
+                    hasRun = true;
+                }
+            }
+
+            if (hasRun) {
+                InternalDrawAACoverageRect(static_cast<float>(runStart), static_cast<float>(y), static_cast<float>(rowMaxX - runStart), 1.0f, runCol, runCov, clipEnabled, clipMin, clipMax);
+            }
+        }
+    }
+
     inline void InternalDrawRect(Vec2 pos, Vec2 size, Color color, float thickness, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, float rounding, ShadowDrawFlags flags, SDK::UTexture* texture = nullptr) {
         if (!s_CurrentCanvas) return;
         if (size.x <= 0.f || size.y <= 0.f || thickness <= 0.f) return;
@@ -1900,19 +2154,6 @@ namespace Shadow {
         io.BackendRenderer = BackendRenderer::Dumper7;
     }
 
-    inline Color Dumper7_ApplyGamma(Color col, float gamma) {
-        if (std::abs(gamma - DUMPER7_DEFAULT_GAMMA) < DUMPER7_MIN_GAMMA_DIFF || gamma <= 0.0f) {
-            return col;
-        }
-        float invGamma = 1.0f / gamma;
-        return Color{
-            std::pow(std::max(0.0f, col.r), invGamma),
-            std::pow(std::max(0.0f, col.g), invGamma),
-            std::pow(std::max(0.0f, col.b), invGamma),
-            col.a
-        };
-    }
-
     inline void Dumper7_RenderDrawData(const ShadowDrawData* drawData) {
         if (!drawData || !drawData->Valid || !s_CurrentCanvas) {
             return;
@@ -1958,6 +2199,9 @@ namespace Shadow {
                     break;
                 case ShadowDrawCmdType::Triangle:
                     InternalDrawTriangle(cmd.p1, cmd.p2, cmd.p3, drawCol, cmd.thickness, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<SDK::UTexture*>(cmd.texture.NativePtr));
+                    break;
+                case ShadowDrawCmdType::Polyline:
+                    InternalDrawPolyline(cmd.points, cmd.colors, drawCol, cmd.thickness, cmd.closed, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, cmd.gamma, static_cast<SDK::UTexture*>(cmd.texture.NativePtr));
                     break;
                 }
             }

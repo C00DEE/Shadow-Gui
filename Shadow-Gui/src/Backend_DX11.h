@@ -858,6 +858,8 @@ namespace Shadow {
         std::vector<DX11DrawBatch> Batches;
         std::vector<Vec2> TempPoints;
         std::vector<Vec2> TempStrokePoints;
+        std::vector<Color> TempStrokeColors;
+        std::vector<Vec2> TempTangents;
         std::vector<Vec2> TempNormals;
         std::vector<DX11TextGlyphQuad> TempTextQuads;
 
@@ -993,67 +995,136 @@ namespace Shadow {
             AddTriangleIndices(idx + 3, idx + 6, idx + 7);
         }
 
-        // 闭合折线均匀描边
-        void BuildPolylineStroke(const std::vector<Vec2>& points, Color col, float thickness) {
-            if (thickness <= 0.0f) return;
-            TempStrokePoints.assign(points.begin(), points.end());
-            DeduplicateClosedPoints(TempStrokePoints);
+        // 开放/闭合折线均匀描边 (支持逐顶点渐变色、端帽与外轮廓连续抗锯齿，无内部接缝)
+        void BuildPolylineStroke(const Vec2* points, const Color* colors, size_t pointCount, Color col, bool closed, float thickness) {
+            if (!points || pointCount < 2 || thickness <= 0.0f) return;
+
+            TempStrokePoints.clear();
+            TempStrokeColors.clear();
+            TempStrokePoints.reserve(pointCount);
+            if (colors) TempStrokeColors.reserve(pointCount);
+
+            TempStrokePoints.push_back(points[0]);
+            if (colors) TempStrokeColors.push_back(colors[0]);
+
+            for (size_t i = 1; i < pointCount; ++i) {
+                float dx = points[i].x - TempStrokePoints.back().x;
+                float dy = points[i].y - TempStrokePoints.back().y;
+                if (dx * dx + dy * dy > AA_GEOM_EPSILON_SQ) {
+                    TempStrokePoints.push_back(points[i]);
+                    if (colors) TempStrokeColors.push_back(colors[i]);
+                }
+                else if (!closed && i + 1 == pointCount && TempStrokePoints.size() >= 2) {
+                    TempStrokePoints.back() = points[i];
+                    if (colors) TempStrokeColors.back() = colors[i];
+                }
+            }
+
+            if (closed) {
+                while (TempStrokePoints.size() > 1) {
+                    float dx = TempStrokePoints.back().x - TempStrokePoints.front().x;
+                    float dy = TempStrokePoints.back().y - TempStrokePoints.front().y;
+                    if (dx * dx + dy * dy <= AA_GEOM_EPSILON_SQ) {
+                        TempStrokePoints.pop_back();
+                        if (colors) TempStrokeColors.pop_back();
+                    }
+                    else {
+                        break;
+                    }
+                }
+            }
 
             size_t count = TempStrokePoints.size();
-            if (count == 2) {
-                BuildThickLine(TempStrokePoints[0], TempStrokePoints[1], col, thickness);
-                return;
-            }
-            if (count < 3) return;
+            if (count < 2) return;
+            if (count == 2) closed = false;
 
-            TempNormals.resize(count);
-            for (size_t i = 0; i < count; ++i) {
+            size_t segCount = closed ? count : (count - 1);
+            TempTangents.resize(segCount);
+            TempNormals.resize(segCount);
+
+            float segLen0 = 0.0f;
+            float segLenLast = 0.0f;
+            for (size_t i = 0; i < segCount; ++i) {
                 size_t next = (i + 1 == count) ? 0 : (i + 1);
                 float dx = TempStrokePoints[next].x - TempStrokePoints[i].x;
                 float dy = TempStrokePoints[next].y - TempStrokePoints[i].y;
                 float len = std::sqrt(dx * dx + dy * dy);
+                if (i == 0) segLen0 = len;
+                if (i + 1 == segCount) segLenLast = len;
                 if (len > AA_GEOM_EPSILON) {
+                    TempTangents[i] = { dx / len, dy / len };
                     TempNormals[i] = { dy / len, -dx / len };
                 }
                 else {
-                    TempNormals[i] = { 0.f, 0.f };
+                    TempTangents[i] = { 1.f, 0.f };
+                    TempNormals[i] = { 0.f, -1.f };
                 }
             }
 
             uint32_t baseIdx = static_cast<uint32_t>(Vertices.size());
-            Color fringeCol = col;
-            fringeCol.a = 0.0f;
 
             if (thickness < AA_FRINGE_SIZE) {
-                Color coreCol = DX11_ScaleColorAlpha(col, thickness / AA_FRINGE_SIZE);
+                float alphaScale = thickness / AA_FRINGE_SIZE;
                 float halfOuter = AA_FRINGE_SIZE;
 
                 for (size_t i = 0; i < count; ++i) {
-                    size_t prev = (i == 0) ? (count - 1) : (i - 1);
-                    float nx = TempNormals[prev].x + TempNormals[i].x;
-                    float ny = TempNormals[prev].y + TempNormals[i].y;
-                    float nlen = std::sqrt(nx * nx + ny * ny);
-                    if (nlen > AA_GEOM_EPSILON) {
-                        nx /= nlen;
-                        ny /= nlen;
+                    Color vCol = colors ? TempStrokeColors[i] : col;
+                    Color coreCol = DX11_ScaleColorAlpha(vCol, alphaScale);
+                    Color fringeCol = vCol;
+                    fringeCol.a = 0.0f;
+
+                    if (!closed && i == 0) {
+                        float capInset = std::min(AA_HALF_FRINGE_SIZE, segLen0 * 0.25f);
+                        float capOutset = AA_FRINGE_SIZE - capInset;
+                        Vec2 pIn{ TempStrokePoints[0].x + TempTangents[0].x * capInset, TempStrokePoints[0].y + TempTangents[0].y * capInset };
+                        Vec2 pOut{ TempStrokePoints[0].x - TempTangents[0].x * capOutset, TempStrokePoints[0].y - TempTangents[0].y * capOutset };
+
+                        AddVertex({ pOut.x + TempNormals[0].x * halfOuter, pOut.y + TempNormals[0].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                        AddVertex(pIn, { 0.f, 0.f }, coreCol);
+                        AddVertex({ pOut.x - TempNormals[0].x * halfOuter, pOut.y - TempNormals[0].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                        AddTriangleIndices(baseIdx + 0, baseIdx + 1, baseIdx + 2);
+                    }
+                    else if (!closed && i + 1 == count) {
+                        size_t lastSeg = segCount - 1;
+                        float capInset = std::min(AA_HALF_FRINGE_SIZE, segLenLast * 0.25f);
+                        float capOutset = AA_FRINGE_SIZE - capInset;
+                        Vec2 pIn{ TempStrokePoints[i].x - TempTangents[lastSeg].x * capInset, TempStrokePoints[i].y - TempTangents[lastSeg].y * capInset };
+                        Vec2 pOut{ TempStrokePoints[i].x + TempTangents[lastSeg].x * capOutset, TempStrokePoints[i].y + TempTangents[lastSeg].y * capOutset };
+
+                        uint32_t vi = baseIdx + static_cast<uint32_t>(i * 3);
+                        AddVertex({ pOut.x + TempNormals[lastSeg].x * halfOuter, pOut.y + TempNormals[lastSeg].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                        AddVertex(pIn, { 0.f, 0.f }, coreCol);
+                        AddVertex({ pOut.x - TempNormals[lastSeg].x * halfOuter, pOut.y - TempNormals[lastSeg].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                        AddTriangleIndices(vi + 0, vi + 1, vi + 2);
                     }
                     else {
-                        nx = TempNormals[i].x;
-                        ny = TempNormals[i].y;
+                        size_t prev = (i == 0) ? (segCount - 1) : (i - 1);
+                        size_t curr = i;
+                        float nx = TempNormals[prev].x + TempNormals[curr].x;
+                        float ny = TempNormals[prev].y + TempNormals[curr].y;
+                        float nlen = std::sqrt(nx * nx + ny * ny);
+                        if (nlen > AA_GEOM_EPSILON) {
+                            nx /= nlen;
+                            ny /= nlen;
+                        }
+                        else {
+                            nx = TempNormals[curr].x;
+                            ny = TempNormals[curr].y;
+                        }
+
+                        float dot = nx * TempNormals[curr].x + ny * TempNormals[curr].y;
+                        float miter = (dot > MITER_MIN_DOT_THRESHOLD) ? std::min(1.0f / dot, MITER_MAX_LIMIT) : MITER_MAX_LIMIT;
+
+                        float offX = nx * halfOuter * miter;
+                        float offY = ny * halfOuter * miter;
+
+                        AddVertex({ TempStrokePoints[i].x + offX, TempStrokePoints[i].y + offY }, { 0.f, 0.f }, fringeCol);
+                        AddVertex(TempStrokePoints[i], { 0.f, 0.f }, coreCol);
+                        AddVertex({ TempStrokePoints[i].x - offX, TempStrokePoints[i].y - offY }, { 0.f, 0.f }, fringeCol);
                     }
-
-                    float dot = nx * TempNormals[i].x + ny * TempNormals[i].y;
-                    float miter = (dot > MITER_MIN_DOT_THRESHOLD) ? std::min(1.0f / dot, MITER_MAX_LIMIT) : MITER_MAX_LIMIT;
-
-                    float offX = nx * halfOuter * miter;
-                    float offY = ny * halfOuter * miter;
-
-                    AddVertex({ TempStrokePoints[i].x + offX, TempStrokePoints[i].y + offY }, { 0.f, 0.f }, fringeCol);
-                    AddVertex(TempStrokePoints[i], { 0.f, 0.f }, coreCol);
-                    AddVertex({ TempStrokePoints[i].x - offX, TempStrokePoints[i].y - offY }, { 0.f, 0.f }, fringeCol);
                 }
 
-                for (size_t i = 0; i < count; ++i) {
+                for (size_t i = 0; i < segCount; ++i) {
                     uint32_t next = static_cast<uint32_t>((i + 1 == count) ? 0 : (i + 1));
                     uint32_t v0_i = baseIdx + static_cast<uint32_t>(i * 3);
                     uint32_t v1_i = v0_i + 1;
@@ -1074,34 +1145,69 @@ namespace Shadow {
             float halfOuter = halfInner + AA_FRINGE_SIZE;
 
             for (size_t i = 0; i < count; ++i) {
-                size_t prev = (i == 0) ? (count - 1) : (i - 1);
-                float nx = TempNormals[prev].x + TempNormals[i].x;
-                float ny = TempNormals[prev].y + TempNormals[i].y;
-                float nlen = std::sqrt(nx * nx + ny * ny);
-                if (nlen > AA_GEOM_EPSILON) {
-                    nx /= nlen;
-                    ny /= nlen;
+                Color vCol = colors ? TempStrokeColors[i] : col;
+                Color fringeCol = vCol;
+                fringeCol.a = 0.0f;
+
+                if (!closed && i == 0) {
+                    float capInset = std::min(AA_HALF_FRINGE_SIZE, segLen0 * 0.25f);
+                    float capOutset = AA_FRINGE_SIZE - capInset;
+                    Vec2 pIn{ TempStrokePoints[0].x + TempTangents[0].x * capInset, TempStrokePoints[0].y + TempTangents[0].y * capInset };
+                    Vec2 pOut{ TempStrokePoints[0].x - TempTangents[0].x * capOutset, TempStrokePoints[0].y - TempTangents[0].y * capOutset };
+
+                    AddVertex({ pOut.x + TempNormals[0].x * halfOuter, pOut.y + TempNormals[0].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                    AddVertex({ pIn.x + TempNormals[0].x * halfInner, pIn.y + TempNormals[0].y * halfInner }, { 0.f, 0.f }, vCol);
+                    AddVertex({ pIn.x - TempNormals[0].x * halfInner, pIn.y - TempNormals[0].y * halfInner }, { 0.f, 0.f }, vCol);
+                    AddVertex({ pOut.x - TempNormals[0].x * halfOuter, pOut.y - TempNormals[0].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                    AddTriangleIndices(baseIdx + 1, baseIdx + 0, baseIdx + 3);
+                    AddTriangleIndices(baseIdx + 1, baseIdx + 3, baseIdx + 2);
+                }
+                else if (!closed && i + 1 == count) {
+                    size_t lastSeg = segCount - 1;
+                    float capInset = std::min(AA_HALF_FRINGE_SIZE, segLenLast * 0.25f);
+                    float capOutset = AA_FRINGE_SIZE - capInset;
+                    Vec2 pIn{ TempStrokePoints[i].x - TempTangents[lastSeg].x * capInset, TempStrokePoints[i].y - TempTangents[lastSeg].y * capInset };
+                    Vec2 pOut{ TempStrokePoints[i].x + TempTangents[lastSeg].x * capOutset, TempStrokePoints[i].y + TempTangents[lastSeg].y * capOutset };
+
+                    uint32_t vi = baseIdx + static_cast<uint32_t>(i * 4);
+                    AddVertex({ pOut.x + TempNormals[lastSeg].x * halfOuter, pOut.y + TempNormals[lastSeg].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                    AddVertex({ pIn.x + TempNormals[lastSeg].x * halfInner, pIn.y + TempNormals[lastSeg].y * halfInner }, { 0.f, 0.f }, vCol);
+                    AddVertex({ pIn.x - TempNormals[lastSeg].x * halfInner, pIn.y - TempNormals[lastSeg].y * halfInner }, { 0.f, 0.f }, vCol);
+                    AddVertex({ pOut.x - TempNormals[lastSeg].x * halfOuter, pOut.y - TempNormals[lastSeg].y * halfOuter }, { 0.f, 0.f }, fringeCol);
+                    AddTriangleIndices(vi + 1, vi + 2, vi + 3);
+                    AddTriangleIndices(vi + 1, vi + 3, vi + 0);
                 }
                 else {
-                    nx = TempNormals[i].x;
-                    ny = TempNormals[i].y;
+                    size_t prev = (i == 0) ? (segCount - 1) : (i - 1);
+                    size_t curr = i;
+                    float nx = TempNormals[prev].x + TempNormals[curr].x;
+                    float ny = TempNormals[prev].y + TempNormals[curr].y;
+                    float nlen = std::sqrt(nx * nx + ny * ny);
+                    if (nlen > AA_GEOM_EPSILON) {
+                        nx /= nlen;
+                        ny /= nlen;
+                    }
+                    else {
+                        nx = TempNormals[curr].x;
+                        ny = TempNormals[curr].y;
+                    }
+
+                    float dot = nx * TempNormals[curr].x + ny * TempNormals[curr].y;
+                    float miter = (dot > MITER_MIN_DOT_THRESHOLD) ? std::min(1.0f / dot, MITER_MAX_LIMIT) : MITER_MAX_LIMIT;
+
+                    float inOffX = nx * halfInner * miter;
+                    float inOffY = ny * halfInner * miter;
+                    float outOffX = nx * halfOuter * miter;
+                    float outOffY = ny * halfOuter * miter;
+
+                    AddVertex({ TempStrokePoints[i].x + outOffX, TempStrokePoints[i].y + outOffY }, { 0.f, 0.f }, fringeCol);
+                    AddVertex({ TempStrokePoints[i].x + inOffX, TempStrokePoints[i].y + inOffY }, { 0.f, 0.f }, vCol);
+                    AddVertex({ TempStrokePoints[i].x - inOffX, TempStrokePoints[i].y - inOffY }, { 0.f, 0.f }, vCol);
+                    AddVertex({ TempStrokePoints[i].x - outOffX, TempStrokePoints[i].y - outOffY }, { 0.f, 0.f }, fringeCol);
                 }
-
-                float dot = nx * TempNormals[i].x + ny * TempNormals[i].y;
-                float miter = (dot > MITER_MIN_DOT_THRESHOLD) ? std::min(1.0f / dot, MITER_MAX_LIMIT) : MITER_MAX_LIMIT;
-
-                float inOffX = nx * halfInner * miter;
-                float inOffY = ny * halfInner * miter;
-                float outOffX = nx * halfOuter * miter;
-                float outOffY = ny * halfOuter * miter;
-
-                AddVertex({ TempStrokePoints[i].x + outOffX, TempStrokePoints[i].y + outOffY }, { 0.f, 0.f }, fringeCol);
-                AddVertex({ TempStrokePoints[i].x + inOffX, TempStrokePoints[i].y + inOffY }, { 0.f, 0.f }, col);
-                AddVertex({ TempStrokePoints[i].x - inOffX, TempStrokePoints[i].y - inOffY }, { 0.f, 0.f }, col);
-                AddVertex({ TempStrokePoints[i].x - outOffX, TempStrokePoints[i].y - outOffY }, { 0.f, 0.f }, fringeCol);
             }
 
-            for (size_t i = 0; i < count; ++i) {
+            for (size_t i = 0; i < segCount; ++i) {
                 uint32_t next = static_cast<uint32_t>((i + 1 == count) ? 0 : (i + 1));
                 uint32_t v0_i = baseIdx + static_cast<uint32_t>(i * 4);
                 uint32_t v1_i = v0_i + 1;
@@ -1119,6 +1225,10 @@ namespace Shadow {
                 AddTriangleIndices(v2_i, v3_i, v3_n);
                 AddTriangleIndices(v2_i, v3_n, v2_n);
             }
+        }
+
+        void BuildPolylineStroke(const std::vector<Vec2>& points, Color col, float thickness) {
+            BuildPolylineStroke(points.data(), nullptr, points.size(), col, true, thickness);
         }
 
         void BuildConvexPolyFilledAA(const std::vector<Vec2>& points, Color col, float minHalfExtent) {
@@ -1517,6 +1627,10 @@ namespace Shadow {
                 case ShadowDrawCmdType::TriangleFilled:
                     g_DX11_MeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
                     g_DX11_MeshBuilder.BuildTriangleFilled(cmd.p1, cmd.p2, cmd.p3, cmd.color);
+                    break;
+                case ShadowDrawCmdType::Polyline:
+                    g_DX11_MeshBuilder.EnsureBatch(texSRV, scissor, cmd.gamma);
+                    g_DX11_MeshBuilder.BuildPolylineStroke(cmd.points.data(), cmd.colors.empty() ? nullptr : cmd.colors.data(), cmd.points.size(), cmd.color, cmd.closed, cmd.thickness);
                     break;
                 case ShadowDrawCmdType::Text: {
                     if (!cmd.font.NativePtr || cmd.text.empty()) break;

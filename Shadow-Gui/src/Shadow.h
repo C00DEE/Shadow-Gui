@@ -108,6 +108,12 @@ namespace Shadow {
     // 圆角边框折线拟合段数（每个角），配置越大越圆滑
     constexpr int RECT_ROUNDING_SEGMENTS = 6;
 
+    // 贝塞尔曲线自适应细分与折线斜接配置常量
+    constexpr float BEZIER_TESSELLATION_TOLERANCE = 0.5f;
+    constexpr int   BEZIER_TESSELLATION_MAX_DEPTH = 10;
+    constexpr float POLYLINE_MIN_SEGMENT_LEN_SQ = 1e-6f;
+    constexpr float POLYLINE_MIN_STEP_SQ = 0.0625f;
+
     // ResizeGrip 圆角逐行扫描时的行高（像素）
     constexpr float RESIZE_GRIP_SCANLINE_HEIGHT = 1.0f;
 
@@ -254,6 +260,8 @@ namespace Shadow {
     using ShadowWindowFlags = int;
 
     enum ShadowDrawFlags_ {
+        ShadowDrawFlags_None = 0,
+        ShadowDrawFlags_Closed = 1 << 0,            // AddPolyline(): 闭合折线首尾相连
         ShadowDrawFlags_RoundCornersNone = 1 << 8,  // 禁用所有圆角
         ShadowDrawFlags_RoundCornersTopLeft = 1 << 4,  // 左上圆角
         ShadowDrawFlags_RoundCornersTopRight = 1 << 5,  // 右上圆角
@@ -648,7 +656,8 @@ namespace Shadow {
         TriangleFilled,
         Triangle,
         Texture,
-        CircleFilled
+        CircleFilled,
+        Polyline
     };
 
     struct ShadowDrawCmd {
@@ -672,6 +681,9 @@ namespace Shadow {
         float rounding = 0.f;
         ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll;
         float gamma = DEFAULT_GAMMA;
+        std::vector<Vec2> points;
+        std::vector<Color> colors;
+        bool closed = false;
     };
 
     struct ShadowDrawList {
@@ -711,6 +723,10 @@ namespace Shadow {
         void ChannelsMerge();
 
         void AddLine(Vec2 start, Vec2 end, Color color, float thickness = 1.0f);
+        void AddPolyline(const Vec2* points, int num_points, Color color, float thickness = 1.0f, ShadowDrawFlags flags = ShadowDrawFlags_None);
+        void AddPolyline(const Vec2* points, const Color* colors, int num_points, float thickness = 1.0f, ShadowDrawFlags flags = ShadowDrawFlags_None);
+        void AddBezierCubic(Vec2 p1, Vec2 p2, Vec2 p3, Vec2 p4, Color color, float thickness = 1.0f, int num_segments = 0, ShadowDrawFlags flags = ShadowDrawFlags_None);
+        void AddBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness = 1.0f, int num_segments = 0, ShadowDrawFlags flags = ShadowDrawFlags_None);
         void AddRect(Vec2 pos, Vec2 size, Color color, float thickness = 1.0f, float rounding = 0.f, ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll);
         void AddRectFilled(Vec2 pos, Vec2 size, Color color, float rounding = 0.f, ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll);
         void AddCircleFilled(Vec2 center, float radius, Color color);
@@ -3368,6 +3384,279 @@ namespace Shadow {
 
         _ChannelsCurrent = 0;
         _ChannelsCount = 1;
+    }
+
+    inline Vec2 EvalBezierCubic(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
+        const float u = 1.0f - t;
+        const float u2 = u * u;
+        const float t2 = t * t;
+        return {
+            u2 * u * p0.x + 3.0f * u2 * t * p1.x + 3.0f * u * t2 * p2.x + t2 * t * p3.x,
+            u2 * u * p0.y + 3.0f * u2 * t * p1.y + 3.0f * u * t2 * p2.y + t2 * t * p3.y
+        };
+    }
+
+    inline void TessellateBezierCubicRecursive(
+        Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3,
+        float t0, float t1,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams,
+        float tolScaledSq,
+        int depth,
+        int minDepth)
+    {
+        const Vec2 c1 = { p0.x + (p3.x - p0.x) * (1.0f / 3.0f), p0.y + (p3.y - p0.y) * (1.0f / 3.0f) };
+        const Vec2 c2 = { p0.x + (p3.x - p0.x) * (2.0f / 3.0f), p0.y + (p3.y - p0.y) * (2.0f / 3.0f) };
+        const Vec2 e1 = { p1.x - c1.x, p1.y - c1.y };
+        const Vec2 e2 = { p2.x - c2.x, p2.y - c2.y };
+        const float errSq = std::max(e1.x * e1.x + e1.y * e1.y, e2.x * e2.x + e2.y * e2.y);
+
+        if ((depth >= minDepth && errSq <= tolScaledSq) || depth >= BEZIER_TESSELLATION_MAX_DEPTH) {
+            outPoints.push_back(p3);
+            if (outParams) {
+                outParams->push_back(t1);
+            }
+            return;
+        }
+
+        const Vec2 p01 = { (p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f };
+        const Vec2 p12 = { (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f };
+        const Vec2 p23 = { (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f };
+        const Vec2 p012 = { (p01.x + p12.x) * 0.5f, (p01.y + p12.y) * 0.5f };
+        const Vec2 p123 = { (p12.x + p23.x) * 0.5f, (p12.y + p23.y) * 0.5f };
+        const Vec2 p0123 = { (p012.x + p123.x) * 0.5f, (p012.y + p123.y) * 0.5f };
+        const float tm = (t0 + t1) * 0.5f;
+
+        TessellateBezierCubicRecursive(p0, p01, p012, p0123, t0, tm, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
+        TessellateBezierCubicRecursive(p0123, p123, p23, p3, tm, t1, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
+    }
+
+    inline void TessellateBezierCubic(
+        Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams = nullptr,
+        float tessTol = BEZIER_TESSELLATION_TOLERANCE,
+        int minDepth = 0)
+    {
+        outPoints.clear();
+        if (outParams) {
+            outParams->clear();
+        }
+        outPoints.push_back(p0);
+        if (outParams) {
+            outParams->push_back(0.0f);
+        }
+        const float tolScaled = std::max(0.05f, tessTol) * (4.0f / 3.0f);
+        TessellateBezierCubicRecursive(p0, p1, p2, p3, 0.0f, 1.0f, outPoints, outParams, tolScaled * tolScaled, 0, minDepth);
+    }
+
+    inline Vec2 EvalBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
+        const float u = 1.0f - t;
+        return {
+            u * u * p1.x + 2.0f * u * t * p2.x + t * t * p3.x,
+            u * u * p1.y + 2.0f * u * t * p2.y + t * t * p3.y
+        };
+    }
+
+    inline void TessellateBezierQuadraticRecursive(
+        Vec2 p1, Vec2 p2, Vec2 p3,
+        float t0, float t1,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams,
+        float tolScaledSq,
+        int depth,
+        int minDepth)
+    {
+        const Vec2 err = {
+            p2.x - (p1.x + p3.x) * 0.5f,
+            p2.y - (p1.y + p3.y) * 0.5f
+        };
+        const float errSq = err.x * err.x + err.y * err.y;
+
+        if ((depth >= minDepth && errSq <= tolScaledSq) || depth >= BEZIER_TESSELLATION_MAX_DEPTH) {
+            outPoints.push_back(p3);
+            if (outParams) {
+                outParams->push_back(t1);
+            }
+            return;
+        }
+
+        const Vec2 p12 = { (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f };
+        const Vec2 p23 = { (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f };
+        const Vec2 p123 = { (p12.x + p23.x) * 0.5f, (p12.y + p23.y) * 0.5f };
+        const float tm = (t0 + t1) * 0.5f;
+
+        TessellateBezierQuadraticRecursive(p1, p12, p123, t0, tm, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
+        TessellateBezierQuadraticRecursive(p123, p23, p3, tm, t1, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
+    }
+
+    inline void TessellateBezierQuadratic(
+        Vec2 p1, Vec2 p2, Vec2 p3,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams = nullptr,
+        float tessTol = BEZIER_TESSELLATION_TOLERANCE,
+        int minDepth = 0)
+    {
+        outPoints.clear();
+        if (outParams) {
+            outParams->clear();
+        }
+        outPoints.push_back(p1);
+        if (outParams) {
+            outParams->push_back(0.0f);
+        }
+        const float tolScaled = std::max(0.05f, tessTol) * 2.0f;
+        TessellateBezierQuadraticRecursive(p1, p2, p3, 0.0f, 1.0f, outPoints, outParams, tolScaled * tolScaled, 0, minDepth);
+    }
+
+    inline void PushPolylineCmd(
+        ShadowDrawList* drawList,
+        const Vec2* points,
+        const Color* colors,
+        int points_count,
+        Color uniformColor,
+        float thickness,
+        ShadowDrawFlags flags)
+    {
+        if (!drawList || !points || points_count < 2 || thickness <= 0.0f) {
+            return;
+        }
+
+        ShadowDrawCmd cmd{};
+        cmd.type = ShadowDrawCmdType::Polyline;
+        cmd.color = uniformColor;
+        cmd.thickness = thickness;
+        cmd.fontScale = 1.0f;
+        cmd.clippingEnabled = g_Ctx.ClippingEnabled;
+        cmd.clipMin = g_Ctx.ClipMin;
+        cmd.clipMax = g_Ctx.ClipMax;
+        cmd.texture = !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{};
+        cmd.flags = flags;
+        cmd.gamma = GetCurrentGamma();
+        cmd.closed = (flags & ShadowDrawFlags_Closed) != 0;
+
+        cmd.points.reserve(static_cast<size_t>(points_count));
+        if (colors) {
+            cmd.colors.reserve(static_cast<size_t>(points_count));
+        }
+
+        cmd.points.push_back(points[0]);
+        if (colors) {
+            cmd.colors.push_back(colors[0]);
+        }
+
+        for (int i = 1; i < points_count - 1; ++i) {
+            const float dx = points[i].x - cmd.points.back().x;
+            const float dy = points[i].y - cmd.points.back().y;
+            if (dx * dx + dy * dy >= POLYLINE_MIN_STEP_SQ) {
+                cmd.points.push_back(points[i]);
+                if (colors) {
+                    cmd.colors.push_back(colors[i]);
+                }
+            }
+        }
+
+        {
+            const Vec2& lastPt = points[points_count - 1];
+            const float dx = lastPt.x - cmd.points.back().x;
+            const float dy = lastPt.y - cmd.points.back().y;
+            if (dx * dx + dy * dy > POLYLINE_MIN_SEGMENT_LEN_SQ) {
+                cmd.points.push_back(lastPt);
+                if (colors) {
+                    cmd.colors.push_back(colors[points_count - 1]);
+                }
+            }
+            else if (cmd.points.size() >= 2) {
+                cmd.points.back() = lastPt;
+                if (colors) {
+                    cmd.colors.back() = colors[points_count - 1];
+                }
+            }
+        }
+
+        if (cmd.closed && cmd.points.size() > 2) {
+            const float dx = cmd.points.back().x - cmd.points.front().x;
+            const float dy = cmd.points.back().y - cmd.points.front().y;
+            if (dx * dx + dy * dy < POLYLINE_MIN_STEP_SQ) {
+                cmd.points.pop_back();
+                if (colors) {
+                    cmd.colors.pop_back();
+                }
+            }
+        }
+
+        if (cmd.points.size() < 2) {
+            return;
+        }
+        if (cmd.points.size() == 2) {
+            cmd.closed = false;
+        }
+
+        if (cmd.clippingEnabled) {
+            float minX = cmd.points[0].x;
+            float maxX = cmd.points[0].x;
+            float minY = cmd.points[0].y;
+            float maxY = cmd.points[0].y;
+            for (size_t i = 1; i < cmd.points.size(); ++i) {
+                minX = std::min(minX, cmd.points[i].x);
+                maxX = std::max(maxX, cmd.points[i].x);
+                minY = std::min(minY, cmd.points[i].y);
+                maxY = std::max(maxY, cmd.points[i].y);
+            }
+            const float margin = thickness + 2.0f;
+            if (maxX + margin < cmd.clipMin.x || minX - margin > cmd.clipMax.x ||
+                maxY + margin < cmd.clipMin.y || minY - margin > cmd.clipMax.y) {
+                return;
+            }
+        }
+
+        drawList->GetCmdBuffer().push_back(std::move(cmd));
+    }
+
+    inline void ShadowDrawList::AddPolyline(const Vec2* points, int num_points, Color color, float thickness, ShadowDrawFlags flags) {
+        PushPolylineCmd(this, points, nullptr, num_points, color, thickness, flags);
+    }
+
+    inline void ShadowDrawList::AddPolyline(const Vec2* points, const Color* colors, int num_points, float thickness, ShadowDrawFlags flags) {
+        PushPolylineCmd(this, points, colors, num_points, Color{ 1.f, 1.f, 1.f, 1.f }, thickness, flags);
+    }
+
+    inline void ShadowDrawList::AddBezierCubic(Vec2 p1, Vec2 p2, Vec2 p3, Vec2 p4, Color color, float thickness, int num_segments, ShadowDrawFlags flags) {
+        if (thickness <= 0.0f) {
+            return;
+        }
+        std::vector<Vec2> pts;
+        if (num_segments <= 0) {
+            TessellateBezierCubic(p1, p2, p3, p4, pts);
+        }
+        else {
+            pts.reserve(static_cast<size_t>(num_segments) + 1);
+            pts.push_back(p1);
+            for (int i = 1; i <= num_segments; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(num_segments);
+                pts.push_back(EvalBezierCubic(p1, p2, p3, p4, t));
+            }
+        }
+        AddPolyline(pts.data(), static_cast<int>(pts.size()), color, thickness, flags);
+    }
+
+    inline void ShadowDrawList::AddBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness, int num_segments, ShadowDrawFlags flags) {
+        if (thickness <= 0.0f) {
+            return;
+        }
+        std::vector<Vec2> pts;
+        if (num_segments <= 0) {
+            TessellateBezierQuadratic(p1, p2, p3, pts);
+        }
+        else {
+            pts.reserve(static_cast<size_t>(num_segments) + 1);
+            pts.push_back(p1);
+            for (int i = 1; i <= num_segments; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(num_segments);
+                pts.push_back(EvalBezierQuadratic(p1, p2, p3, t));
+            }
+        }
+        AddPolyline(pts.data(), static_cast<int>(pts.size()), color, thickness, flags);
     }
 
     // 剪贴板操作
