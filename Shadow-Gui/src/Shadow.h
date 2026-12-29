@@ -825,6 +825,33 @@ namespace Shadow {
         bool SameLineActive;
     };
 
+    struct PopupBackupStack {
+        std::vector<PopupBackupState> Data;
+        size_t Count = 0;
+
+        bool empty() const noexcept { return Count == 0; }
+        size_t size() const noexcept { return Count; }
+        PopupBackupState& back() noexcept { return Data[Count - 1]; }
+        const PopupBackupState& back() const noexcept { return Data[Count - 1]; }
+
+        PopupBackupState& PushSlot() {
+            if (Count >= Data.size()) {
+                Data.emplace_back();
+            }
+            return Data[Count++];
+        }
+
+        void PopSlot() noexcept {
+            if (Count > 0) {
+                --Count;
+            }
+        }
+
+        void clear() noexcept {
+            Count = 0;
+        }
+    };
+
     struct MenuState {
         bool IsOpen;
     };
@@ -867,7 +894,7 @@ namespace Shadow {
         int* AssigningHotkey = nullptr;
 
         std::vector<size_t> ActivePopups;
-        std::vector<PopupBackupState> PopupStack;
+        PopupBackupStack PopupStack;
         bool HasNextWindowSize = false;
         Vec2 NextWindowSize = { 0.f, 0.f };
         ShadowCond NextWindowSizeCond = ShadowCond_Always;
@@ -982,8 +1009,8 @@ namespace Shadow {
         std::unordered_map<size_t, std::vector<size_t>> TabOrderMap;
         std::unordered_map<size_t, std::vector<size_t>> TabAppearedThisFrame;
 
-        std::unordered_map<size_t, std::vector<TabDisplayInfo>> TabBarDisplayCache;
-        std::unordered_map<size_t, std::unordered_map<size_t, float>> TabBarLayoutX;
+        TabDisplayInfo DraggingTabDisplayInfo{};
+        std::unordered_map<size_t, std::vector<std::pair<size_t, float>>> TabBarLayoutX;
         std::unordered_map<size_t, float> TabWidthCache;
 
         size_t DraggingTabId = 0;
@@ -3326,14 +3353,15 @@ namespace Shadow {
         ParseLabel(name, display, id);
 
         if (!IsPopupOpen(id)) {
-            PopupBackupState dummy{};
+            PopupBackupState& dummy = g_Ctx.PopupStack.PushSlot();
             dummy.Id = 0;
             dummy.Closed = false;
-            g_Ctx.PopupStack.push_back(dummy);
+            dummy.ClipStack.clear();
+            dummy.RightAlignCmds.clear();
             return false;
         }
 
-        PopupBackupState backup{};
+        PopupBackupState& backup = g_Ctx.PopupStack.PushSlot();
         backup.Id = id;
         backup.WindowPos = g_Ctx.WindowPos;
         backup.WindowSize = g_Ctx.WindowSize;
@@ -3361,8 +3389,6 @@ namespace Shadow {
         backup.LineStartY = g_Ctx.LineStartY;
         backup.LineMaxY = g_Ctx.LineMaxY;
         backup.SameLineActive = g_Ctx.SameLineActive;
-
-        g_Ctx.PopupStack.push_back(backup);
 
         g_Ctx.InPopup = true;
 
@@ -3470,11 +3496,11 @@ namespace Shadow {
     inline void EndPopup() {
         if (g_Ctx.PopupStack.empty()) return;
 
-        auto backup = g_Ctx.PopupStack.back();
-        g_Ctx.PopupStack.pop_back();
+        PopupBackupState& backup = g_Ctx.PopupStack.back();
 
         // 跳过无效的 dummy 状态
         if (backup.Id == 0) {
+            g_Ctx.PopupStack.PopSlot();
             return;
         }
 
@@ -3552,6 +3578,7 @@ namespace Shadow {
         g_Ctx.LineMaxY = backup.LineMaxY;
         g_Ctx.SameLineActive = backup.SameLineActive;
 
+        g_Ctx.PopupStack.PopSlot();
         if (g_Ctx.PopupStack.empty()) {
             g_Ctx.InPopup = false;
         }
@@ -5749,6 +5776,7 @@ namespace Shadow {
         if (!g_Ctx.MouseDown && g_Ctx.DraggingTabBarId == id) {
             g_Ctx.DraggingTabId = 0;
             g_Ctx.DraggingTabBarId = 0;
+            g_Ctx.DraggingTabDisplayInfo.id = 0;
         }
 
         // 暂时撤销滚动：TabBar 作为固定在顶部的头组件，不应当跟随页面内容滚动
@@ -5770,9 +5798,12 @@ namespace Shadow {
             auto& order = g_Ctx.TabOrderMap[id];
             auto& layout = g_Ctx.TabBarLayoutX[id];
             layout.clear();
+            if (layout.capacity() < order.size()) {
+                layout.reserve(order.size());
+            }
             float accum = 0.f;
             for (size_t oid : order) {
-                layout[oid] = accum;
+                layout.emplace_back(oid, accum);
                 float w = 0.f;
                 auto itw = g_Ctx.TabWidthCache.find(oid);
                 if (itw != g_Ctx.TabWidthCache.end()) w = itw->second;
@@ -5782,7 +5813,9 @@ namespace Shadow {
 
         g_Ctx.TabBarContentWidthAccum = 0.f;
 
-        g_Ctx.TabBarDisplayCache[id].clear();
+        if (g_Ctx.DraggingTabBarId == id) {
+            g_Ctx.DraggingTabDisplayInfo.id = 0;
+        }
         g_Ctx.TabAppearedThisFrame[id].clear();
 
         SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
@@ -5835,6 +5868,15 @@ namespace Shadow {
 
                 auto& order = g_Ctx.TabOrderMap[tabBarId];
                 auto& layout = g_Ctx.TabBarLayoutX[tabBarId];
+                auto findLayoutX = [&layout](size_t targetId, float& outX) -> bool {
+                    for (const auto& [oid, x] : layout) {
+                        if (oid == targetId) {
+                            outX = x;
+                            return true;
+                        }
+                    }
+                    return false;
+                    };
 
                 auto itSelf = std::find(order.begin(), order.end(), g_Ctx.DraggingTabId);
                 if (itSelf != order.end()) {
@@ -5849,12 +5891,12 @@ namespace Shadow {
 
                     if (selfIdx > 0) {
                         size_t leftId = order[selfIdx - 1];
-                        auto itL = layout.find(leftId);
-                        if (itL != layout.end()) {
+                        float leftX = 0.f;
+                        if (findLayoutX(leftId, leftX)) {
                             float leftWidth = 0.f;
                             auto itlw = g_Ctx.TabWidthCache.find(leftId);
                             if (itlw != g_Ctx.TabWidthCache.end()) leftWidth = itlw->second;
-                            float leftCenter = itL->second + leftWidth * 0.5f;
+                            float leftCenter = leftX + leftWidth * 0.5f;
                             if (draggedCenterX < leftCenter) {
                                 std::swap(order[selfIdx - 1], order[selfIdx]);
                             }
@@ -5865,12 +5907,12 @@ namespace Shadow {
                     selfIdx = static_cast<size_t>(itSelf - order.begin());
                     if (selfIdx + 1 < order.size()) {
                         size_t rightId = order[selfIdx + 1];
-                        auto itR = layout.find(rightId);
-                        if (itR != layout.end()) {
+                        float rightX = 0.f;
+                        if (findLayoutX(rightId, rightX)) {
                             float rightWidth = 0.f;
                             auto itrw = g_Ctx.TabWidthCache.find(rightId);
                             if (itrw != g_Ctx.TabWidthCache.end()) rightWidth = itrw->second;
-                            float rightCenter = itR->second + rightWidth * 0.5f;
+                            float rightCenter = rightX + rightWidth * 0.5f;
                             if (draggedCenterX > rightCenter) {
                                 std::swap(order[selfIdx], order[selfIdx + 1]);
                             }
@@ -5881,32 +5923,29 @@ namespace Shadow {
             else {
                 g_Ctx.DraggingTabId = 0;
                 g_Ctx.DraggingTabBarId = 0;
+                g_Ctx.DraggingTabDisplayInfo.id = 0;
             }
         }
 
-        if (reorderable && g_Ctx.DraggingTabId != 0 && g_Ctx.DraggingTabBarId == tabBarId) {
-            for (const auto& tabInfo : g_Ctx.TabBarDisplayCache[tabBarId]) {
-                if (tabInfo.id == g_Ctx.DraggingTabId) {
-                    Vec2 clipMin = { g_Ctx.TabBarOrigin.x - 1.f, g_Ctx.TabBarOrigin.y - 1.f };
-                    Vec2 clipMax = { g_Ctx.TabBarOrigin.x + g_Ctx.TabBarViewWidth + 1.f, g_Ctx.TabBarOrigin.y + tabInfo.size.y + 1.f };
+        if (reorderable && g_Ctx.DraggingTabId != 0 && g_Ctx.DraggingTabBarId == tabBarId && g_Ctx.DraggingTabDisplayInfo.id == g_Ctx.DraggingTabId) {
+            const auto& tabInfo = g_Ctx.DraggingTabDisplayInfo;
+            Vec2 clipMin = { g_Ctx.TabBarOrigin.x - 1.f, g_Ctx.TabBarOrigin.y - 1.f };
+            Vec2 clipMax = { g_Ctx.TabBarOrigin.x + g_Ctx.TabBarViewWidth + 1.f, g_Ctx.TabBarOrigin.y + tabInfo.size.y + 1.f };
 
-                    Color bgColor = GetColor(GuiCol_TabActive);
-                    Color textColor = GetColor(GuiCol_TextHighlight);
+            Color bgColor = GetColor(GuiCol_TabActive);
+            Color textColor = GetColor(GuiCol_TextHighlight);
 
-                    if (tabInfo.font) {
-                        if (tabInfo.noSDF) PushFontNoSDF(tabInfo.font, tabInfo.fontScale);
-                        else PushFont(tabInfo.font, tabInfo.fontScale);
-                    }
-
-                    PushClipRect(clipMin, clipMax);
-                    GetWindowDrawList()->AddRectFilled(tabInfo.pos, tabInfo.size, bgColor, g_Ctx.Style.TabRounding, ShadowDrawFlags_RoundCornersTop);
-                    GetWindowDrawList()->AddText({ tabInfo.pos.x + g_Ctx.Style.TabExtraWidth / 2.f, tabInfo.pos.y + g_Ctx.Style.FramePadding.y }, textColor, tabInfo.display);
-                    PopClipRect();
-
-                    if (tabInfo.font) { PopFont(); }
-                    break;
-                }
+            if (tabInfo.font) {
+                if (tabInfo.noSDF) PushFontNoSDF(tabInfo.font, tabInfo.fontScale);
+                else PushFont(tabInfo.font, tabInfo.fontScale);
             }
+
+            PushClipRect(clipMin, clipMax);
+            GetWindowDrawList()->AddRectFilled(tabInfo.pos, tabInfo.size, bgColor, g_Ctx.Style.TabRounding, ShadowDrawFlags_RoundCornersTop);
+            GetWindowDrawList()->AddText({ tabInfo.pos.x + g_Ctx.Style.TabExtraWidth / 2.f, tabInfo.pos.y + g_Ctx.Style.FramePadding.y }, textColor, tabInfo.display);
+            PopClipRect();
+
+            if (tabInfo.font) { PopFont(); }
         }
 
         float scrollBarTop = 0.f, scrollBarBottom = 0.f;
@@ -6003,22 +6042,24 @@ namespace Shadow {
 
         g_Ctx.TabWidthCache[id] = tabSize.x;
 
-        float offsetX;
+        float offsetX = 0.f;
         auto& layout = g_Ctx.TabBarLayoutX[tabBarId];
-        auto itLayout = layout.find(id);
+        auto itLayout = std::find_if(layout.begin(), layout.end(), [id](const auto& entry) {
+            return entry.first == id;
+            });
         if (itLayout != layout.end()) {
             offsetX = itLayout->second;
         }
         else {
             float maxEnd = 0.f;
-            for (auto& [oid, x] : layout) {
+            for (const auto& [oid, x] : layout) {
                 float w = 0.f;
                 auto itw = g_Ctx.TabWidthCache.find(oid);
                 if (itw != g_Ctx.TabWidthCache.end()) w = itw->second;
-                maxEnd = std::max(maxEnd, x + w + 5.f);
+                maxEnd = std::max(maxEnd, x + w + g_Ctx.Style.TabBarTabSpacing);
             }
             offsetX = maxEnd;
-            layout[id] = offsetX;
+            layout.emplace_back(id, offsetX);
         }
 
         float scrollX = fittingScroll ? g_Ctx.TabBarScrollX[tabBarId] : 0.f;
@@ -6035,17 +6076,6 @@ namespace Shadow {
 
         // 暂时弹出 BeginTabBar 压入的专属内容剪裁框，回到不受限的层级以便绘制 Header
         PopClipRect();
-
-        ShadowFont currentFont = g_Ctx.DefaultFont;
-        float currentScale = 1.0f;
-        bool currentNoSDF = false;
-        if (!g_Ctx.FontStack.empty()) {
-            currentFont = g_Ctx.FontStack.back().Font;
-            currentScale = g_Ctx.FontStack.back().Scale;
-            currentNoSDF = g_Ctx.FontStack.back().NoSDF;
-        }
-
-        g_Ctx.TabBarDisplayCache[tabBarId].push_back({ id, tabPos, tabSize, std::string(display), currentFont, currentScale, currentNoSDF });
 
         g_Ctx.TabBarContentWidthAccum += tabSize.x + g_Ctx.Style.TabBarTabSpacing;
 
@@ -6073,6 +6103,25 @@ namespace Shadow {
                 isDraggingSelf = true;
             }
             g_Ctx.MouseClicked = false;
+        }
+
+        if (isDraggingSelf) {
+            ShadowFont currentFont = g_Ctx.DefaultFont;
+            float currentScale = 1.0f;
+            bool currentNoSDF = false;
+            if (!g_Ctx.FontStack.empty()) {
+                currentFont = g_Ctx.FontStack.back().Font;
+                currentScale = g_Ctx.FontStack.back().Scale;
+                currentNoSDF = g_Ctx.FontStack.back().NoSDF;
+            }
+
+            g_Ctx.DraggingTabDisplayInfo.id = id;
+            g_Ctx.DraggingTabDisplayInfo.pos = tabPos;
+            g_Ctx.DraggingTabDisplayInfo.size = tabSize;
+            g_Ctx.DraggingTabDisplayInfo.display.assign(display);
+            g_Ctx.DraggingTabDisplayInfo.font = currentFont;
+            g_Ctx.DraggingTabDisplayInfo.fontScale = currentScale;
+            g_Ctx.DraggingTabDisplayInfo.noSDF = currentNoSDF;
         }
 
         if (currentActiveTabId == 0) currentActiveTabId = id;
