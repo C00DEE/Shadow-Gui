@@ -47,19 +47,6 @@ namespace Shadow {
         }
     }
 
-    // HelpMarker
-    inline void HelpMarker(std::string_view desc, float TextWrap = 200.f) {
-        Shadow::SameLine();
-        Shadow::TextColored(Shadow::g_Ctx.Style.Colors[Shadow::GuiCol_TextDisabled], "(?)");
-        if (Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNone)) {
-            Shadow::BeginTooltip();
-            Shadow::PushTextWrapPos(TextWrap);
-            Shadow::TextWrapped({ 1.0f, 1.0f, 1.0f, 1.0f }, desc.data());
-            Shadow::PopTextWrapPos();
-            Shadow::EndTooltip();
-        }
-    }
-
     struct DemoWindowState {
         std::string txt_standard = "";
         std::string txt_hint = "";
@@ -1413,6 +1400,9 @@ namespace Shadow {
                             Shadow::PopFont();
                             Shadow::HelpMarker("PushFont / PopFont demonstration with font_arialbd.");
                         }
+
+                        Shadow::Text("Custom HelpMarker Text & Font");
+                        Shadow::HelpMarker("HelpMarker with custom marker text and font.", "[Help]", font_arialbd ? font_arialbd : Shadow::g_Ctx.DefaultFont, 0.75f);
 
                         Shadow::PushTextPixelSnap(true);
                         Shadow::Text("Pixel snapped text");

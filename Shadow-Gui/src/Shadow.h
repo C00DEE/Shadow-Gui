@@ -3770,8 +3770,11 @@ namespace Shadow {
         Vec2 pos = g_Ctx.Cursor;
 
         if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = (size_arg.x > 0.f)
+                ? (pos.x + size_arg.x)
+                : (((flags & ShadowTreeNodeFlags_Framed) && !(flags & ShadowTreeNodeFlags_FitText)) ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin()) : pos.x);
             Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             if (!noIndent) {
                 g_Ctx.IndentX += g_Ctx.Style.TreeNodeIndent;
@@ -5868,6 +5871,92 @@ namespace Shadow {
         g_Ctx.InTooltip = false;
     }
 
+    inline void HelpMarker(std::string_view desc, std::string_view text = "(?)", float textWrap = 200.f, bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
+        if (!g_Ctx.InActiveTab) return;
+
+        std::string_view effectiveMarker = text.empty() ? std::string_view("(?)") : text;
+
+        bool pushedFont = false;
+        if (font) {
+            PushFont(font, fontScale > 0.f ? fontScale : 1.0f);
+            pushedFont = true;
+        }
+        else if (fontScale > 0.f && fontScale != 1.0f) {
+            ShadowFont curFont = !g_Ctx.FontStack.empty() ? g_Ctx.FontStack.back().Font : g_Ctx.DefaultFont;
+            float curScale = !g_Ctx.FontStack.empty() ? g_Ctx.FontStack.back().Scale : 1.0f;
+            bool curNoSDF = !g_Ctx.FontStack.empty() ? g_Ctx.FontStack.back().NoSDF : false;
+            if (curFont) {
+                if (curNoSDF) PushFontNoSDF(curFont, curScale * fontScale);
+                else PushFont(curFont, curScale * fontScale);
+                pushedFont = true;
+            }
+        }
+
+        if (noWrap) {
+            if (!g_Ctx.SameLineActive && g_Ctx.LastItemMaxX > g_Ctx.Cursor.x) {
+                SameLine();
+            }
+        }
+        else {
+            float markerWidth = MeasureTextSize(effectiveMarker).x;
+            float safePad = CalcRoundedCornerSafePadding(g_Ctx.CurrentWindowRounding);
+            float scrollbarReserve = (g_Ctx.CurrentScrollbarWidth > 0.f) ? (g_Ctx.CurrentScrollbarWidth + g_Ctx.Style.ScrollbarMargin) : 0.f;
+            float rightInset = std::max(safePad, scrollbarReserve);
+            float rightBoundaryX = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - rightInset;
+            if (g_Ctx.ClippingEnabled) {
+                rightBoundaryX = std::min(rightBoundaryX, g_Ctx.ClipMax.x);
+            }
+
+            bool inAutoSizingPopup = (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty());
+            if (g_Ctx.SameLineActive) {
+                if (inAutoSizingPopup) {
+                    if (g_Ctx.Cursor.x > g_Ctx.PopupStack.back().PopupMaxX + g_Ctx.Style.ItemSpacing.x + 0.5f) {
+                        NewLine();
+                    }
+                }
+                else if (g_Ctx.Cursor.x + markerWidth > rightBoundaryX) {
+                    NewLine();
+                }
+            }
+            else if (g_Ctx.LastItemMaxX > g_Ctx.Cursor.x) {
+                if (inAutoSizingPopup) {
+                    if (g_Ctx.LastItemMaxX <= g_Ctx.PopupStack.back().PopupMaxX + 0.5f) {
+                        SameLine();
+                    }
+                }
+                else if (g_Ctx.LastItemMaxX + g_Ctx.Style.ItemSpacing.x + markerWidth <= rightBoundaryX) {
+                    SameLine();
+                }
+            }
+        }
+
+        TextColored(g_Ctx.Style.Colors[GuiCol_TextDisabled], effectiveMarker);
+
+        if (pushedFont) {
+            PopFont();
+        }
+
+        if (IsItemHovered(ShadowHoveredFlags_DelayNone)) {
+            BeginTooltip();
+            PushTextWrapPos(textWrap);
+            TextWrapped({ 1.0f, 1.0f, 1.0f, 1.0f }, desc);
+            PopTextWrapPos();
+            EndTooltip();
+        }
+    }
+
+    inline void HelpMarker(std::string_view desc, std::string_view text, float textWrap, ShadowFont font, float fontScale = 1.0f, bool noWrap = false) {
+        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    }
+
+    inline void HelpMarker(std::string_view desc, std::string_view text, ShadowFont font, float fontScale = 1.0f, float textWrap = 200.f, bool noWrap = false) {
+        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    }
+
+    inline void HelpMarker(std::string_view desc, float textWrap, std::string_view text = "(?)", bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
+        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    }
+
     inline void DrawResizeGripFilled(ShadowDrawList* drawList, Vec2 gripMin, Vec2 windowSize, float gripSize, float windowRounding, Color color) {
         if (!drawList || gripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
             return;
@@ -6428,8 +6517,11 @@ namespace Shadow {
 
         Vec2 pos = g_Ctx.Cursor;
         if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = (size_arg.x > 0.f)
+                ? ((fitText && !noRightAlign) ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin()) : (!noRightAlign ? std::max(pos.x, g_Ctx.WindowPos.x + GetControlOffsetX()) + size_arg.x : pos.x + size_arg.x))
+                : ((!fitText || !noRightAlign) ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin()) : pos.x);
             Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
             PopID();
@@ -6985,8 +7077,11 @@ namespace Shadow {
 
         Vec2 pos = g_Ctx.Cursor;
         if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = (size_arg.x <= 0.f)
+                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
+                : ((!noRightAlign ? std::max(pos.x, g_Ctx.WindowPos.x + GetControlOffsetX()) : pos.x) + size_arg.x);
             Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
             PopID();
@@ -7142,8 +7237,11 @@ namespace Shadow {
         Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
 
         if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = !noRightAlign
+                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
+                : (pos.x + boxSize.x);
             Vec2 min = pos;
-            Vec2 max = { pos.x + boxSize.x, pos.y + itemHeight };
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
             PopID();
@@ -7423,8 +7521,11 @@ namespace Shadow {
 
         Vec2 pos = g_Ctx.Cursor;
         if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = !noRightAlign
+                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
+                : (pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f));
             Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
             return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && g_Ctx.KeyStates[*hotkey];
@@ -7496,8 +7597,11 @@ namespace Shadow {
 
         Vec2 pos = g_Ctx.Cursor;
         if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = !noRightAlign
+                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
+                : (pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f));
             Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
             PopID();
