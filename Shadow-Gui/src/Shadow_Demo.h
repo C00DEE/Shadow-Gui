@@ -1,6 +1,22 @@
 ﻿#pragma once
 #include "Shadow.h"
 #include "../misc/textures/Shadow_Titlebar.h"
+#if defined(_WIN32)
+#include <intrin.h>
+#if defined(SHADOW_USE_UE_NATIVE)
+#if !defined(_WINDOWS_)
+#include "Windows/WindowsHWrapper.h"
+#endif
+#elif !defined(_WINDOWS_)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+#endif
 
 namespace Shadow {
     // DrawList 圆角矩形自适应演示配置常量
@@ -244,6 +260,391 @@ namespace Shadow {
         bool canvas_snap_grid = false;
     };
 
+    constexpr int PERF_HISTORY_SAMPLES = 60;
+    constexpr double PERF_SAMPLE_INTERVAL_SEC = 1.0;
+
+    struct CpuPerformanceState {
+        bool hardware_initialized = false;
+        bool paused = false;
+
+        // 静态硬件规格
+        std::string cpu_name = "Unknown CPU";
+        uint32_t socket_count = 1;
+        uint32_t physical_cores = 1;
+        uint32_t logical_processors = 1;
+        bool virtualization_enabled = false;
+        float base_speed_ghz = 0.0f;
+        uint64_t l1_cache_bytes = 0;
+        uint64_t l2_cache_bytes = 0;
+        uint64_t l3_cache_bytes = 0;
+
+        // 实时动态指标
+        float total_utilization = 0.0f;
+        float current_speed_ghz = 0.0f;
+        uint32_t process_count = 0;
+        uint32_t thread_count = 0;
+        uint32_t handle_count = 0;
+        uint64_t uptime_ms = 0;
+
+        // 每线程 60 秒使用率历史（外层为线程索引，内层为固定 60 个样本，最新在末尾）
+        std::vector<std::deque<float>> thread_histories;
+        std::vector<float> thread_current_usage;
+
+        // 采样增量基准
+        struct RawCoreTime {
+            int64_t idle = 0;
+            int64_t kernel = 0;
+            int64_t user = 0;
+        };
+        std::vector<RawCoreTime> prev_core_times;
+        bool has_prev_core_sample = false;
+        bool has_first_live_sample = false;
+        double last_sample_time = -10.0;
+        float grid_scroll_phase = 0.0f;
+
+#if defined(_WIN32)
+        HMODULE mod_ntdll = nullptr;
+        HMODULE mod_powrprof = nullptr;
+        HMODULE mod_pdh = nullptr;
+        void* pdh_query = nullptr;
+        void* pdh_perf_counter = nullptr;
+        bool pdh_primed = false;
+
+        ~CpuPerformanceState() {
+            if (pdh_query && mod_pdh) {
+                using PfnPdhCloseQuery = LONG(WINAPI*)(void*);
+                auto pClose = reinterpret_cast<PfnPdhCloseQuery>(GetProcAddress(mod_pdh, "PdhCloseQuery"));
+                if (pClose) {
+                    pClose(pdh_query);
+                }
+                pdh_query = nullptr;
+                pdh_perf_counter = nullptr;
+            }
+        }
+#endif
+    };
+
+    inline std::string FormatCacheSizeTaskMgr(uint64_t bytes) {
+        if (bytes == 0) return "N/A";
+        if (bytes >= 1024ULL * 1024ULL) {
+            return std::format("{:.1f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+        }
+        return std::format("{:.0f} KB", static_cast<double>(bytes) / 1024.0);
+    }
+
+    inline std::string FormatUptimeTaskMgr(uint64_t ms) {
+        uint64_t total_sec = ms / 1000ULL;
+        uint64_t days = total_sec / 86400ULL;
+        uint64_t hours = (total_sec % 86400ULL) / 3600ULL;
+        uint64_t mins = (total_sec % 3600ULL) / 60ULL;
+        uint64_t secs = total_sec % 60ULL;
+        return std::format("{}:{:02}:{:02}:{:02}", days, hours, mins, secs);
+    }
+
+    inline void InitCpuHardwareInfo(CpuPerformanceState& perf) {
+        if (perf.hardware_initialized) return;
+        perf.hardware_initialized = true;
+
+#if defined(_WIN32)
+        // 1. CPU 品牌字符串 (CPUID 0x80000002 ~ 0x80000004)
+        int cpuInfo[4] = { 0 };
+        __cpuid(cpuInfo, static_cast<int>(0x80000000u));
+        unsigned int maxExtId = static_cast<unsigned int>(cpuInfo[0]);
+        if (maxExtId >= 0x80000004u) {
+            char brand[49] = { 0 };
+            __cpuid(reinterpret_cast<int*>(brand), static_cast<int>(0x80000002u));
+            __cpuid(reinterpret_cast<int*>(brand + 16), static_cast<int>(0x80000003u));
+            __cpuid(reinterpret_cast<int*>(brand + 32), static_cast<int>(0x80000004u));
+            std::string name(brand);
+            size_t first = name.find_first_not_of(' ');
+            size_t last = name.find_last_not_of(" \0", std::string::npos, 2);
+            if (first != std::string::npos && last != std::string::npos) {
+                perf.cpu_name = name.substr(first, last - first + 1);
+            }
+            else if (!name.empty()) {
+                perf.cpu_name = name;
+            }
+        }
+
+        // 2. 插槽、物理核心、逻辑处理器、L1/L2/L3 缓存大小
+        DWORD bufLen = 0;
+        GetLogicalProcessorInformationEx(RelationAll, nullptr, &bufLen);
+        if (bufLen > 0) {
+            std::vector<uint8_t> buffer(bufLen);
+            if (GetLogicalProcessorInformationEx(RelationAll, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer.data()), &bufLen)) {
+                uint32_t sockets = 0;
+                uint32_t cores = 0;
+                uint32_t logical = 0;
+                uint64_t l1 = 0, l2 = 0, l3 = 0;
+
+                DWORD offset = 0;
+                while (offset < bufLen) {
+                    auto* info = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer.data() + offset);
+                    if (info->Relationship == RelationProcessorPackage) {
+                        sockets++;
+                    }
+                    else if (info->Relationship == RelationProcessorCore) {
+                        cores++;
+                        for (WORD g = 0; g < info->Processor.GroupCount; ++g) {
+                            logical += static_cast<uint32_t>(std::popcount(static_cast<uint64_t>(info->Processor.GroupMask[g].Mask)));
+                        }
+                    }
+                    else if (info->Relationship == RelationCache) {
+                        if (info->Cache.Level == 1) l1 += info->Cache.CacheSize;
+                        else if (info->Cache.Level == 2) l2 += info->Cache.CacheSize;
+                        else if (info->Cache.Level == 3) l3 += info->Cache.CacheSize;
+                    }
+                    offset += info->Size;
+                }
+
+                perf.socket_count = std::max(1u, sockets);
+                perf.physical_cores = std::max(1u, cores);
+                perf.logical_processors = std::max(1u, logical);
+                perf.l1_cache_bytes = l1;
+                perf.l2_cache_bytes = l2;
+                perf.l3_cache_bytes = l3;
+            }
+        }
+        else {
+            SYSTEM_INFO sysInfo{};
+            GetSystemInfo(&sysInfo);
+            perf.logical_processors = std::max(1u, static_cast<uint32_t>(sysInfo.dwNumberOfProcessors));
+            perf.physical_cores = perf.logical_processors;
+        }
+
+        // 3. 虚拟化状态 (PF_VIRT_FIRMWARE_ENABLED = 21)
+        constexpr DWORD SHADOW_PF_VIRT_FIRMWARE_ENABLED = 21;
+        perf.virtualization_enabled = (IsProcessorFeaturePresent(SHADOW_PF_VIRT_FIRMWARE_ENABLED) != FALSE);
+
+        // 4. 动态加载系统性能模块 (ntdll / powrprof / pdh)
+        perf.mod_ntdll = GetModuleHandleA("ntdll.dll");
+        perf.mod_powrprof = LoadLibraryA("powrprof.dll");
+        perf.mod_pdh = LoadLibraryA("pdh.dll");
+
+        if (perf.mod_powrprof) {
+            struct ShadowProcessorPowerInfo {
+                ULONG Number;
+                ULONG MaxMhz;
+                ULONG CurrentMhz;
+                ULONG MhzLimit;
+                ULONG MaxIdleState;
+                ULONG CurrentIdleState;
+            };
+            using PfnCallNtPowerInfo = LONG(WINAPI*)(ULONG, PVOID, ULONG, PVOID, ULONG);
+            auto pPower = reinterpret_cast<PfnCallNtPowerInfo>(GetProcAddress(perf.mod_powrprof, "CallNtPowerInformation"));
+            if (pPower) {
+                std::vector<ShadowProcessorPowerInfo> ppi(perf.logical_processors);
+                ULONG sz = static_cast<ULONG>(ppi.size() * sizeof(ShadowProcessorPowerInfo));
+                if (pPower(11 /* ProcessorInformation */, nullptr, 0, ppi.data(), sz) == 0 && !ppi.empty()) {
+                    perf.base_speed_ghz = static_cast<float>(ppi[0].MaxMhz) / 1000.0f;
+                    perf.current_speed_ghz = static_cast<float>(ppi[0].CurrentMhz) / 1000.0f;
+                }
+            }
+        }
+
+        // 若未获取到基准频率，回退至注册表 ~MHz
+        if (perf.base_speed_ghz <= 0.0f) {
+            HMODULE modAdv = GetModuleHandleA("advapi32.dll");
+            if (!modAdv) modAdv = LoadLibraryA("advapi32.dll");
+            if (modAdv) {
+                using PfnRegOpen = LONG(WINAPI*)(HKEY, LPCSTR, DWORD, REGSAM, PHKEY);
+                using PfnRegQuery = LONG(WINAPI*)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD);
+                using PfnRegClose = LONG(WINAPI*)(HKEY);
+                auto pOpen = reinterpret_cast<PfnRegOpen>(GetProcAddress(modAdv, "RegOpenKeyExA"));
+                auto pQuery = reinterpret_cast<PfnRegQuery>(GetProcAddress(modAdv, "RegQueryValueExA"));
+                auto pClose = reinterpret_cast<PfnRegClose>(GetProcAddress(modAdv, "RegCloseKey"));
+                HKEY hKey = nullptr;
+                if (pOpen && pQuery && pClose &&
+                    pOpen(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &hKey) == 0) {
+                    DWORD mhz = 0;
+                    DWORD mhzSize = sizeof(mhz);
+                    if (pQuery(hKey, "~MHz", nullptr, nullptr, reinterpret_cast<LPBYTE>(&mhz), &mhzSize) == 0) {
+                        perf.base_speed_ghz = static_cast<float>(mhz) / 1000.0f;
+                        if (perf.current_speed_ghz <= 0.0f) perf.current_speed_ghz = perf.base_speed_ghz;
+                    }
+                    pClose(hKey);
+                }
+            }
+        }
+
+        // 初始化 PDH 用于读取任务管理器同款实时睿频 (% Processor Performance)
+        if (perf.mod_pdh) {
+            using PfnPdhOpenQueryW = LONG(WINAPI*)(LPCWSTR, ULONG_PTR, void**);
+            using PfnPdhAddEnglishCounterW = LONG(WINAPI*)(void*, LPCWSTR, ULONG_PTR, void**);
+            using PfnPdhCollectQueryData = LONG(WINAPI*)(void*);
+            auto pOpen = reinterpret_cast<PfnPdhOpenQueryW>(GetProcAddress(perf.mod_pdh, "PdhOpenQueryW"));
+            auto pAdd = reinterpret_cast<PfnPdhAddEnglishCounterW>(GetProcAddress(perf.mod_pdh, "PdhAddEnglishCounterW"));
+            auto pCollect = reinterpret_cast<PfnPdhCollectQueryData>(GetProcAddress(perf.mod_pdh, "PdhCollectQueryData"));
+            if (pOpen && pAdd && pCollect) {
+                if (pOpen(nullptr, 0, &perf.pdh_query) == 0) {
+                    if (pAdd(perf.pdh_query, L"\\Processor Information(_Total)\\% Processor Performance", 0, &perf.pdh_perf_counter) == 0) {
+                        pCollect(perf.pdh_query);
+                        perf.pdh_primed = true;
+                    }
+                }
+            }
+        }
+#endif
+
+        perf.thread_histories.assign(perf.logical_processors, std::deque<float>(PERF_HISTORY_SAMPLES, 0.0f));
+        perf.thread_current_usage.assign(perf.logical_processors, 0.0f);
+        perf.prev_core_times.resize(perf.logical_processors);
+    }
+
+    inline void SampleCpuPerformance(CpuPerformanceState& perf) {
+        InitCpuHardwareInfo(perf);
+        if (perf.paused) return;
+
+        const double now = Shadow::g_Ctx.RealTimeSeconds;
+        const double interval = perf.has_first_live_sample ? PERF_SAMPLE_INTERVAL_SEC : 0.20;
+        if (perf.has_prev_core_sample && (now - perf.last_sample_time) < interval) {
+            return;
+        }
+        perf.last_sample_time = now;
+
+#if defined(_WIN32)
+        // 1. 采集每线程 CPU 利用率 (NtQuerySystemInformation - SystemProcessorPerformanceInformation = 8)
+        if (perf.mod_ntdll) {
+            struct ShadowSystemProcessorPerfInfo {
+                int64_t IdleTime;
+                int64_t KernelTime;
+                int64_t UserTime;
+                int64_t DpcTime;
+                int64_t InterruptTime;
+                uint32_t InterruptCount;
+                uint32_t Reserved;
+            };
+            using PfnNtQuerySysInfo = LONG(WINAPI*)(ULONG, PVOID, ULONG, PULONG);
+            auto pNtQuery = reinterpret_cast<PfnNtQuerySysInfo>(GetProcAddress(perf.mod_ntdll, "NtQuerySystemInformation"));
+            if (pNtQuery) {
+                std::vector<ShadowSystemProcessorPerfInfo> curPerf(perf.logical_processors);
+                ULONG retLen = 0;
+                ULONG bufBytes = static_cast<ULONG>(curPerf.size() * sizeof(ShadowSystemProcessorPerfInfo));
+                if (pNtQuery(8 /* SystemProcessorPerformanceInformation */, curPerf.data(), bufBytes, &retLen) == 0) {
+                    uint32_t count = std::min(perf.logical_processors, static_cast<uint32_t>(retLen / sizeof(ShadowSystemProcessorPerfInfo)));
+                    if (!perf.has_prev_core_sample) {
+                        for (uint32_t i = 0; i < count; ++i) {
+                            perf.prev_core_times[i] = { curPerf[i].IdleTime, curPerf[i].KernelTime, curPerf[i].UserTime };
+                        }
+                        perf.has_prev_core_sample = true;
+                    }
+                    else {
+                        float sumUsage = 0.0f;
+                        for (uint32_t i = 0; i < count; ++i) {
+                            int64_t dIdle = curPerf[i].IdleTime - perf.prev_core_times[i].idle;
+                            int64_t dKernel = curPerf[i].KernelTime - perf.prev_core_times[i].kernel;
+                            int64_t dUser = curPerf[i].UserTime - perf.prev_core_times[i].user;
+                            perf.prev_core_times[i] = { curPerf[i].IdleTime, curPerf[i].KernelTime, curPerf[i].UserTime };
+
+                            int64_t dTotal = dKernel + dUser;
+                            float usage = perf.thread_current_usage[i];
+                            if (dTotal > 0) {
+                                int64_t dBusy = std::max<int64_t>(0, dTotal - dIdle);
+                                usage = std::clamp(static_cast<float>(100.0 * static_cast<double>(dBusy) / static_cast<double>(dTotal)), 0.0f, 100.0f);
+                            }
+                            perf.thread_current_usage[i] = usage;
+                            if (perf.thread_histories[i].size() >= PERF_HISTORY_SAMPLES) {
+                                perf.thread_histories[i].pop_front();
+                            }
+                            perf.thread_histories[i].push_back(usage);
+                            sumUsage += usage;
+                        }
+                        perf.total_utilization = (count > 0) ? (sumUsage / static_cast<float>(count)) : 0.0f;
+                        perf.has_first_live_sample = true;
+                    }
+                }
+            }
+        }
+
+        // 2. 采集实时频率（PDH % Processor Performance * BaseSpeed，回退 CallNtPowerInformation）
+        bool gotPdhSpeed = false;
+        if (perf.pdh_query && perf.pdh_perf_counter && perf.mod_pdh && perf.base_speed_ghz > 0.0f) {
+            using PfnPdhCollectQueryData = LONG(WINAPI*)(void*);
+            using PfnPdhGetFormattedCounterValue = LONG(WINAPI*)(void*, DWORD, LPDWORD, void*);
+            struct ShadowPdhFmtValue {
+                DWORD CStatus;
+                union {
+                    LONG longValue;
+                    double doubleValue;
+                    int64_t largeValue;
+                };
+            };
+            auto pCollect = reinterpret_cast<PfnPdhCollectQueryData>(GetProcAddress(perf.mod_pdh, "PdhCollectQueryData"));
+            auto pGetVal = reinterpret_cast<PfnPdhGetFormattedCounterValue>(GetProcAddress(perf.mod_pdh, "PdhGetFormattedCounterValue"));
+            if (pCollect && pGetVal) {
+                pCollect(perf.pdh_query);
+                ShadowPdhFmtValue val{};
+                constexpr DWORD SHADOW_PDH_FMT_DOUBLE = 0x00000200u;
+                if (pGetVal(perf.pdh_perf_counter, SHADOW_PDH_FMT_DOUBLE, nullptr, &val) == 0 && val.CStatus == 0 && val.doubleValue > 0.0) {
+                    perf.current_speed_ghz = perf.base_speed_ghz * static_cast<float>(val.doubleValue / 100.0);
+                    gotPdhSpeed = true;
+                }
+            }
+        }
+        if (!gotPdhSpeed && perf.mod_powrprof) {
+            struct ShadowProcessorPowerInfo {
+                ULONG Number;
+                ULONG MaxMhz;
+                ULONG CurrentMhz;
+                ULONG MhzLimit;
+                ULONG MaxIdleState;
+                ULONG CurrentIdleState;
+            };
+            using PfnCallNtPowerInfo = LONG(WINAPI*)(ULONG, PVOID, ULONG, PVOID, ULONG);
+            auto pPower = reinterpret_cast<PfnCallNtPowerInfo>(GetProcAddress(perf.mod_powrprof, "CallNtPowerInformation"));
+            if (pPower) {
+                std::vector<ShadowProcessorPowerInfo> ppi(perf.logical_processors);
+                ULONG sz = static_cast<ULONG>(ppi.size() * sizeof(ShadowProcessorPowerInfo));
+                if (pPower(11, nullptr, 0, ppi.data(), sz) == 0 && !ppi.empty()) {
+                    perf.current_speed_ghz = static_cast<float>(ppi[0].CurrentMhz) / 1000.0f;
+                }
+            }
+        }
+
+        // 3. 采集进程数、线程数、句柄数
+        struct ShadowPerformanceInformation {
+            DWORD cb;
+            SIZE_T CommitTotal;
+            SIZE_T CommitLimit;
+            SIZE_T CommitPeak;
+            SIZE_T PhysicalTotal;
+            SIZE_T PhysicalAvailable;
+            SIZE_T SystemCache;
+            SIZE_T KernelTotal;
+            SIZE_T KernelPaged;
+            SIZE_T KernelNonpaged;
+            SIZE_T PageSize;
+            DWORD HandleCount;
+            DWORD ProcessCount;
+            DWORD ThreadCount;
+        };
+        using PfnGetPerfInfo = BOOL(WINAPI*)(ShadowPerformanceInformation*, DWORD);
+        PfnGetPerfInfo pGetPerf = nullptr;
+        if (HMODULE modK32 = GetModuleHandleA("kernel32.dll")) {
+            pGetPerf = reinterpret_cast<PfnGetPerfInfo>(GetProcAddress(modK32, "K32GetPerformanceInfo"));
+        }
+        if (!pGetPerf) {
+            HMODULE modPsapi = GetModuleHandleA("psapi.dll");
+            if (!modPsapi) modPsapi = LoadLibraryA("psapi.dll");
+            if (modPsapi) {
+                pGetPerf = reinterpret_cast<PfnGetPerfInfo>(GetProcAddress(modPsapi, "GetPerformanceInfo"));
+            }
+        }
+        if (pGetPerf) {
+            ShadowPerformanceInformation pi{};
+            pi.cb = sizeof(pi);
+            if (pGetPerf(&pi, sizeof(pi))) {
+                perf.handle_count = pi.HandleCount;
+                perf.process_count = pi.ProcessCount;
+                perf.thread_count = pi.ThreadCount;
+            }
+        }
+
+        // 4. 正常运行时间
+        perf.uptime_ms = GetTickCount64();
+#endif
+    }
+
     struct DemoWindowState {
         std::string txt_standard = "";
         std::string txt_hint = "";
@@ -280,6 +681,9 @@ namespace Shadow {
 
         bool show_drawlist_anim_window = false;
         DrawListAnimDemoState drawlist_anim;
+
+        bool show_perf_window = false;
+        CpuPerformanceState perf_panel;
     };
 
     inline DemoWindowState g_DemoState;
@@ -1085,6 +1489,282 @@ namespace Shadow {
         Shadow::End();
     }
 
+    inline void ComputeTaskMgrGridLayout(uint32_t threadCount, int& outCols, int& outRows) noexcept {
+        if (threadCount <= 1) { outCols = 1; outRows = 1; }
+        else if (threadCount == 2) { outCols = 2; outRows = 1; }
+        else if (threadCount <= 4) { outCols = 2; outRows = 2; }
+        else if (threadCount <= 6) { outCols = 3; outRows = 2; }
+        else if (threadCount <= 8) { outCols = 4; outRows = 2; }
+        else if (threadCount <= 12) { outCols = 4; outRows = 3; }
+        else if (threadCount <= 16) { outCols = 4; outRows = 4; }
+        else if (threadCount <= 20) { outCols = 5; outRows = 4; }
+        else if (threadCount <= 24) { outCols = 6; outRows = 4; }
+        else if (threadCount <= 32) { outCols = 8; outRows = 4; }
+        else if (threadCount <= 48) { outCols = 8; outRows = 6; }
+        else if (threadCount <= 64) { outCols = 8; outRows = 8; }
+        else {
+            outCols = 12;
+            outRows = static_cast<int>((threadCount + 11u) / 12u);
+        }
+    }
+
+    inline void ShowPerformanceWindow() {
+        if (!g_DemoState.show_perf_window) return;
+
+        auto& perf = g_DemoState.perf_panel;
+        SampleCpuPerformance(perf);
+
+        Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
+        Shadow::SetNextWindowPos({ screen_size.x * 0.45f, screen_size.y * 0.05f }, Shadow::ShadowCond_Once);
+        Shadow::SetNextWindowSize({ 680.0f, 700.0f }, Shadow::ShadowCond_Once);
+
+        if (Shadow::Begin("Performance - CPU##PerfWindow")) {
+            ShadowDrawList* dl = Shadow::GetWindowDrawList();
+            ShadowFont font = !Shadow::g_Ctx.FontStack.empty() ? Shadow::g_Ctx.FontStack.back().Font : Shadow::g_Ctx.DefaultFont;
+            const Color shadowCol = Shadow::GetColor(Shadow::GuiCol_TextShadow);
+            const Color outlineCol = Shadow::GetColor(Shadow::GuiCol_TextOutline);
+
+            // 顶部控制栏
+            Shadow::Checkbox("Pause##PerfPause", &perf.paused);
+            Shadow::SameLine(0.f, 16.f);
+            if (Shadow::Button("Reset History##PerfClr")) {
+                for (auto& h : perf.thread_histories) {
+                    std::fill(h.begin(), h.end(), 0.0f);
+                }
+            }
+            Shadow::SameLine(0.f, 16.f);
+            if (Shadow::Button("Close##PerfClose")) {
+                g_DemoState.show_perf_window = false;
+            }
+            Shadow::Separator();
+
+            const float rightMargin = Shadow::GetRightMargin();
+            const float availW = std::max(360.0f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - rightMargin - Shadow::GetCursorScreenPos().x);
+
+            // 1. CPU 标题行：左侧大号 "CPU"，右侧 CPU 型号名称
+            {
+                Vec2 hdrPos = Shadow::GetCursorScreenPos();
+                const float titleScale = 1.65f;
+                Vec2 cpuTitleSz = Shadow::g_Ctx.TextSizeFn && font ? Shadow::g_Ctx.TextSizeFn(font, titleScale, false, "CPU") : Vec2{ 48.f, 30.f };
+                Vec2 cpuNameSz = Shadow::MeasureTextSize(perf.cpu_name);
+                float hdrH = std::max(cpuTitleSz.y, cpuNameSz.y) + 4.0f;
+                Shadow::Dummy({ availW, hdrH });
+
+                if (Shadow::IsRectVisible(hdrPos, { availW, hdrH })) {
+                    dl->AddText(font, titleScale, shadowCol, outlineCol, hdrPos, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "CPU");
+                    float nameY = hdrPos.y + (hdrH - cpuNameSz.y) * 0.5f;
+                    dl->AddText({ hdrPos.x + std::max(cpuTitleSz.x + 12.0f, availW - cpuNameSz.x), nameY },
+                        Shadow::GetColor(Shadow::GuiCol_Text), perf.cpu_name);
+                }
+            }
+
+            // 2. 子标题行：左侧 "% Utilization over 60 seconds"，右侧 "100%"
+            {
+                Vec2 subPos = Shadow::GetCursorScreenPos();
+                const char* leftTxt = "% Utilization over 60 seconds";
+                const char* rightTxt = "100%";
+                Vec2 lSz = Shadow::MeasureTextSize(leftTxt);
+                Vec2 rSz = Shadow::MeasureTextSize(rightTxt);
+                float subH = std::max(lSz.y, rSz.y);
+                Shadow::Dummy({ availW, subH });
+
+                if (Shadow::IsRectVisible(subPos, { availW, subH })) {
+                    dl->AddText(subPos, Shadow::GetColor(Shadow::GuiCol_TextDisabled), leftTxt);
+                    dl->AddText({ subPos.x + availW - rSz.x, subPos.y }, Shadow::GetColor(Shadow::GuiCol_TextDisabled), rightTxt);
+                }
+            }
+
+            // 3. 任务管理器多线程网格视图（静止网格 + 轻量级分桶填充与共线简化折线）
+            {
+                int cols = 1, rows = 1;
+                ComputeTaskMgrGridLayout(perf.logical_processors, cols, rows);
+
+                Vec2 gridPos = Shadow::GetCursorScreenPos();
+                const float cellGap = 5.0f;
+                const float gridH = std::clamp(availW * 0.55f, 200.0f, 360.0f);
+                const float cellW = std::max(24.0f, (availW - cellGap * static_cast<float>(cols - 1)) / static_cast<float>(cols));
+                const float cellH = std::max(24.0f, (gridH - cellGap * static_cast<float>(rows - 1)) / static_cast<float>(rows));
+                Shadow::Dummy({ availW, gridH });
+
+                const Color cellBg = Shadow::GetColor({ 0.022f, 0.034f, 0.054f, 0.92f });
+                const Color cellGrid = Shadow::GetColor({ 0.14f, 0.30f, 0.48f, 0.24f });
+                const Color cellBorder = Shadow::GetColor({ 0.18f, 0.52f, 0.85f, 0.90f });
+                const Color cellBorderHover = Shadow::GetColor({ 0.40f, 0.82f, 1.00f, 1.00f });
+                const Color curveFill = Shadow::GetColor({ 0.12f, 0.52f, 0.86f, 0.28f });
+                const Color curveLine = Shadow::GetColor({ 0.26f, 0.74f, 1.00f, 1.00f });
+
+                int hoveredThread = -1;
+                std::vector<Vec2> pts;
+                pts.reserve(PERF_HISTORY_SAMPLES);
+
+                for (uint32_t i = 0; i < perf.logical_processors; ++i) {
+                    int r = static_cast<int>(i) / cols;
+                    int c = static_cast<int>(i) % cols;
+                    Vec2 cPos = {
+                        gridPos.x + static_cast<float>(c) * (cellW + cellGap),
+                        gridPos.y + static_cast<float>(r) * (cellH + cellGap)
+                    };
+                    Vec2 cSize = { cellW, cellH };
+
+                    if (!Shadow::IsRectVisible(cPos, cSize)) continue;
+
+                    bool hovered = Shadow::IsMouseHovering(cPos, cSize);
+                    if (hovered) hoveredThread = static_cast<int>(i);
+
+                    dl->AddRectFilled(cPos, cSize, cellBg);
+
+                    Shadow::PushClipRect(cPos, { cPos.x + cSize.x, cPos.y + cSize.y });
+
+                    // 静止内部网格线（4 条水平线 + 5 条垂直线，与 Windows 任务管理器一致不随波浪移动）
+                    for (int h = 1; h <= 4; ++h) {
+                        float gy = cPos.y + cSize.y * (static_cast<float>(h) / 5.0f);
+                        dl->AddLine({ cPos.x, gy }, { cPos.x + cSize.x, gy }, cellGrid, 1.0f);
+                    }
+                    for (int v = 1; v <= 5; ++v) {
+                        float gx = cPos.x + cSize.x * (static_cast<float>(v) / 6.0f);
+                        dl->AddLine({ gx, cPos.y }, { gx, cPos.y + cSize.y }, cellGrid, 1.0f);
+                    }
+
+                    const auto& hist = perf.thread_histories[i];
+                    if (hist.size() >= 2) {
+                        const float bottomY = cPos.y + cSize.y;
+                        const size_t n = hist.size();
+
+                        // 1) 轻量级分桶阴影填充（最多 20 次 AddRectFilled，跳过 <1px 区域，替代 118 个三角面）
+                        constexpr size_t FILL_BUCKETS = 20;
+                        const float bucketW = cSize.x / static_cast<float>(FILL_BUCKETS);
+                        for (size_t b = 0; b < FILL_BUCKETS; ++b) {
+                            size_t idxStart = (b * n) / FILL_BUCKETS;
+                            size_t idxEnd = std::max(idxStart + 1, ((b + 1) * n) / FILL_BUCKETS);
+                            float sumU = 0.0f;
+                            for (size_t k = idxStart; k < idxEnd; ++k) {
+                                sumU += std::clamp(hist[k], 0.0f, 100.0f) / 100.0f;
+                            }
+                            float avgU = sumU / static_cast<float>(idxEnd - idxStart);
+                            float fillH = avgU * cSize.y;
+                            if (fillH >= 1.0f) {
+                                dl->AddRectFilled(
+                                    { cPos.x + static_cast<float>(b) * bucketW, bottomY - fillH },
+                                    { bucketW + 0.5f, fillH },
+                                    curveFill
+                                );
+                            }
+                        }
+
+                        // 2) 共线简化折线（60 样本保留特征峰值，合并平缓段以大幅降低 DrawCall）
+                        pts.clear();
+                        const float stepX = cSize.x / static_cast<float>(PERF_HISTORY_SAMPLES - 1);
+                        for (size_t s = 0; s < n; ++s) {
+                            float u = std::clamp(hist[s], 0.0f, 100.0f) / 100.0f;
+                            pts.push_back({ cPos.x + static_cast<float>(s) * stepX, bottomY - u * cSize.y });
+                        }
+
+                        constexpr float SIMPLIFY_EPS_PX = 0.9f;
+                        size_t anchor = 0;
+                        for (size_t k = 2; k < pts.size(); ++k) {
+                            const Vec2& a = pts[anchor];
+                            const Vec2& b = pts[k];
+                            float dxAB = b.x - a.x;
+                            bool exceed = false;
+                            if (dxAB > 0.0001f) {
+                                for (size_t m = anchor + 1; m < k; ++m) {
+                                    float tLerp = (pts[m].x - a.x) / dxAB;
+                                    float expectedY = a.y + (b.y - a.y) * tLerp;
+                                    if (std::abs(pts[m].y - expectedY) > SIMPLIFY_EPS_PX) {
+                                        exceed = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (exceed) {
+                                dl->AddLine(pts[anchor], pts[k - 1], curveLine, 1.25f);
+                                anchor = k - 1;
+                            }
+                        }
+                        dl->AddLine(pts[anchor], pts.back(), curveLine, 1.25f);
+                    }
+
+                    Shadow::PopClipRect();
+                    dl->AddRect(cPos, cSize, hovered ? cellBorderHover : cellBorder, 1.0f);
+                }
+
+                if (hoveredThread >= 0) {
+                    Shadow::BeginTooltip();
+                    Shadow::Text(std::format("CPU {}: {:.1f}%",
+                        hoveredThread, perf.thread_current_usage[static_cast<size_t>(hoveredThread)]));
+                    Shadow::EndTooltip();
+                }
+            }
+
+            Shadow::Spacing({ 0.f, 8.f });
+
+            // 4. 底部任务管理器两栏指标区（自适应测量间距，彻底消除缩放与重叠问题）
+            {
+                Vec2 botPos = Shadow::GetCursorScreenPos();
+                const float lblH = Shadow::MeasureTextSize("A").y;
+                const float kpiScale = 1.18f;
+                const float kpiH = (Shadow::g_Ctx.TextSizeFn && font) ? Shadow::g_Ctx.TextSizeFn(font, kpiScale, false, "0").y : (lblH * kpiScale);
+                const float rowStep = lblH + kpiH + 12.0f;
+                const float lineH = std::max(20.0f, lblH + 4.0f);
+                const float botH = std::max(rowStep * 3.0f, lineH * 8.0f);
+                Shadow::Dummy({ availW, botH });
+
+                if (Shadow::IsRectVisible(botPos, { availW, botH })) {
+                    const Color lblCol = Shadow::GetColor(Shadow::GuiCol_TextDisabled);
+                    const Color valCol = Shadow::GetColor(Shadow::GuiCol_TextHighlight);
+
+                    auto DrawKpi = [&](float x, float y, std::string_view label, std::string_view value) {
+                        dl->AddText({ x, y }, lblCol, label);
+                        dl->AddText(font, kpiScale, shadowCol, outlineCol, { x, y + lblH + 2.0f }, valCol, value);
+                        };
+
+                    // 左侧 KPI 区域（3 行）
+                    float leftX = botPos.x;
+                    float colStep1 = std::max(92.0f, availW * 0.145f);
+
+                    DrawKpi(leftX, botPos.y, "Utilization", std::format("{:.0f}%", perf.total_utilization));
+                    DrawKpi(leftX + colStep1, botPos.y, "Speed", std::format("{:.2f} GHz", perf.current_speed_ghz));
+
+                    float row2Y = botPos.y + rowStep;
+                    DrawKpi(leftX, row2Y, "Processes", std::format("{}", perf.process_count));
+                    DrawKpi(leftX + colStep1 * 0.90f, row2Y, "Threads", std::format("{}", perf.thread_count));
+                    DrawKpi(leftX + colStep1 * 1.80f, row2Y, "Handles", std::format("{}", perf.handle_count));
+
+                    float row3Y = botPos.y + rowStep * 2.0f;
+                    DrawKpi(leftX, row3Y, "Up time", FormatUptimeTaskMgr(perf.uptime_ms));
+
+                    // 右侧硬件规格列表（动态测量最宽标签，确保与数值之间不重叠）
+                    struct SpecRow { const char* key; std::string val; };
+                    const SpecRow specs[] = {
+                        { "Base speed:",         std::format("{:.2f} GHz", perf.base_speed_ghz) },
+                        { "Sockets:",            std::format("{}", perf.socket_count) },
+                        { "Cores:",              std::format("{}", perf.physical_cores) },
+                        { "Logical processors:", std::format("{}", perf.logical_processors) },
+                        { "Virtualization:",     perf.virtualization_enabled ? "Enabled" : "Disabled" },
+                        { "L1 cache:",           FormatCacheSizeTaskMgr(perf.l1_cache_bytes) },
+                        { "L2 cache:",           FormatCacheSizeTaskMgr(perf.l2_cache_bytes) },
+                        { "L3 cache:",           FormatCacheSizeTaskMgr(perf.l3_cache_bytes) }
+                    };
+
+                    float maxKeyW = 0.0f;
+                    for (int s = 0; s < 8; ++s) {
+                        maxKeyW = std::max(maxKeyW, Shadow::MeasureTextSize(specs[s].key).x);
+                    }
+
+                    float specKeyX = botPos.x + std::max(295.0f, availW * 0.48f);
+                    float specValX = specKeyX + maxKeyW + 18.0f;
+
+                    for (int s = 0; s < 8; ++s) {
+                        float ry = botPos.y + static_cast<float>(s) * lineH;
+                        dl->AddText({ specKeyX, ry }, lblCol, specs[s].key);
+                        dl->AddText({ specValX, ry }, Shadow::GetColor(Shadow::GuiCol_Text), specs[s].val);
+                    }
+                }
+            }
+        }
+        Shadow::End();
+    }
+
     // ShowDemoWindow
     inline void ShowDemoWindow() {
         static bool show_demo = true;
@@ -1166,6 +1846,8 @@ namespace Shadow {
                 if (Shadow::BeginTabItem("Standard Controls")) {
                     Shadow::Checkbox("Show DrawList Animations & Canvas Window##ToggleDLAnim", &g_DemoState.show_drawlist_anim_window);
                     Shadow::HelpMarker("Opens a dedicated window with Orbital Arcs, Snake Effect, Radar/Particles/Clock, Bezier/Spectrum, and Interactive Paint Canvas.");
+                    Shadow::Checkbox("Show Performance Monitor Window##TogglePerfWin", &g_DemoState.show_perf_window);
+                    Shadow::HelpMarker("Opens a Task Manager style dark-theme CPU performance window showing per-thread graphs, frequencies, and cache specs.");
 
                     if (Shadow::TreeNode("Text Elements")) {
                         Shadow::Text("Standard Text");
@@ -2565,5 +3247,6 @@ namespace Shadow {
         Shadow::PopGamma(); // 弹出全局伽马值，恢复默认渲染状态
 
         Shadow::ShowDrawListAnimationsWindow();
+        Shadow::ShowPerformanceWindow();
     }
 } // namespace Shadow
