@@ -116,7 +116,7 @@ namespace Shadow {
     constexpr float DEFAULT_CHILD_ROUNDING = 0.0f;
     constexpr float DEFAULT_POPUP_ROUNDING = 0.0f;
     constexpr float DEFAULT_FRAME_ROUNDING = 0.0f;
-    constexpr float DEFAULT_SCROLLBAR_ROUNDING = 0.0f;
+    constexpr float DEFAULT_SCROLLBAR_ROUNDING = 5.0f;
     constexpr float DEFAULT_GRAB_ROUNDING = 0.0f;
     constexpr float DEFAULT_TAB_ROUNDING = 0.0f;
 
@@ -1499,6 +1499,12 @@ namespace Shadow {
         return 0.f;
     }
 
+    inline float GetWindowScrollViewHeight() {
+        float viewHeight = (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y) - g_Ctx.ContentStartY - g_Ctx.Style.WindowScrollBottomPadding;
+        if (viewHeight < g_Ctx.Style.WindowScrollMinViewHeight) viewHeight = g_Ctx.Style.WindowScrollMinViewHeight;
+        return viewHeight;
+    }
+
     inline float GetScrollMaxY() {
         if (!g_Ctx.ListBoxStateStack.empty()) {
             size_t id = g_Ctx.ListBoxStateStack.back().Id;
@@ -1508,8 +1514,7 @@ namespace Shadow {
             return std::max(0.f, contentHeight - boxHeight);
         }
 
-        float viewHeight = (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y) - g_Ctx.ContentStartY - g_Ctx.Style.ResizeGripSize - g_Ctx.Style.WindowScrollBottomPadding;
-        if (viewHeight < g_Ctx.Style.WindowScrollMinViewHeight) viewHeight = g_Ctx.Style.WindowScrollMinViewHeight;
+        float viewHeight = GetWindowScrollViewHeight();
         return std::max(0.f, g_Ctx.ContentHeight - viewHeight);
     }
 
@@ -5418,7 +5423,7 @@ namespace Shadow {
 
         float triSize = g_Ctx.Style.ResizeGripSize;
         Vec2 triPos = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - triSize, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - triSize };
-        g_Ctx.IsHoveringResize = (!noResize && !noMouseInputs) ? IsMouseHoveringRaw(triPos, { triSize, triSize }) : false;
+        g_Ctx.IsHoveringResize = (!noResize && !noMouseInputs && !g_Ctx.IsDraggingScrollbar) ? IsMouseHoveringRaw(triPos, { triSize, triSize }) : false;
 
         bool isOtherDragging = (g_Ctx.DraggingSliderId != 0) || g_Ctx.IsDraggingSV || g_Ctx.IsDraggingHue || g_Ctx.IsDraggingAlpha || g_Ctx.DraggingTabId != 0 || g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0;
 
@@ -5435,8 +5440,7 @@ namespace Shadow {
             g_Ctx.ActiveInputId = 0;
         }
 
-        float viewHeight = (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y) - g_Ctx.ContentStartY - g_Ctx.Style.ResizeGripSize - g_Ctx.Style.WindowScrollBottomPadding;
-        if (viewHeight < g_Ctx.Style.WindowScrollMinViewHeight) viewHeight = g_Ctx.Style.WindowScrollMinViewHeight;
+        float viewHeight = GetWindowScrollViewHeight();
         float maxScroll = GetScrollMaxY();
         g_Ctx.ScrollY = std::clamp(g_Ctx.ScrollY, 0.f, maxScroll);
 
@@ -5467,8 +5471,9 @@ namespace Shadow {
             Vec2 thumbPos = { trackPos.x, thumbY };
             Vec2 thumbSize = { scrollbarWidth, thumbHeight };
 
-            bool hoveringThumb = noMouseInputs ? false : IsMouseHoveringRaw(thumbPos, thumbSize);
-            bool hoveringTrack = noMouseInputs ? false : IsMouseHoveringRaw(trackPos, trackSize);
+            bool blockScrollbarHover = noMouseInputs || g_Ctx.IsHoveringResize || g_Ctx.IsResizing;
+            bool hoveringThumb = blockScrollbarHover ? false : IsMouseHoveringRaw(thumbPos, thumbSize);
+            bool hoveringTrack = blockScrollbarHover ? false : IsMouseHoveringRaw(trackPos, trackSize);
 
             if (hoveringTrack || hoveringThumb) { hoveringScrollbar = true; }
 
@@ -5704,8 +5709,7 @@ namespace Shadow {
         bool noResize = (g_Ctx.CurrentWindowFlags & ShadowWindowFlags_NoResize) != 0;
         bool noScrollbar = (g_Ctx.CurrentWindowFlags & ShadowWindowFlags_NoScrollbar) != 0;
 
-        float viewHeight = (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y) - g_Ctx.ContentStartY - g_Ctx.Style.ResizeGripSize - g_Ctx.Style.WindowScrollBottomPadding;
-        if (viewHeight < g_Ctx.Style.WindowScrollMinViewHeight) viewHeight = g_Ctx.Style.WindowScrollMinViewHeight;
+        float viewHeight = GetWindowScrollViewHeight();
 
         float maxScroll = GetScrollMaxY();
 
@@ -5726,7 +5730,7 @@ namespace Shadow {
             Vec2 thumbPos = { trackPos.x, thumbY };
             Vec2 thumbSize = { scrollbarWidth, thumbHeight };
 
-            bool hoveringThumb = IsMouseHoveringRaw(thumbPos, thumbSize);
+            bool hoveringThumb = !g_Ctx.IsHoveringResize && !g_Ctx.IsResizing && IsMouseHoveringRaw(thumbPos, thumbSize);
             Color thumbColor = g_Ctx.IsDraggingScrollbar ? GetColor(GuiCol_SliderGrab) : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
             GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, g_Ctx.Style.ScrollbarRounding);
         }
@@ -6152,7 +6156,7 @@ namespace Shadow {
 
             PushClipRect(
                 { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
-                { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - activeScrollbarWidth, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - g_Ctx.Style.ResizeGripSize }
+                { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - activeScrollbarWidth, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
             );
         }
 
