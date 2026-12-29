@@ -3244,9 +3244,10 @@ namespace Shadow {
 
         }
         Shadow::End(); // Unconditional End
-        Shadow::PopGamma(); // 弹出全局伽马值，恢复默认渲染状态
 
         Shadow::ShowDrawListAnimationsWindow();
         Shadow::ShowPerformanceWindow();
+
+        Shadow::PopGamma(); // 弹出全局伽马值，恢复默认渲染状态
     }
 } // namespace Shadow
