@@ -111,6 +111,15 @@ namespace Shadow {
     // ResizeGrip 圆角逐行扫描时的行高（像素）
     constexpr float RESIZE_GRIP_SCANLINE_HEIGHT = 1.0f;
 
+    // 圆角装饰带逐行裁剪扫描时的行高（像素）
+    constexpr float ROUNDED_BAND_SCANLINE_HEIGHT = 1.0f;
+
+    // 圆角内接安全边距系数：1 - 1/sqrt(2)，使矩形四角恰好落在圆弧内侧
+    constexpr float ROUNDED_CORNER_INSET_FACTOR = 0.2928932188f;
+
+    // ResizeGrip 沿 45 度角保持恒定视觉厚度所需的圆角补偿系数：2 - sqrt(2)
+    constexpr float RESIZE_GRIP_DIAGONAL_OFFSET_FACTOR = 0.5857864376f;
+
     // 默认圆角配置常量
     constexpr float DEFAULT_WINDOW_ROUNDING = 0.0f;
     constexpr float DEFAULT_CHILD_ROUNDING = 0.0f;
@@ -743,6 +752,7 @@ namespace Shadow {
         float ParentLineStartY;
         float ParentLineMaxY;
         bool ParentSameLineActive;
+        float ParentWindowRounding;
 
         size_t Id;
         Vec2 Pos;
@@ -823,6 +833,10 @@ namespace Shadow {
         float LineStartY;
         float LineMaxY;
         bool SameLineActive;
+        float CurrentWindowRounding;
+        float PopupPadX;
+        float PopupPadY;
+        float PopupSafePad;
     };
 
     struct PopupBackupStack {
@@ -1109,6 +1123,8 @@ namespace Shadow {
         float BackupLineStartY = 0.f;
         float BackupLineMaxY = 0.f;
         bool BackupSameLineActive = false;
+        float CurrentWindowRounding = 0.f;
+        float BackupWindowRounding = 0.f;
     };
 
     enum class BackendRenderer {
@@ -1438,8 +1454,69 @@ namespace Shadow {
         g_Ctx.NextWindowSizeCond = flags;
     }
 
+    inline float CalcEffectiveRounding(float rounding, Vec2 size) noexcept {
+        if (rounding <= 0.0f || size.x <= 0.0f || size.y <= 0.0f) {
+            return 0.0f;
+        }
+        return std::min(rounding, std::min(size.x, size.y) * 0.5f);
+    }
+
+    inline float CalcRoundedCornerInsetAtOffset(float radius, float distFromEdge) noexcept {
+        if (radius <= 0.0f || distFromEdge >= radius) {
+            return 0.0f;
+        }
+        if (distFromEdge <= 0.0f) {
+            return radius;
+        }
+        const float dy = radius - distFromEdge;
+        return radius - std::sqrt(std::max(0.0f, radius * radius - dy * dy));
+    }
+
+    inline float CalcRoundedCornerSafePadding(float radius) noexcept {
+        if (radius <= 0.0f) {
+            return 0.0f;
+        }
+        return radius * ROUNDED_CORNER_INSET_FACTOR;
+    }
+
+    inline float CalcEffectiveResizeGripSize(float baseGripSize, float cornerRadius, Vec2 windowSize) noexcept {
+        if (baseGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
+            return 0.0f;
+        }
+        const float effectiveSize = baseGripSize + cornerRadius * RESIZE_GRIP_DIAGONAL_OFFSET_FACTOR;
+        return std::min(effectiveSize, std::min(windowSize.x, windowSize.y) * 0.5f);
+    }
+
+    inline float GetEffectiveWindowPaddingX() noexcept {
+        return std::max(g_Ctx.Style.WindowPadding.x, CalcRoundedCornerSafePadding(g_Ctx.CurrentWindowRounding));
+    }
+
+    inline float GetEffectiveWindowPaddingY() noexcept {
+        return std::max(g_Ctx.Style.WindowPadding.y, CalcRoundedCornerSafePadding(g_Ctx.CurrentWindowRounding));
+    }
+
+    inline void GetWindowContentClipRect(Vec2& outMin, Vec2& outMax, float extraRightReserve = 0.0f) noexcept {
+        const float safePad = CalcRoundedCornerSafePadding(g_Ctx.CurrentWindowRounding);
+        const float rightInset = std::max(safePad, extraRightReserve > 0.0f ? (extraRightReserve + g_Ctx.Style.ScrollbarMargin) : 0.0f);
+        outMin = { g_Ctx.WindowPos.x + safePad, g_Ctx.ContentStartY };
+        outMax = {
+            std::max(outMin.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - rightInset),
+            std::max(outMin.y, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - safePad)
+        };
+    }
+
+    inline void GetWindowScrollbarTrackRect(Vec2 windowPos, Vec2 windowSize, float contentStartY, float windowRounding, Vec2& outPos, Vec2& outSize) noexcept {
+        const float scrollbarWidth = g_Ctx.Style.ScrollbarSize;
+        const float scrollbarMarginRight = g_Ctx.Style.ScrollbarMargin;
+        const float cornerInsetY = CalcRoundedCornerInsetAtOffset(windowRounding, scrollbarMarginRight);
+        const float trackTop = std::max(contentStartY, windowPos.y + cornerInsetY);
+        const float trackBottom = windowPos.y + windowSize.y - std::max(g_Ctx.Style.WindowScrollBottomPadding, cornerInsetY);
+        outPos = { windowPos.x + windowSize.x - scrollbarWidth - scrollbarMarginRight, trackTop };
+        outSize = { scrollbarWidth, std::max(0.0f, trackBottom - trackTop) };
+    }
+
     inline Vec2 GetCursorStartPos() {
-        return { g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x, g_Ctx.ContentStartY };
+        return { g_Ctx.WindowPos.x + GetEffectiveWindowPaddingX(), g_Ctx.ContentStartY };
     }
 
     inline Vec2 GetCursorScreenPos() {
@@ -1452,7 +1529,7 @@ namespace Shadow {
 
     inline Vec2 GetCursorPos() {
         return {
-            g_Ctx.Cursor.x - (g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x),
+            g_Ctx.Cursor.x - (g_Ctx.WindowPos.x + GetEffectiveWindowPaddingX()),
             g_Ctx.Cursor.y - g_Ctx.ContentStartY + (g_Ctx.IsScrollApplied ? g_Ctx.ScrollY : 0.f)
         };
     }
@@ -1466,7 +1543,7 @@ namespace Shadow {
     }
 
     inline void SetCursorPosX(float x) {
-        g_Ctx.Cursor.x = g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + x;
+        g_Ctx.Cursor.x = g_Ctx.WindowPos.x + GetEffectiveWindowPaddingX() + x;
     }
 
     inline void SetCursorPosY(float y) {
@@ -1500,7 +1577,8 @@ namespace Shadow {
     }
 
     inline float GetWindowScrollViewHeight() {
-        float viewHeight = (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y) - g_Ctx.ContentStartY - g_Ctx.Style.WindowScrollBottomPadding;
+        float bottomInset = std::max(g_Ctx.Style.WindowScrollBottomPadding, CalcRoundedCornerSafePadding(g_Ctx.CurrentWindowRounding));
+        float viewHeight = (g_Ctx.WindowPos.y + g_Ctx.WindowSize.y) - g_Ctx.ContentStartY - bottomInset;
         if (viewHeight < g_Ctx.Style.WindowScrollMinViewHeight) viewHeight = g_Ctx.Style.WindowScrollMinViewHeight;
         return viewHeight;
     }
@@ -1988,6 +2066,25 @@ namespace Shadow {
     inline bool IsMouseHoveringRaw(Vec2 pos, Vec2 size) {
         return g_Ctx.MousePos.x >= pos.x && g_Ctx.MousePos.x <= pos.x + size.x &&
             g_Ctx.MousePos.y >= pos.y && g_Ctx.MousePos.y <= pos.y + size.y;
+    }
+
+    inline bool IsMouseHoveringResizeGrip(Vec2 windowPos, Vec2 windowSize, float effectiveGripSize, float cornerRadius) noexcept {
+        if (effectiveGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
+            return false;
+        }
+        const float u = (windowPos.x + windowSize.x) - g_Ctx.MousePos.x;
+        const float v = (windowPos.y + windowSize.y) - g_Ctx.MousePos.y;
+        if (u < 0.0f || v < 0.0f || (u + v) > effectiveGripSize) {
+            return false;
+        }
+        if (cornerRadius > 0.0f && u < cornerRadius && v < cornerRadius) {
+            const float dx = cornerRadius - u;
+            const float dy = cornerRadius - v;
+            if (dx * dx + dy * dy > cornerRadius * cornerRadius) {
+                return false;
+            }
+        }
+        return true;
     }
 
     inline bool IsMouseHovering(Vec2 pos, Vec2 size) {
@@ -2530,11 +2627,14 @@ namespace Shadow {
         return IsPopupOpen(GetID(name));
     }
 
+    inline float GetRightMargin() {
+        return GetEffectiveWindowPaddingX() + g_Ctx.CurrentScrollbarWidth + g_Ctx.Style.ScrollbarMargin;
+    }
+
     inline void PushTextWrapPos(float wrap_pos_x = 0.0f) {
         // 如果传入的是 0.0f（默认参数）或负数，则使用当前窗口的默认右边界
         if (wrap_pos_x <= 0.0f) {
-            float right_margin = g_Ctx.Style.WindowPadding.x + g_Ctx.CurrentScrollbarWidth + g_Ctx.Style.ScrollbarMargin;
-            wrap_pos_x = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - right_margin;
+            wrap_pos_x = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin();
         }
         else {
             wrap_pos_x = g_Ctx.Cursor.x + wrap_pos_x;
@@ -3049,6 +3149,63 @@ namespace Shadow {
         GetCmdBuffer().push_back({ ShadowDrawCmdType::RectFilled, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, rounding, flags, GetCurrentGamma() });
     }
 
+    inline void DrawRectFilledClippedToRoundedRect(ShadowDrawList* drawList, Vec2 rectPos, Vec2 rectSize, Vec2 outerPos, Vec2 outerSize, float rounding, Color color) {
+        if (!drawList || rectSize.x <= 0.0f || rectSize.y <= 0.0f || outerSize.x <= 0.0f || outerSize.y <= 0.0f) {
+            return;
+        }
+
+        const float radius = CalcEffectiveRounding(rounding, outerSize);
+        if (radius <= 0.0f) {
+            drawList->AddRectFilled(rectPos, rectSize, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+            return;
+        }
+
+        const float rectLeft = std::max(rectPos.x, outerPos.x);
+        const float rectRight = std::min(rectPos.x + rectSize.x, outerPos.x + outerSize.x);
+        const float rectTop = std::max(rectPos.y, outerPos.y);
+        const float rectBottom = std::min(rectPos.y + rectSize.y, outerPos.y + outerSize.y);
+        if (rectRight <= rectLeft || rectBottom <= rectTop) {
+            return;
+        }
+
+        const float topBandEnd = outerPos.y + radius;
+        const float bottomBandStart = outerPos.y + outerSize.y - radius;
+
+        if (rectTop < topBandEnd) {
+            const float bandBottom = std::min(rectBottom, topBandEnd);
+            for (float y = rectTop; y < bandBottom; y += ROUNDED_BAND_SCANLINE_HEIGHT) {
+                const float rh = std::min(ROUNDED_BAND_SCANLINE_HEIGHT, bandBottom - y);
+                const float yMid = y + rh * 0.5f;
+                const float inset = CalcRoundedCornerInsetAtOffset(radius, yMid - outerPos.y);
+                const float x1 = std::max(rectLeft, outerPos.x + inset);
+                const float x2 = std::min(rectRight, outerPos.x + outerSize.x - inset);
+                if (x2 > x1) {
+                    drawList->AddRectFilled({ x1, y }, { x2 - x1, rh }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+                }
+            }
+        }
+
+        const float midTop = std::max(rectTop, topBandEnd);
+        const float midBottom = std::min(rectBottom, bottomBandStart);
+        if (midBottom > midTop) {
+            drawList->AddRectFilled({ rectLeft, midTop }, { rectRight - rectLeft, midBottom - midTop }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+        }
+
+        if (rectBottom > bottomBandStart) {
+            const float bandTop = std::max(rectTop, bottomBandStart);
+            for (float y = bandTop; y < rectBottom; y += ROUNDED_BAND_SCANLINE_HEIGHT) {
+                const float rh = std::min(ROUNDED_BAND_SCANLINE_HEIGHT, rectBottom - y);
+                const float yMid = y + rh * 0.5f;
+                const float inset = CalcRoundedCornerInsetAtOffset(radius, (outerPos.y + outerSize.y) - yMid);
+                const float x1 = std::max(rectLeft, outerPos.x + inset);
+                const float x2 = std::min(rectRight, outerPos.x + outerSize.x - inset);
+                if (x2 > x1) {
+                    drawList->AddRectFilled({ x1, y }, { x2 - x1, rh }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+                }
+            }
+        }
+    }
+
     inline void ShadowDrawList::AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture) {
         ShadowTexture tex = texture ? texture : (!g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{});
         GetCmdBuffer().push_back({ ShadowDrawCmdType::Texture, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, tex, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
@@ -3245,10 +3402,6 @@ namespace Shadow {
         return std::max(g_Ctx.Style.ControlOffsetMin, g_Ctx.WindowSize.x * g_Ctx.Style.ControlOffsetRatio);
     }
 
-    inline float GetRightMargin() {
-        return g_Ctx.Style.WindowPadding.x + g_Ctx.CurrentScrollbarWidth + g_Ctx.Style.ScrollbarMargin;
-    }
-
     inline void SetLastItemInfo(Vec2 min, Vec2 max, size_t id, bool disabled = false) {
         g_Ctx.LastItemMin = min;
         g_Ctx.LastItemMax = max;
@@ -3263,8 +3416,8 @@ namespace Shadow {
         g_Ctx.LastItemClicked[ShadowMouseButton_Middle] = hovered && g_Ctx.MiddleMouseClickedThisFrame;
 
         if (g_Ctx.InTooltip) {
-            g_Ctx.CurrentTooltipSize.x = std::max(g_Ctx.CurrentTooltipSize.x, max.x - g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x);
-            g_Ctx.CurrentTooltipSize.y = std::max(g_Ctx.CurrentTooltipSize.y, max.y - g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y);
+            g_Ctx.CurrentTooltipSize.x = std::max(g_Ctx.CurrentTooltipSize.x, max.x - g_Ctx.WindowPos.x + GetEffectiveWindowPaddingX());
+            g_Ctx.CurrentTooltipSize.y = std::max(g_Ctx.CurrentTooltipSize.y, max.y - g_Ctx.WindowPos.y + GetEffectiveWindowPaddingY());
         }
     }
 
@@ -3394,6 +3547,7 @@ namespace Shadow {
         backup.LineStartY = g_Ctx.LineStartY;
         backup.LineMaxY = g_Ctx.LineMaxY;
         backup.SameLineActive = g_Ctx.SameLineActive;
+        backup.CurrentWindowRounding = g_Ctx.CurrentWindowRounding;
 
         g_Ctx.InPopup = true;
 
@@ -3432,6 +3586,15 @@ namespace Shadow {
             g_Ctx.HasNextWindowSize = false;
         }
         g_Ctx.WindowSize = win.Size;
+
+        const float effectivePopupRounding = CalcEffectiveRounding(g_Ctx.Style.PopupRounding, g_Ctx.WindowSize);
+        g_Ctx.CurrentWindowRounding = effectivePopupRounding;
+        const float safePad = CalcRoundedCornerSafePadding(effectivePopupRounding);
+        const float padX = std::max(g_Ctx.Style.WindowPadding.x, safePad);
+        const float padY = std::max(g_Ctx.Style.WindowPadding.y, safePad);
+        backup.PopupPadX = padX;
+        backup.PopupPadY = padY;
+        backup.PopupSafePad = safePad;
 
         g_Ctx.IsDragging = win.IsDragging;
         g_Ctx.DragOffset = win.DragOffset;
@@ -3483,7 +3646,7 @@ namespace Shadow {
         drawList->AddRectFilled({ g_Ctx.WindowPos.x + g_Ctx.Style.PopupBorderInset, g_Ctx.WindowPos.y + g_Ctx.Style.PopupBorderInset }, { g_Ctx.WindowSize.x - g_Ctx.Style.PopupFillInset, g_Ctx.WindowSize.y - g_Ctx.Style.PopupFillInset }, GetColor(GuiCol_PopupBg), g_Ctx.Style.PopupRounding);
 
         g_Ctx.IndentX = 0.f;
-        g_Ctx.Cursor = { g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x, g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y };
+        g_Ctx.Cursor = { g_Ctx.WindowPos.x + padX, g_Ctx.WindowPos.y + padY };
         g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x;
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
         g_Ctx.LineStartY = g_Ctx.Cursor.y;
@@ -3492,8 +3655,8 @@ namespace Shadow {
         g_Ctx.ScrollY = 0.f;
         g_Ctx.IsScrollApplied = false;
 
-        g_Ctx.PopupStack.back().PopupOldClipMax = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y };
-        PushClipRect(g_Ctx.WindowPos, g_Ctx.PopupStack.back().PopupOldClipMax);
+        g_Ctx.PopupStack.back().PopupOldClipMax = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - safePad, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - safePad };
+        PushClipRect({ g_Ctx.WindowPos.x + safePad, g_Ctx.WindowPos.y + safePad }, g_Ctx.PopupStack.back().PopupOldClipMax);
 
         return true;
     }
@@ -3514,9 +3677,9 @@ namespace Shadow {
         // 如果弹窗已被提前关闭，不更新窗口尺寸（其他状态仍需要恢复）
         if (!backup.Closed) {
             auto& win = g_Ctx.Windows[backup.Id];
-            win.Size.y = g_Ctx.Cursor.y - g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y;
+            win.Size.y = g_Ctx.Cursor.y - g_Ctx.WindowPos.y + backup.PopupPadY;
             // 完全跟随内容宽度，仅保留最小宽度限制
-            win.Size.x = std::max(g_Ctx.Style.PopupMinWidth, backup.PopupMaxX - g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x);
+            win.Size.x = std::max(g_Ctx.Style.PopupMinWidth, backup.PopupMaxX - g_Ctx.WindowPos.x + backup.PopupPadX);
 
             // 追溯修复首帧弹窗闪烁问题 (更新已发射的背景命令与子裁剪区域)
             auto& cmds = win.DrawList.GetCmdBuffer();
@@ -3527,7 +3690,7 @@ namespace Shadow {
                 cmds[backup.BgFilledCmdIdx].size = { win.Size.x - g_Ctx.Style.PopupFillInset, win.Size.y - g_Ctx.Style.PopupFillInset };
             }
 
-            Vec2 trueClipMax = { g_Ctx.WindowPos.x + win.Size.x, g_Ctx.WindowPos.y + win.Size.y };
+            Vec2 trueClipMax = { g_Ctx.WindowPos.x + win.Size.x - backup.PopupSafePad, g_Ctx.WindowPos.y + win.Size.y - backup.PopupSafePad };
             for (size_t i = backup.BgBorderCmdIdx; i < cmds.size(); ++i) {
                 if (cmds[i].clippingEnabled &&
                     std::abs(cmds[i].clipMax.x - backup.PopupOldClipMax.x) < 0.1f &&
@@ -3582,6 +3745,7 @@ namespace Shadow {
         g_Ctx.LineStartY = backup.LineStartY;
         g_Ctx.LineMaxY = backup.LineMaxY;
         g_Ctx.SameLineActive = backup.SameLineActive;
+        g_Ctx.CurrentWindowRounding = backup.CurrentWindowRounding;
 
         g_Ctx.PopupStack.PopSlot();
         if (g_Ctx.PopupStack.empty()) {
@@ -3908,6 +4072,7 @@ namespace Shadow {
         backup.ParentLineStartY = g_Ctx.LineStartY;
         backup.ParentLineMaxY = g_Ctx.LineMaxY;
         backup.ParentSameLineActive = g_Ctx.SameLineActive;
+        backup.ParentWindowRounding = g_Ctx.CurrentWindowRounding;
         backup.Id = id;
         backup.Pos = boxPos;
         backup.Size = { boxWidth, boxHeight };
@@ -3928,12 +4093,15 @@ namespace Shadow {
         GetWindowDrawList()->AddRectFilled(boxPos, { boxWidth, boxHeight }, GetColor(GuiCol_FrameBg), g_Ctx.Style.ChildRounding);
         GetWindowDrawList()->AddRect(boxPos, { boxWidth, boxHeight }, GetColor(GuiCol_Border), 1.0f, g_Ctx.Style.ChildRounding);
 
+        const float effectiveChildRounding = CalcEffectiveRounding(g_Ctx.Style.ChildRounding, { boxWidth, boxHeight });
+        const float safePad = CalcRoundedCornerSafePadding(effectiveChildRounding);
         g_Ctx.WindowPos = boxPos;
         g_Ctx.WindowSize = { boxWidth, boxHeight };
+        g_Ctx.CurrentWindowRounding = effectiveChildRounding;
         g_Ctx.CurrentWindowFlags = ShadowWindowFlags_NoResize | ShadowWindowFlags_NoMove | ShadowWindowFlags_NoTitleBar;
         PushStyleVar(GuiStyleVar_WindowPadding, { g_Ctx.Style.FramePadding.x, g_Ctx.Style.FramePadding.y });
 
-        SetCursorScreenPos({ boxPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, boxPos.y + g_Ctx.Style.WindowPadding.y });
+        SetCursorScreenPos({ boxPos.x + GetEffectiveWindowPaddingX() + g_Ctx.IndentX, boxPos.y + GetEffectiveWindowPaddingY() });
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
         g_Ctx.LineStartY = g_Ctx.Cursor.y;
         g_Ctx.LineMaxY = g_Ctx.Cursor.y;
@@ -3964,7 +4132,7 @@ namespace Shadow {
         }
 
         SetCursorPosY(GetCursorPosY() - g_Ctx.ScrollY);
-        PushClipRect(boxPos, { boxPos.x + boxWidth, boxPos.y + boxHeight });
+        PushClipRect({ boxPos.x + safePad, boxPos.y + safePad }, { std::max(boxPos.x + safePad, boxPos.x + boxWidth - safePad), std::max(boxPos.y + safePad, boxPos.y + boxHeight - safePad) });
 
         return true;
     }
@@ -3988,8 +4156,9 @@ namespace Shadow {
         }
         // 暂时不 pop，先更新内容高度，让 GetScrollMaxY() 能读取到正确的 ListBox 上下文
 
+        const float effectiveChildRounding = g_Ctx.CurrentWindowRounding;
         float actualCursorY = g_Ctx.Cursor.y + (g_Ctx.IsScrollApplied ? g_Ctx.ScrollY : 0.f);
-        g_Ctx.ListBoxContentHeight[backup.Id] = actualCursorY - g_Ctx.ContentStartY + g_Ctx.Style.WindowPadding.y;
+        g_Ctx.ListBoxContentHeight[backup.Id] = actualCursorY - g_Ctx.ContentStartY + GetEffectiveWindowPaddingY();
 
         float maxScroll = GetScrollMaxY();   // 此时栈顶仍是 backup，返回该 ListBox 的 maxScroll
         float viewHeight = backup.Size.y;
@@ -4005,47 +4174,53 @@ namespace Shadow {
         if (contentHeight > viewHeight) {
             float scrollbarWidth = g_Ctx.Style.ScrollbarSize;
             float scrollbarMarginRight = g_Ctx.Style.ScrollbarMargin;
+            float insetY = CalcRoundedCornerInsetAtOffset(effectiveChildRounding, scrollbarMarginRight);
 
-            Vec2 trackPos = { backup.Pos.x + backup.Size.x - scrollbarWidth - scrollbarMarginRight, backup.Pos.y };
-            Vec2 trackSize = { scrollbarWidth, viewHeight };
+            Vec2 trackPos = { backup.Pos.x + backup.Size.x - scrollbarWidth - scrollbarMarginRight, backup.Pos.y + insetY };
+            Vec2 trackSize = { scrollbarWidth, std::max(0.f, viewHeight - insetY * 2.f) };
 
-            GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), g_Ctx.Style.ScrollbarRounding);
+            if (trackSize.y > 0.f) {
+                GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), g_Ctx.Style.ScrollbarRounding);
 
-            float thumbHeight = std::max(g_Ctx.Style.ScrollbarThumbMinSize, (viewHeight / contentHeight) * trackSize.y);
-            float thumbY = trackPos.y + (maxScroll > 0.f ? (scrollY / maxScroll) * (trackSize.y - thumbHeight) : 0.f);
-            Vec2 thumbPos = { trackPos.x, thumbY };
-            Vec2 thumbSize = { scrollbarWidth, thumbHeight };
+                float thumbHeight = std::min(trackSize.y, std::max(g_Ctx.Style.ScrollbarThumbMinSize, (viewHeight / contentHeight) * trackSize.y));
+                float thumbY = trackPos.y + (maxScroll > 0.f ? (scrollY / maxScroll) * (trackSize.y - thumbHeight) : 0.f);
+                Vec2 thumbPos = { trackPos.x, thumbY };
+                Vec2 thumbSize = { scrollbarWidth, thumbHeight };
 
-            bool hoveringThumb = IsMouseHovering(thumbPos, thumbSize);
-            bool hoveringTrack = IsMouseHovering(trackPos, trackSize);
+                bool hoveringThumb = IsMouseHovering(thumbPos, thumbSize);
+                bool hoveringTrack = IsMouseHovering(trackPos, trackSize);
 
-            if (g_Ctx.MouseClicked && hoveringThumb) {
-                g_Ctx.DraggingListBoxScrollId = backup.Id;
-                g_Ctx.ListBoxScrollDragOffset = g_Ctx.MousePos.y - thumbPos.y;
-                g_Ctx.MouseClicked = false;
-            }
-            else if (g_Ctx.MouseClicked && hoveringTrack) {
-                if (g_Ctx.MousePos.y < thumbPos.y) scrollY -= viewHeight;
-                else scrollY += viewHeight;
-                scrollY = std::clamp(scrollY, 0.f, maxScroll);
-                g_Ctx.MouseClicked = false;
-            }
-
-            if (g_Ctx.DraggingListBoxScrollId == backup.Id) {
-                if (g_Ctx.MouseDown) {
-                    float newThumbY = g_Ctx.MousePos.y - g_Ctx.ListBoxScrollDragOffset;
-                    float ratio = (newThumbY - trackPos.y) / std::max(1.f, trackSize.y - thumbHeight);
-                    scrollY = std::clamp(ratio * maxScroll, 0.f, maxScroll);
+                if (g_Ctx.MouseClicked && hoveringThumb) {
+                    g_Ctx.DraggingListBoxScrollId = backup.Id;
+                    g_Ctx.ListBoxScrollDragOffset = g_Ctx.MousePos.y - thumbPos.y;
+                    g_Ctx.MouseClicked = false;
                 }
-                else {
-                    g_Ctx.DraggingListBoxScrollId = 0;
+                else if (g_Ctx.MouseClicked && hoveringTrack) {
+                    if (g_Ctx.MousePos.y < thumbPos.y) scrollY -= viewHeight;
+                    else scrollY += viewHeight;
+                    scrollY = std::clamp(scrollY, 0.f, maxScroll);
+                    g_Ctx.MouseClicked = false;
                 }
-            }
 
-            Color thumbColor = (g_Ctx.DraggingListBoxScrollId == backup.Id)
-                ? GetColor(GuiCol_SliderGrab)
-                : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
-            GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, g_Ctx.Style.ScrollbarRounding);
+                if (g_Ctx.DraggingListBoxScrollId == backup.Id) {
+                    if (g_Ctx.MouseDown) {
+                        float newThumbY = g_Ctx.MousePos.y - g_Ctx.ListBoxScrollDragOffset;
+                        float ratio = (newThumbY - trackPos.y) / std::max(1.f, trackSize.y - thumbHeight);
+                        scrollY = std::clamp(ratio * maxScroll, 0.f, maxScroll);
+                    }
+                    else {
+                        g_Ctx.DraggingListBoxScrollId = 0;
+                    }
+                }
+
+                Color thumbColor = (g_Ctx.DraggingListBoxScrollId == backup.Id)
+                    ? GetColor(GuiCol_SliderGrab)
+                    : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
+                GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, g_Ctx.Style.ScrollbarRounding);
+            }
+            else if (g_Ctx.DraggingListBoxScrollId == backup.Id) {
+                g_Ctx.DraggingListBoxScrollId = 0;
+            }
         }
         else {
             if (g_Ctx.DraggingListBoxScrollId == backup.Id) {
@@ -4063,6 +4238,7 @@ namespace Shadow {
         g_Ctx.CurrentWindowFlags = backup.ParentWindowFlags;
         g_Ctx.CurrentScrollbarWidth = backup.ParentCurrentScrollbarWidth;
         PopStyleVar();
+        g_Ctx.CurrentWindowRounding = backup.ParentWindowRounding;
         g_Ctx.IndentX = backup.ParentIndentX;
 
         g_Ctx.LineStartY = backup.ParentLineStartY;
@@ -4592,11 +4768,12 @@ namespace Shadow {
 
         // 与 Dear ImGui 一致：菜单栏高度等于 ItemHeight，菜单项本身占满菜单栏高度
         float menuBarHeight = g_Ctx.ItemHeight;
+        float menuBarInsetX = std::max(GetEffectiveWindowPaddingX(), CalcRoundedCornerInsetAtOffset(g_Ctx.CurrentWindowRounding, titleBarHeight));
 
-        SetCursorScreenPos({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x, g_Ctx.WindowPos.y + titleBarHeight });
+        SetCursorScreenPos({ g_Ctx.WindowPos.x + menuBarInsetX, g_Ctx.WindowPos.y + titleBarHeight });
         g_Ctx.LastItemMaxX = g_Ctx.Cursor.x;
 
-        PushClipRect({ g_Ctx.WindowPos.x, g_Ctx.WindowPos.y + titleBarHeight }, { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight });
+        PushClipRect({ g_Ctx.WindowPos.x + menuBarInsetX, g_Ctx.WindowPos.y + titleBarHeight }, { std::max(g_Ctx.WindowPos.x + menuBarInsetX, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - menuBarInsetX), g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight });
 
         g_Ctx.MenuStateStack.push_back({ true });
         return true;
@@ -4613,10 +4790,9 @@ namespace Shadow {
             g_Ctx.LastItemMaxX = g_Ctx.BackupMenuBarLastItemMaxX;
 
             // 菜单栏绘制完毕，重新压入内容区专属剪裁区域，继续保护下方滚动内容
-            PushClipRect(
-                { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
-                { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
-            );
+            Vec2 contentClipMin, contentClipMax;
+            GetWindowContentClipRect(contentClipMin, contentClipMax);
+            PushClipRect(contentClipMin, contentClipMax);
         }
         g_Ctx.MenuBarStack--;
     }
@@ -4638,7 +4814,7 @@ namespace Shadow {
         }
         else {
             minWidth = textWidth + paddingX + arrowSize + g_Ctx.Style.MenuArrowSpacing;
-            float availableWidth = g_Ctx.WindowSize.x - g_Ctx.Style.WindowPadding.x * 2.f;
+            float availableWidth = g_Ctx.WindowSize.x - GetEffectiveWindowPaddingX() * 2.f;
             itemSize = { std::max(minWidth, availableWidth), g_Ctx.ItemHeight };
         }
 
@@ -4684,7 +4860,7 @@ namespace Shadow {
 
         if (bgColor.a > 0.0f) {
             if (!in_menubar && g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, g_Ctx.Style.FrameRounding);
         }
@@ -4699,7 +4875,7 @@ namespace Shadow {
             Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
             Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
             if (g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
         }
@@ -4768,7 +4944,7 @@ namespace Shadow {
         }
         else {
             minWidth = textWidth + (shortcutWidth > 0.f ? shortcutWidth + g_Ctx.Style.MenuShortcutSpacing : 0.f) + paddingX;
-            float availableWidth = g_Ctx.WindowSize.x - g_Ctx.Style.WindowPadding.x * 2.f;
+            float availableWidth = g_Ctx.WindowSize.x - GetEffectiveWindowPaddingX() * 2.f;
             itemSize = { std::max(minWidth, availableWidth), g_Ctx.ItemHeight };
         }
 
@@ -4806,7 +4982,7 @@ namespace Shadow {
 
         if (bgColor.a > 0.0f) {
             if (!in_menubar && g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, g_Ctx.Style.FrameRounding);
         }
@@ -4816,7 +4992,7 @@ namespace Shadow {
         if (!shortcut.empty() && !in_menubar) {
             Color shortcutColor = GetColor(GuiCol_TextDisabled);
             if (g_Ctx.InPopup && !g_Ctx.PopupStack.empty()) {
-                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut, pos.x + itemSize.x, g_Ctx.Style.WindowPadding.x });
+                g_Ctx.PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddText({ pos.x + itemSize.x - shortcutWidth - g_Ctx.Style.FramePadding.x, pos.y + g_Ctx.Style.FramePadding.y }, shortcutColor, shortcut);
         }
@@ -5070,7 +5246,7 @@ namespace Shadow {
             finalY = startY + size_arg.y;
         }
 
-        SetLastItemInfo({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, startY }, { maxLineX, finalY }, ++g_Ctx.WidgetCount, disabled);
+        SetLastItemInfo({ g_Ctx.WindowPos.x + GetEffectiveWindowPaddingX() + g_Ctx.IndentX, startY }, { maxLineX, finalY }, ++g_Ctx.WidgetCount, disabled);
         g_Ctx.LastItemMaxX = maxLineX;
         if (g_Ctx.InPopup && !g_Ctx.InTooltip && !g_Ctx.PopupStack.empty()) {
             g_Ctx.PopupStack.back().PopupMaxX = std::max(g_Ctx.PopupStack.back().PopupMaxX, maxLineX);
@@ -5419,11 +5595,15 @@ namespace Shadow {
         float menuBarHeight = (flags & ShadowWindowFlags_MenuBar) ? g_Ctx.ItemHeight : 0.f;
         Vec2 wholeWindowSize = g_Ctx.WindowSize;
 
+        float effectiveWindowRounding = CalcEffectiveRounding(g_Ctx.Style.WindowRounding, g_Ctx.WindowSize);
+        g_Ctx.CurrentWindowRounding = effectiveWindowRounding;
+
         bool hoveringWholeWindow = noMouseInputs ? false : IsMouseHovering(g_Ctx.WindowPos, wholeWindowSize);
 
-        float triSize = g_Ctx.Style.ResizeGripSize;
-        Vec2 triPos = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - triSize, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - triSize };
-        g_Ctx.IsHoveringResize = (!noResize && !noMouseInputs && !g_Ctx.IsDraggingScrollbar) ? IsMouseHoveringRaw(triPos, { triSize, triSize }) : false;
+        float effectiveGripSize = CalcEffectiveResizeGripSize(g_Ctx.Style.ResizeGripSize, effectiveWindowRounding, g_Ctx.WindowSize);
+        g_Ctx.IsHoveringResize = (!noResize && !noMouseInputs && !g_Ctx.IsDraggingScrollbar)
+            ? IsMouseHoveringResizeGrip(g_Ctx.WindowPos, g_Ctx.WindowSize, effectiveGripSize, effectiveWindowRounding)
+            : false;
 
         bool isOtherDragging = (g_Ctx.DraggingSliderId != 0) || g_Ctx.IsDraggingSV || g_Ctx.IsDraggingHue || g_Ctx.IsDraggingAlpha || g_Ctx.DraggingTabId != 0 || g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0;
 
@@ -5460,44 +5640,47 @@ namespace Shadow {
         }
 
         bool hoveringScrollbar = false;
-        float scrollbarWidth = g_Ctx.Style.ScrollbarSize;
-        float scrollbarMarginRight = g_Ctx.Style.ScrollbarMargin;
         if (!noScrollbar && g_Ctx.ContentHeight > viewHeight) {
-            Vec2 trackPos = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - scrollbarWidth - scrollbarMarginRight, g_Ctx.ContentStartY };
-            Vec2 trackSize = { scrollbarWidth, viewHeight };
+            Vec2 trackPos, trackSize;
+            GetWindowScrollbarTrackRect(g_Ctx.WindowPos, g_Ctx.WindowSize, g_Ctx.ContentStartY, effectiveWindowRounding, trackPos, trackSize);
 
-            float thumbHeight = std::max(g_Ctx.Style.ScrollbarThumbMinSize, (viewHeight / g_Ctx.ContentHeight) * trackSize.y);
-            float thumbY = trackPos.y + (g_Ctx.ScrollY / maxScroll) * (trackSize.y - thumbHeight);
-            Vec2 thumbPos = { trackPos.x, thumbY };
-            Vec2 thumbSize = { scrollbarWidth, thumbHeight };
+            if (trackSize.y > 0.f) {
+                float thumbHeight = std::min(trackSize.y, std::max(g_Ctx.Style.ScrollbarThumbMinSize, (viewHeight / g_Ctx.ContentHeight) * trackSize.y));
+                float thumbY = trackPos.y + (maxScroll > 0.f ? (g_Ctx.ScrollY / maxScroll) * (trackSize.y - thumbHeight) : 0.f);
+                Vec2 thumbPos = { trackPos.x, thumbY };
+                Vec2 thumbSize = { trackSize.x, thumbHeight };
 
-            bool blockScrollbarHover = noMouseInputs || g_Ctx.IsHoveringResize || g_Ctx.IsResizing;
-            bool hoveringThumb = blockScrollbarHover ? false : IsMouseHoveringRaw(thumbPos, thumbSize);
-            bool hoveringTrack = blockScrollbarHover ? false : IsMouseHoveringRaw(trackPos, trackSize);
+                bool blockScrollbarHover = noMouseInputs || g_Ctx.IsHoveringResize || g_Ctx.IsResizing;
+                bool hoveringThumb = blockScrollbarHover ? false : IsMouseHoveringRaw(thumbPos, thumbSize);
+                bool hoveringTrack = blockScrollbarHover ? false : IsMouseHoveringRaw(trackPos, trackSize);
 
-            if (hoveringTrack || hoveringThumb) { hoveringScrollbar = true; }
+                if (hoveringTrack || hoveringThumb) { hoveringScrollbar = true; }
 
-            if (!overListBox && !isOtherDragging) {
-                if (!noMouseInputs && g_Ctx.MouseClicked && hoveringThumb) {
-                    g_Ctx.IsDraggingScrollbar = true;
-                    g_Ctx.ScrollDragOffset = g_Ctx.MousePos.y - thumbPos.y;
+                if (!overListBox && !isOtherDragging) {
+                    if (!noMouseInputs && g_Ctx.MouseClicked && hoveringThumb) {
+                        g_Ctx.IsDraggingScrollbar = true;
+                        g_Ctx.ScrollDragOffset = g_Ctx.MousePos.y - thumbPos.y;
+                    }
+                    else if (!noMouseInputs && g_Ctx.MouseClicked && hoveringTrack) {
+                        if (g_Ctx.MousePos.y < thumbPos.y) g_Ctx.ScrollY -= viewHeight;
+                        else g_Ctx.ScrollY += viewHeight;
+                        g_Ctx.ScrollY = std::clamp(g_Ctx.ScrollY, 0.f, maxScroll);
+                    }
                 }
-                else if (!noMouseInputs && g_Ctx.MouseClicked && hoveringTrack) {
-                    if (g_Ctx.MousePos.y < thumbPos.y) g_Ctx.ScrollY -= viewHeight;
-                    else g_Ctx.ScrollY += viewHeight;
-                    g_Ctx.ScrollY = std::clamp(g_Ctx.ScrollY, 0.f, maxScroll);
+
+                if (g_Ctx.IsDraggingScrollbar) {
+                    if (g_Ctx.MouseDown) {
+                        float newThumbY = g_Ctx.MousePos.y - g_Ctx.ScrollDragOffset;
+                        float ratio = (newThumbY - trackPos.y) / std::max(1.f, trackSize.y - thumbHeight);
+                        g_Ctx.ScrollY = std::clamp(ratio * maxScroll, 0.f, maxScroll);
+                    }
+                    else {
+                        g_Ctx.IsDraggingScrollbar = false;
+                    }
                 }
             }
-
-            if (g_Ctx.IsDraggingScrollbar) {
-                if (g_Ctx.MouseDown) {
-                    float newThumbY = g_Ctx.MousePos.y - g_Ctx.ScrollDragOffset;
-                    float ratio = (newThumbY - trackPos.y) / std::max(1.f, trackSize.y - thumbHeight);
-                    g_Ctx.ScrollY = std::clamp(ratio * maxScroll, 0.f, maxScroll);
-                }
-                else {
-                    g_Ctx.IsDraggingScrollbar = false;
-                }
+            else {
+                g_Ctx.IsDraggingScrollbar = false;
             }
         }
         else {
@@ -5531,6 +5714,9 @@ namespace Shadow {
             if (!g_Ctx.MouseDown) g_Ctx.IsResizing = false;
         }
 
+        effectiveWindowRounding = CalcEffectiveRounding(g_Ctx.Style.WindowRounding, g_Ctx.WindowSize);
+        g_Ctx.CurrentWindowRounding = effectiveWindowRounding;
+
         if (!isOtherDragging && (g_Ctx.IsResizing || (g_Ctx.IsHoveringResize && (g_Ctx.HoveredWindowId == id || g_Ctx.HoveredWindowId == 0) && !hasPopupOpen))) {
             g_Ctx.MouseCursor = ShadowMouseCursor_ResizeNWSE;
         }
@@ -5544,39 +5730,69 @@ namespace Shadow {
         );
 
         if (!noTitleBar) {
-            GetWindowDrawList()->AddRectFilled(g_Ctx.WindowPos, { g_Ctx.WindowSize.x, titleBarHeight }, GetColor(GuiCol_TitleBarBg), g_Ctx.Style.WindowRounding, ShadowDrawFlags_RoundCornersTop);
+            DrawRectFilledClippedToRoundedRect(
+                GetWindowDrawList(),
+                g_Ctx.WindowPos,
+                { g_Ctx.WindowSize.x, titleBarHeight },
+                g_Ctx.WindowPos,
+                g_Ctx.WindowSize,
+                effectiveWindowRounding,
+                GetColor(GuiCol_TitleBarBg)
+            );
 
             {
-                float titleTextX = g_Ctx.WindowPos.x + g_Ctx.Style.TitleBarTextOffsetX;
+                float titleInsetX = std::max(g_Ctx.Style.TitleBarTextOffsetX, CalcRoundedCornerInsetAtOffset(effectiveWindowRounding, g_Ctx.Style.TitleBarTextOffsetY));
+                float titleClipMinX = g_Ctx.WindowPos.x + titleInsetX;
+                float titleClipMaxX = std::max(titleClipMinX, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - titleInsetX);
+
+                PushClipRect({ titleClipMinX, g_Ctx.WindowPos.y }, { titleClipMaxX, g_Ctx.WindowPos.y + titleBarHeight });
+                float titleTextX = titleClipMinX;
                 if (flags & ShadowWindowFlags_TextAlignCenter) {
                     float textW = MeasureTextSize(display).x;
                     titleTextX = g_Ctx.WindowPos.x + (g_Ctx.WindowSize.x - textW) * 0.5f;
                 }
                 else if (flags & ShadowWindowFlags_TextAlignRight) {
                     float textW = MeasureTextSize(display).x;
-                    titleTextX = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - g_Ctx.Style.TitleBarTextOffsetX - textW;
+                    titleTextX = titleClipMaxX - textW;
                 }
                 GetWindowDrawList()->AddText({ titleTextX, g_Ctx.WindowPos.y + g_Ctx.Style.TitleBarTextOffsetY }, GetColor(GuiCol_Text), display);
+                PopClipRect();
             }
         }
 
         if (flags & ShadowWindowFlags_MenuBar) {
-            GetWindowDrawList()->AddRectFilled({ g_Ctx.WindowPos.x, g_Ctx.WindowPos.y + titleBarHeight }, { g_Ctx.WindowSize.x, menuBarHeight }, GetColor(GuiCol_FrameBg));
-            GetWindowDrawList()->AddLine({ g_Ctx.WindowPos.x, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight }, { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight }, GetColor(GuiCol_Border), g_Ctx.Style.MenuBarBorderThickness);
+            DrawRectFilledClippedToRoundedRect(
+                GetWindowDrawList(),
+                { g_Ctx.WindowPos.x, g_Ctx.WindowPos.y + titleBarHeight },
+                { g_Ctx.WindowSize.x, menuBarHeight },
+                g_Ctx.WindowPos,
+                g_Ctx.WindowSize,
+                effectiveWindowRounding,
+                GetColor(GuiCol_FrameBg)
+            );
+            float lineInsetX = CalcRoundedCornerInsetAtOffset(effectiveWindowRounding, titleBarHeight + menuBarHeight);
+            float lineX1 = g_Ctx.WindowPos.x + lineInsetX;
+            float lineX2 = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - lineInsetX;
+            if (lineX2 > lineX1) {
+                GetWindowDrawList()->AddLine({ lineX1, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight }, { lineX2, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight }, GetColor(GuiCol_Border), g_Ctx.Style.MenuBarBorderThickness);
+            }
         }
 
+        float headerHeight = titleBarHeight + menuBarHeight;
+        float safePad = CalcRoundedCornerSafePadding(effectiveWindowRounding);
+        float effectivePadX = std::max(g_Ctx.Style.WindowPadding.x, safePad);
+        float effectiveTopPadY = std::max(g_Ctx.Style.WindowPadding.y, safePad - headerHeight);
 
-        SetCursorScreenPos({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, g_Ctx.WindowPos.y + titleBarHeight + menuBarHeight + g_Ctx.Style.WindowPadding.y });
+        SetCursorScreenPos({ g_Ctx.WindowPos.x + effectivePadX + g_Ctx.IndentX, g_Ctx.WindowPos.y + headerHeight + effectiveTopPadY });
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
         g_Ctx.LineStartY = g_Ctx.Cursor.y;
         g_Ctx.LineMaxY = g_Ctx.Cursor.y;
         g_Ctx.SameLineActive = false;
 
-        // 压入内容区专属剪裁区域，阻断控件滚动到标题栏上方
-        PushClipRect(
-            { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
-            { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
-        );
+        // 压入内容区专属剪裁区域，阻断控件滚动到标题栏上方与圆角边界外
+        Vec2 contentClipMin, contentClipMax;
+        GetWindowContentClipRect(contentClipMin, contentClipMax);
+        PushClipRect(contentClipMin, contentClipMax);
 
         SetCursorPosY(GetCursorPosY() - g_Ctx.ScrollY);
 
@@ -5599,6 +5815,7 @@ namespace Shadow {
         g_Ctx.BackupLineStartY = g_Ctx.LineStartY;
         g_Ctx.BackupLineMaxY = g_Ctx.LineMaxY;
         g_Ctx.BackupSameLineActive = g_Ctx.SameLineActive;
+        g_Ctx.BackupWindowRounding = g_Ctx.CurrentWindowRounding;
 
         g_Ctx.BackupClippingEnabled = g_Ctx.ClippingEnabled;
         g_Ctx.BackupClipMin = g_Ctx.ClipMin;
@@ -5618,9 +5835,12 @@ namespace Shadow {
         GetWindowDrawList()->AddRect({ g_Ctx.WindowPos.x - g_Ctx.Style.PopupBorderInset, g_Ctx.WindowPos.y - g_Ctx.Style.PopupBorderInset }, { bgSize.x + g_Ctx.Style.PopupFillInset, bgSize.y + g_Ctx.Style.PopupFillInset }, GetColor(GuiCol_PopupBorder), 1.0f, g_Ctx.Style.PopupRounding);
         GetWindowDrawList()->AddRectFilled(g_Ctx.WindowPos, bgSize, GetColor(GuiCol_PopupBg), g_Ctx.Style.PopupRounding);
 
+        const float effectivePopupRounding = CalcEffectiveRounding(g_Ctx.Style.PopupRounding, bgSize);
+        const float safePad = CalcRoundedCornerSafePadding(effectivePopupRounding);
+        g_Ctx.CurrentWindowRounding = effectivePopupRounding;
         g_Ctx.WindowSize = bgSize;
         g_Ctx.IndentX = 0.f;
-        SetCursorScreenPos({ g_Ctx.WindowPos.x + g_Ctx.Style.WindowPadding.x + g_Ctx.IndentX, g_Ctx.WindowPos.y + g_Ctx.Style.WindowPadding.y });
+        SetCursorScreenPos({ g_Ctx.WindowPos.x + GetEffectiveWindowPaddingX() + g_Ctx.IndentX, g_Ctx.WindowPos.y + GetEffectiveWindowPaddingY() });
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
         g_Ctx.LineStartY = g_Ctx.Cursor.y;
         g_Ctx.LineMaxY = g_Ctx.Cursor.y;
@@ -5629,7 +5849,7 @@ namespace Shadow {
         g_Ctx.IsScrollApplied = false;
         g_Ctx.CurrentWindowFlags = ShadowWindowFlags_NoResize | ShadowWindowFlags_NoMove | ShadowWindowFlags_NoScrollbar;
 
-        PushClipRect(g_Ctx.WindowPos, { g_Ctx.WindowPos.x + bgSize.x, g_Ctx.WindowPos.y + bgSize.y });
+        PushClipRect({ g_Ctx.WindowPos.x + safePad, g_Ctx.WindowPos.y + safePad }, { std::max(g_Ctx.WindowPos.x + safePad, g_Ctx.WindowPos.x + bgSize.x - safePad), std::max(g_Ctx.WindowPos.y + safePad, g_Ctx.WindowPos.y + bgSize.y - safePad) });
         g_Ctx.CurrentTooltipSize = { 0.f, 0.f };
     }
 
@@ -5652,6 +5872,7 @@ namespace Shadow {
         g_Ctx.LineStartY = g_Ctx.BackupLineStartY;
         g_Ctx.LineMaxY = g_Ctx.BackupLineMaxY;
         g_Ctx.SameLineActive = g_Ctx.BackupSameLineActive;
+        g_Ctx.CurrentWindowRounding = g_Ctx.BackupWindowRounding;
 
         g_Ctx.ClippingEnabled = g_Ctx.BackupClippingEnabled;
         g_Ctx.ClipMin = g_Ctx.BackupClipMin;
@@ -5716,35 +5937,35 @@ namespace Shadow {
         g_Ctx.CurrentScrollbarWidth = 0.f;
 
         if (!noScrollbar && maxScroll > 0.f) {
-            g_Ctx.CurrentScrollbarWidth = g_Ctx.Style.ScrollbarSize;
+            Vec2 trackPos, trackSize;
+            GetWindowScrollbarTrackRect(g_Ctx.WindowPos, g_Ctx.WindowSize, g_Ctx.ContentStartY, g_Ctx.CurrentWindowRounding, trackPos, trackSize);
 
-            float scrollbarWidth = g_Ctx.Style.ScrollbarSize;
-            float scrollbarMarginRight = g_Ctx.Style.ScrollbarMargin;
-            Vec2 trackPos = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - scrollbarWidth - scrollbarMarginRight, g_Ctx.ContentStartY };
-            Vec2 trackSize = { scrollbarWidth, viewHeight };
+            if (trackSize.y > 0.f) {
+                g_Ctx.CurrentScrollbarWidth = g_Ctx.Style.ScrollbarSize;
 
-            GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), g_Ctx.Style.ScrollbarRounding);
+                GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), g_Ctx.Style.ScrollbarRounding);
 
-            float thumbHeight = std::max(g_Ctx.Style.ScrollbarThumbMinSize, (viewHeight / g_Ctx.ContentHeight) * trackSize.y);
-            float thumbY = trackPos.y + (g_Ctx.ScrollY / maxScroll) * (trackSize.y - thumbHeight);
-            Vec2 thumbPos = { trackPos.x, thumbY };
-            Vec2 thumbSize = { scrollbarWidth, thumbHeight };
+                float thumbHeight = std::min(trackSize.y, std::max(g_Ctx.Style.ScrollbarThumbMinSize, (viewHeight / g_Ctx.ContentHeight) * trackSize.y));
+                float thumbY = trackPos.y + (g_Ctx.ScrollY / maxScroll) * (trackSize.y - thumbHeight);
+                Vec2 thumbPos = { trackPos.x, thumbY };
+                Vec2 thumbSize = { trackSize.x, thumbHeight };
 
-            bool hoveringThumb = !g_Ctx.IsHoveringResize && !g_Ctx.IsResizing && IsMouseHoveringRaw(thumbPos, thumbSize);
-            Color thumbColor = g_Ctx.IsDraggingScrollbar ? GetColor(GuiCol_SliderGrab) : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
-            GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, g_Ctx.Style.ScrollbarRounding);
+                bool hoveringThumb = !g_Ctx.IsHoveringResize && !g_Ctx.IsResizing && IsMouseHoveringRaw(thumbPos, thumbSize);
+                Color thumbColor = g_Ctx.IsDraggingScrollbar ? GetColor(GuiCol_SliderGrab) : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
+                GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, g_Ctx.Style.ScrollbarRounding);
+            }
         }
 
         if (!noResize) {
-            float triSize = g_Ctx.Style.ResizeGripSize;
-            float x = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - triSize;
-            float y = g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - triSize;
+            float effectiveGripSize = CalcEffectiveResizeGripSize(g_Ctx.Style.ResizeGripSize, g_Ctx.CurrentWindowRounding, g_Ctx.WindowSize);
+            float x = g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - effectiveGripSize;
+            float y = g_Ctx.WindowPos.y + g_Ctx.WindowSize.y - effectiveGripSize;
 
             Color triColor = g_Ctx.IsResizing
                 ? GetColor(GuiCol_ResizeGripActive)
                 : (g_Ctx.IsHoveringResize ? GetColor(GuiCol_ResizeGripHovered) : GetColor(GuiCol_ResizeGrip));
 
-            DrawResizeGripFilled(GetWindowDrawList(), { x, y }, g_Ctx.WindowSize, triSize, g_Ctx.Style.WindowRounding, triColor);
+            DrawResizeGripFilled(GetWindowDrawList(), { x, y }, g_Ctx.WindowSize, effectiveGripSize, g_Ctx.Style.WindowRounding, triColor);
         }
 
         if (!g_Ctx.MouseDown) g_Ctx.IsResizing = false;
@@ -5793,7 +6014,7 @@ namespace Shadow {
         bool noScrollbar = (flags & ShadowTabBarFlags_NoScrollbar) != 0;
 
         float prevContentWidth = g_Ctx.TabBarContentWidth;
-        float viewWidth = g_Ctx.WindowSize.x - (g_Ctx.Style.WindowPadding.x * 2.f);
+        float viewWidth = g_Ctx.WindowSize.x - (GetEffectiveWindowPaddingX() * 2.f);
         g_Ctx.TabBarViewWidth = viewWidth;
         bool needsScrollbar = fittingScroll && !noScrollbar && (prevContentWidth > viewWidth);
         g_Ctx.TabBarNeedsScrollbar = needsScrollbar;
@@ -5827,16 +6048,15 @@ namespace Shadow {
         float scrollbarReserve = needsScrollbar ? (g_Ctx.Style.ScrollbarSize + g_Ctx.Style.TabBarScrollbarReserve) : 0.f;
         SetCursorPosY(GetCursorPosY() + scrollbarReserve);
 
-        GetWindowDrawList()->AddRectFilled({ g_Ctx.WindowPos.x, g_Ctx.Cursor.y }, { g_Ctx.WindowSize.x, g_Ctx.Style.TabBarSeparatorHeight }, GetColor(GuiCol_Separator));
+        DrawRectFilledClippedToRoundedRect(GetWindowDrawList(), { g_Ctx.WindowPos.x, g_Ctx.Cursor.y }, { g_Ctx.WindowSize.x, g_Ctx.Style.TabBarSeparatorHeight }, g_Ctx.WindowPos, g_Ctx.WindowSize, g_Ctx.CurrentWindowRounding, GetColor(GuiCol_Separator));
         SetCursorPosY(GetCursorPosY() + g_Ctx.Style.TabBarSeparatorHeight + g_Ctx.Style.WindowPadding.y);
 
         g_Ctx.ContentStartY = g_Ctx.Cursor.y;
 
         // 压入 TabBar 专属的内容剪裁框，阻断内部控件越界
-        PushClipRect(
-            { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
-            { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
-        );
+        Vec2 contentClipMin, contentClipMax;
+        GetWindowContentClipRect(contentClipMin, contentClipMax);
+        PushClipRect(contentClipMin, contentClipMax);
 
         // 重新应用滚动，使 TabBar 内部的子控件开始滚动
         SetCursorPosY(GetCursorPosY() - g_Ctx.ScrollY);
@@ -6146,18 +6366,15 @@ namespace Shadow {
         }
 
         // Header 画完了，恢复压入 BeginTabBar 的内容剪裁框
-        PushClipRect(
-            { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
-            { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
-        );
+        Vec2 tabBarClipMin, tabBarClipMax;
+        GetWindowContentClipRect(tabBarClipMin, tabBarClipMax);
+        PushClipRect(tabBarClipMin, tabBarClipMax);
 
         if (isActive) {
             float activeScrollbarWidth = g_Ctx.CurrentScrollbarWidth;
-
-            PushClipRect(
-                { g_Ctx.WindowPos.x, g_Ctx.ContentStartY },
-                { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - activeScrollbarWidth, g_Ctx.WindowPos.y + g_Ctx.WindowSize.y }
-            );
+            Vec2 tabItemClipMin, tabItemClipMax;
+            GetWindowContentClipRect(tabItemClipMin, tabItemClipMax, activeScrollbarWidth);
+            PushClipRect(tabItemClipMin, tabItemClipMax);
         }
 
         return isActive;
@@ -6352,8 +6569,8 @@ namespace Shadow {
 
                 SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
             }
-            g_Ctx.LastItemMaxX = g_Ctx.WindowPos.x + boxWidth;
-            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.WindowPos.x + boxWidth;
+            g_Ctx.LastItemMaxX = g_Ctx.Cursor.x + boxWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x + boxWidth;
         }
         EndPopup();
         PopStyleVar();
@@ -7003,6 +7220,12 @@ namespace Shadow {
                 float hexBoxHeight = std::max(g_Ctx.Style.ColorPickerHexBoxMinHeight, g_Ctx.ItemHeight + g_Ctx.Style.ColorPickerHexBoxExtraHeight);
                 float popupWidth = padding * 2.f + svSize + spacing * 2.f + hueWidth + alphaWidth;
                 float popupHeight = padding * 2.f + svSize + spacing + hexBoxHeight;
+                float safePad = CalcRoundedCornerSafePadding(CalcEffectiveRounding(g_Ctx.Style.PopupRounding, { popupWidth, popupHeight }));
+                if (safePad > padding) {
+                    float extra = (safePad - padding) * 2.f;
+                    popupWidth += extra;
+                    popupHeight += extra;
+                }
 
                 SetNextWindowPos({ boxPos.x + boxSize.x + g_Ctx.Style.ItemSpacing.x, boxPos.y + itemHeight + g_Ctx.Style.PopupHeightExtra });
                 SetNextWindowSize({ popupWidth, popupHeight });
@@ -7049,7 +7272,8 @@ namespace Shadow {
         PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
 
         if (BeginPopup("##ColorPickerPopup")) {
-            float padding = g_Ctx.Style.CPPadding;
+            float safePad = CalcRoundedCornerSafePadding(g_Ctx.CurrentWindowRounding);
+            float padding = std::max(g_Ctx.Style.CPPadding, safePad);
             float svSize = g_Ctx.Style.CPSVSize;
             float hueWidth = g_Ctx.Style.CPHueWidth;
             float alphaWidth = g_Ctx.Style.CPAlphaWidth;
@@ -7183,9 +7407,9 @@ namespace Shadow {
                 GetWindowDrawList()->AddRect({ cursorAlpha.x + g_Ctx.Style.SliderFocusBorderThickness, cursorAlpha.y + g_Ctx.Style.SliderFocusBorderThickness }, { alphaWidth + g_Ctx.Style.ColorPickerCursorCenterSize - g_Ctx.Style.SliderFocusBorderThickness * 2.f, g_Ctx.Style.ColorPickerCursorCenterSize - g_Ctx.Style.SliderFocusBorderThickness * 2.f }, GetColor(GuiCol_ColorPickerLight));
             }
 
-            SetCursorPosY(GetCursorPosY() + popupHeight);
-            g_Ctx.LastItemMaxX = g_Ctx.WindowPos.x + popupWidth;
-            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.WindowPos.x + popupWidth;
+            SetCursorScreenPos({ g_Ctx.Cursor.x, popupPos.y + popupHeight - safePad });
+            g_Ctx.LastItemMaxX = popupPos.x + popupWidth - safePad;
+            g_Ctx.PopupStack.back().PopupMaxX = popupPos.x + popupWidth - safePad;
         }
         EndPopup();
         PopStyleVar();
@@ -7394,8 +7618,8 @@ namespace Shadow {
 
                 SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
             }
-            g_Ctx.LastItemMaxX = g_Ctx.WindowPos.x + g_Ctx.Style.HotkeyModePopupWidth;
-            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.WindowPos.x + g_Ctx.Style.HotkeyModePopupWidth;
+            g_Ctx.LastItemMaxX = g_Ctx.Cursor.x + g_Ctx.Style.HotkeyModePopupWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x + g_Ctx.Style.HotkeyModePopupWidth;
         }
         EndPopup();
         PopStyleVar();
