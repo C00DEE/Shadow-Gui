@@ -5364,6 +5364,21 @@ namespace Shadow {
         g_Ctx.FrameCount++;
         g_Ctx.MouseCursor = ShadowMouseCursor_Arrow;
 
+        if (!g_Ctx.MouseDown) {
+            g_Ctx.IsDragging = false;
+            g_Ctx.IsResizing = false;
+            g_Ctx.IsDraggingScrollbar = false;
+            g_Ctx.DraggingSliderId = 0;
+            g_Ctx.DraggingTabId = 0;
+            g_Ctx.DraggingTabBarId = 0;
+            g_Ctx.DraggingTabDisplayInfo.id = 0;
+            g_Ctx.DraggingTabBarScrollId = 0;
+            g_Ctx.DraggingListBoxScrollId = 0;
+            g_Ctx.IsDraggingSV = false;
+            g_Ctx.IsDraggingHue = false;
+            g_Ctx.IsDraggingAlpha = false;
+        }
+
         g_Ctx.ActiveIdPreviousFrame = g_Ctx.ActiveId;
         if (!g_Ctx.MouseDown && !g_Ctx.RightMouseDown && !g_Ctx.MiddleMouseDown && g_Ctx.ActiveInputId == 0 && g_Ctx.AssigningHotkey == nullptr && g_Ctx.DraggingSliderId == 0) {
             g_Ctx.ActiveId = 0;
@@ -5399,6 +5414,11 @@ namespace Shadow {
 
         for (auto& pair : g_Ctx.Windows) {
             pair.second.DrawList.Clear();
+            if (!g_Ctx.MouseDown || (g_Ctx.FrameCount - pair.second.LastAccessedFrame > 1)) {
+                pair.second.IsDragging = false;
+                pair.second.IsResizing = false;
+                pair.second.IsDraggingScrollbar = false;
+            }
         }
         g_Ctx.TooltipDrawList.Clear();
         g_Ctx.BackgroundDrawList.Clear();
@@ -5487,6 +5507,7 @@ namespace Shadow {
         ParseLabel(name, display, id);
 
         auto& win = g_Ctx.Windows[id];
+        bool isReopening = (win.Id != 0) && (g_Ctx.FrameCount - win.LastAccessedFrame > 1);
         if (win.Id == 0) {
             win.Id = id;
             win.Name = std::string(display);
@@ -5494,6 +5515,14 @@ namespace Shadow {
             win.Pos = g_Ctx.WindowPos;
             win.Size = g_Ctx.WindowSize;
             win.CurrentWindowFlags = flags;
+        }
+        else if (isReopening) {
+            auto it = std::find(g_Ctx.WindowDisplayOrder.begin(), g_Ctx.WindowDisplayOrder.end(), id);
+            if (it != g_Ctx.WindowDisplayOrder.end()) {
+                g_Ctx.WindowDisplayOrder.erase(it);
+                g_Ctx.WindowDisplayOrder.push_back(id);
+            }
+            g_Ctx.FocusedWindowId = id;
         }
         win.LastAccessedFrame = g_Ctx.FrameCount;
         g_Ctx.CurrentWindow = &win;
@@ -5597,7 +5626,7 @@ namespace Shadow {
         bool isOtherDragging = (g_Ctx.DraggingSliderId != 0) || g_Ctx.IsDraggingSV || g_Ctx.IsDraggingHue || g_Ctx.IsDraggingAlpha || g_Ctx.DraggingTabId != 0 || g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0;
 
         for (const auto& pair : g_Ctx.Windows) {
-            if (pair.first != id) {
+            if (pair.first != id && (g_Ctx.FrameCount - pair.second.LastAccessedFrame <= 1)) {
                 if (pair.second.IsDragging || pair.second.IsResizing || pair.second.IsDraggingScrollbar) {
                     isOtherDragging = true;
                     break;
@@ -6693,6 +6722,7 @@ namespace Shadow {
         }
 
         if (hovered && g_Ctx.MouseClicked) {
+            g_Ctx.IsDragging = false;
             *value = !(*value);
         }
 
@@ -6746,7 +6776,7 @@ namespace Shadow {
 
         bool hovered = !disabled && IsMouseHovering(pos, interactSize);
         if (hovered && g_Ctx.MouseDown) { g_Ctx.ActiveId = id; }
-        if (hovered && g_Ctx.MouseClicked) { *value = !(*value); }
+        if (hovered && g_Ctx.MouseClicked) { g_Ctx.IsDragging = false; *value = !(*value); }
 
         Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
         GetWindowDrawList()->AddText({ pos.x, pos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, display);
@@ -6806,8 +6836,11 @@ namespace Shadow {
         if (hovered && g_Ctx.MouseDown) { g_Ctx.ActiveId = id; }
         bool clicked = hovered && g_Ctx.MouseClicked;
 
-        if (clicked && p_selected) {
-            *p_selected = !*p_selected;
+        if (clicked) {
+            g_Ctx.IsDragging = false;
+            if (p_selected) {
+                *p_selected = !*p_selected;
+            }
         }
 
         bool selected = p_selected ? *p_selected : false;
@@ -7003,6 +7036,9 @@ namespace Shadow {
         if (hovered && g_Ctx.MouseDown) {
             g_Ctx.ActiveId = id;
         }
+        if (clicked) {
+            g_Ctx.IsDragging = false;
+        }
 
         Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_ButtonHovered) : GetColor(GuiCol_Button));
         Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
@@ -7053,6 +7089,9 @@ namespace Shadow {
 
         if (hovered && g_Ctx.MouseDown) {
             g_Ctx.ActiveId = id;
+        }
+        if (clicked) {
+            g_Ctx.IsDragging = false;
         }
 
         Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_ButtonHovered) : GetColor(GuiCol_Button));
