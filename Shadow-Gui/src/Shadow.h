@@ -3250,11 +3250,6 @@ namespace Shadow {
     inline void ShadowDrawList::AddText(Vec2 pos, Color color, std::string_view text) {
         if (text.empty()) return;
 
-        if (!g_Ctx.TextPixelSnapStack.empty() && g_Ctx.TextPixelSnapStack.back()) {
-            pos.x = std::round(pos.x);
-            pos.y = std::round(pos.y);
-        }
-
         ShadowFont font = g_Ctx.DefaultFont;
         float scaleVal = 1.0f;
         bool noSDF = false;
@@ -3265,30 +3260,6 @@ namespace Shadow {
         }
         if (!font) return;
 
-        Vec2 clippedPos = pos;
-        std::string drawText;
-        Vec2 textSize{ 0.f, 0.f };
-
-        if (g_Ctx.BackendSupportsTextPixelClipping) {
-            if (g_Ctx.ClippingEnabled && (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y ||
-                pos.x > g_Ctx.ClipMax.x || pos.y < g_Ctx.ClipMin.y || pos.y >= g_Ctx.ClipMax.y)) {
-                return;
-            }
-            textSize = MeasureTextSize(text);
-            if (g_Ctx.ClippingEnabled && (textSize.x > 0.f || textSize.y > 0.f)) {
-                if (pos.x + textSize.x < g_Ctx.ClipMin.x || pos.x > g_Ctx.ClipMax.x ||
-                    pos.y + textSize.y < g_Ctx.ClipMin.y || pos.y > g_Ctx.ClipMax.y) {
-                    return;
-                }
-            }
-            drawText.assign(text);
-        }
-        else {
-            bool shouldDraw = true;
-            drawText = ClipTextStringEx(text, pos, clippedPos, shouldDraw, font, scaleVal, noSDF, &textSize);
-            if (!shouldDraw || drawText.empty()) return;
-        }
-
         bool outline = false;
         Color outlineColor = GetColor(GuiCol_TextOutline);
         if (!g_Ctx.TextOutlineStack.empty()) {
@@ -3296,7 +3267,7 @@ namespace Shadow {
             outlineColor = g_Ctx.TextOutlineStack.back().OutlineColor;
         }
 
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, std::move(drawText), font, scaleVal, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, GetColor(GuiCol_TextShadow), outlineColor, outline, noSDF, ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
+        AddText(font, scaleVal, GetColor(GuiCol_TextShadow), outlineColor, pos, color, text, outline, noSDF);
     }
 
     inline void ShadowDrawList::AddText(ShadowFont font, float fontScale, Color shadowColor, Color outlineColor, Vec2 pos, Color color, std::string_view text, bool outline, bool noSDF) {
@@ -3312,22 +3283,37 @@ namespace Shadow {
         Vec2 textSize{ 0.f, 0.f };
 
         if (g_Ctx.BackendSupportsTextPixelClipping) {
-            if (g_Ctx.ClippingEnabled && (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y ||
-                pos.x > g_Ctx.ClipMax.x || pos.y < g_Ctx.ClipMin.y || pos.y >= g_Ctx.ClipMax.y)) {
-                return;
-            }
-            if (g_Ctx.TextSizeFn) {
-                textSize = g_Ctx.TextSizeFn(font, fontScale, noSDF, text);
-            }
-            else {
-                textSize = MeasureTextSize(text);
-            }
-
-            if (g_Ctx.ClippingEnabled && (textSize.x > 0.f || textSize.y > 0.f)) {
-                if (pos.x + textSize.x < g_Ctx.ClipMin.x || pos.x > g_Ctx.ClipMax.x ||
-                    pos.y + textSize.y < g_Ctx.ClipMin.y || pos.y > g_Ctx.ClipMax.y) {
+            if (g_Ctx.ClippingEnabled) {
+                if (g_Ctx.ClipMin.x >= g_Ctx.ClipMax.x || g_Ctx.ClipMin.y >= g_Ctx.ClipMax.y) {
                     return;
                 }
+
+                float padMinX = (outline && outlineColor.a > 0.0f) ? 1.0f : 0.0f;
+                float padMaxX = padMinX;
+                float padMinY = padMinX;
+                float padMaxY = padMinX;
+                if (shadowColor.a > 0.0f) {
+                    if (g_Ctx.Style.TextShadowOffsetX < 0.0f) padMinX = std::max(padMinX, -g_Ctx.Style.TextShadowOffsetX);
+                    else padMaxX = std::max(padMaxX, g_Ctx.Style.TextShadowOffsetX);
+                    if (g_Ctx.Style.TextShadowOffsetY < 0.0f) padMinY = std::max(padMinY, -g_Ctx.Style.TextShadowOffsetY);
+                    else padMaxY = std::max(padMaxY, g_Ctx.Style.TextShadowOffsetY);
+                }
+
+                if (pos.x - padMinX > g_Ctx.ClipMax.x || pos.y - padMinY >= g_Ctx.ClipMax.y) {
+                    return;
+                }
+
+                if (g_Ctx.TextSizeFn) {
+                    textSize = g_Ctx.TextSizeFn(font, fontScale, noSDF, text);
+                }
+
+                if ((textSize.x > 0.f || textSize.y > 0.f) &&
+                    (pos.x + textSize.x + padMaxX < g_Ctx.ClipMin.x || pos.y + textSize.y + padMaxY < g_Ctx.ClipMin.y)) {
+                    return;
+                }
+            }
+            else if (g_Ctx.TextSizeFn) {
+                textSize = g_Ctx.TextSizeFn(font, fontScale, noSDF, text);
             }
             drawText.assign(text);
         }
