@@ -2873,67 +2873,48 @@ namespace Shadow {
             return std::string(text);
         }
 
-        std::wstring wstr = ToWString(text);
-        if (wstr.empty()) {
-            shouldDraw = false;
-            return "";
-        }
-
+        size_t startByte = 0;
         if (pos.x < g_Ctx.ClipMin.x) {
-            size_t lo = 1, hi = wstr.size();
-            size_t startIdx = wstr.size();
-            float startOffsetX = 0.f;
-            while (lo <= hi) {
-                size_t mid = lo + (hi - lo) / 2;
-                float w = MeasureFn(ToUTF8(std::wstring_view(wstr.data(), mid))).x;
-                if (pos.x + w >= g_Ctx.ClipMin.x) {
-                    startIdx = mid;
-                    startOffsetX = w;
-                    hi = mid - 1;
-                }
-                else {
-                    lo = mid + 1;
-                }
-            }
-            if (startIdx >= wstr.size()) {
+            float needSkipW = g_Ctx.ClipMin.x - pos.x;
+            startByte = FindUtf8PrefixEndByWidth(text, 0, needSkipW, MeasureFn);
+            if (startByte >= text.size()) {
                 shouldDraw = false;
                 return "";
             }
+            float startOffsetX = MeasureFn(text.substr(0, startByte)).x;
             outPos.x = pos.x + startOffsetX;
-            wstr.erase(0, startIdx);
         }
 
-        std::string result = ToUTF8(wstr);
-        Vec2 currSize = MeasureFn(result);
+        std::string_view remaining = text.substr(startByte);
+        Vec2 currSize = (startByte == 0) ? fullSize : MeasureFn(remaining);
         if (outPos.x + currSize.x > g_Ctx.ClipMax.x) {
-            size_t lo = 1, hi = wstr.size();
-            size_t bestLen = 0;
-            std::string bestStr;
-            Vec2 bestSize{ 0.f, 0.f };
-            while (lo <= hi) {
-                size_t mid = lo + (hi - lo) / 2;
-                std::string candidate = ToUTF8(std::wstring_view(wstr.data(), mid));
-                Vec2 candSize = MeasureFn(candidate);
-                if (outPos.x + candSize.x <= g_Ctx.ClipMax.x) {
-                    bestLen = mid;
-                    bestStr = std::move(candidate);
-                    bestSize = candSize;
-                    lo = mid + 1;
-                }
-                else {
-                    hi = mid - 1;
-                }
-            }
-            if (bestLen == 0) {
+            float availWidth = g_Ctx.ClipMax.x - outPos.x;
+            if (availWidth <= 0.0f) {
                 shouldDraw = false;
                 return "";
             }
-            if (outTextSize) *outTextSize = bestSize;
-            return bestStr;
+            size_t endByte = FindUtf8PrefixEndByWidth(remaining, 0, availWidth, MeasureFn);
+            std::string_view sliced = remaining.substr(0, endByte);
+            Vec2 slicedSize = MeasureFn(sliced);
+            if (slicedSize.x > availWidth && endByte > 0) {
+                size_t prevEnd = static_cast<size_t>(Utf8PrevCharPos(sliced, static_cast<int>(endByte)));
+                if (prevEnd == 0) {
+                    shouldDraw = false;
+                    return "";
+                }
+                sliced = remaining.substr(0, prevEnd);
+                slicedSize = MeasureFn(sliced);
+            }
+            if (sliced.empty()) {
+                shouldDraw = false;
+                return "";
+            }
+            if (outTextSize) *outTextSize = slicedSize;
+            return std::string(sliced);
         }
 
         if (outTextSize) *outTextSize = currSize;
-        return result;
+        return std::string(remaining);
     }
 
     inline std::string ClipTextString(std::string_view text, Vec2 pos, Vec2& outPos, bool& shouldDraw) {
@@ -4919,19 +4900,22 @@ namespace Shadow {
         if (size_arg.x > 0.f) maxLineWidth = size_arg.x;
         if (maxLineWidth <= 1.0f) maxLineWidth = 1.0f;
 
-        std::wstring wtext = ToWString(text);
         float startY = g_Ctx.Cursor.y;
         float maxLineX = g_Ctx.Cursor.x;
 
-        std::wstring currentLine;
+        size_t lineStart = 0;
+        size_t lineEnd = 0;
         float currentLineWidth = 0.f;
 
-        auto FlushLine = [&](bool addSpacing) {
-            if (!currentLine.empty()) {
-                std::string utf8Line = ToUTF8(currentLine);
+        auto MeasureSliceFn = [](std::string_view sv) -> Vec2 {
+            return MeasureTextSize(sv);
+            };
 
+        auto FlushLine = [&](bool addSpacing) {
+            if (lineEnd > lineStart) {
+                std::string_view lineView = text.substr(lineStart, lineEnd - lineStart);
                 if (IsRectVisible(g_Ctx.Cursor, { currentLineWidth, g_Ctx.ItemHeight })) {
-                    GetWindowDrawList()->AddText({ g_Ctx.Cursor.x, g_Ctx.Cursor.y + g_Ctx.Style.FramePadding.y }, drawColor, utf8Line);
+                    GetWindowDrawList()->AddText({ g_Ctx.Cursor.x, g_Ctx.Cursor.y + g_Ctx.Style.FramePadding.y }, drawColor, lineView);
                 }
                 maxLineX = std::max(maxLineX, g_Ctx.Cursor.x + currentLineWidth);
             }
@@ -4939,77 +4923,110 @@ namespace Shadow {
                 SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
                 SetCursorPosX(g_Ctx.IndentX);
             }
-            currentLine.clear();
+            lineStart = lineEnd;
             currentLineWidth = 0.f;
             };
 
         size_t i = 0;
-        size_t len = wtext.length();
+        const size_t len = text.size();
 
         while (i < len) {
-            if (wtext[i] == L'\n') {
+            if (text[i] == '\n') {
                 FlushLine(true);
                 i++;
+                lineStart = i;
+                lineEnd = i;
                 continue;
             }
 
             size_t wordStart = i;
-            bool isSpace = (wtext[i] == L' ');
+            bool isSpace = (text[i] == ' ');
             if (isSpace) {
-                while (i < len && wtext[i] == L' ') {
+                while (i < len && text[i] == ' ') {
                     i++;
                 }
             }
             else {
-                while (i < len && wtext[i] != L' ' && wtext[i] != L'\n') {
+                while (i < len && text[i] != ' ' && text[i] != '\n') {
                     i++;
                 }
             }
 
-            std::wstring_view token(wtext.data() + wordStart, i - wordStart);
+            std::string_view token = text.substr(wordStart, i - wordStart);
             float tokenWidth = MeasureTextSize(token).x;
 
             if (isSpace) {
                 if (currentLineWidth + tokenWidth <= maxLineWidth) {
-                    currentLine += token;
+                    lineEnd = i;
                     currentLineWidth += tokenWidth;
                 }
                 else {
                     FlushLine(true);
+                    lineStart = i;
+                    lineEnd = i;
                 }
             }
             else {
                 if (currentLineWidth + tokenWidth <= maxLineWidth) {
-                    currentLine += token;
+                    lineEnd = i;
                     currentLineWidth += tokenWidth;
                 }
-                else if (currentLineWidth > 0.f) {
-                    FlushLine(true);
+                else {
+                    if (lineEnd > lineStart) {
+                        FlushLine(true);
+                        lineStart = wordStart;
+                        lineEnd = wordStart;
+                    }
+
                     if (tokenWidth <= maxLineWidth) {
-                        currentLine = token;
+                        lineEnd = i;
                         currentLineWidth = tokenWidth;
                     }
                     else {
-                        for (wchar_t ch : token) {
-                            float chWidth = MeasureCharWidth(ch);
-                            if (currentLineWidth + chWidth > maxLineWidth && currentLineWidth > 0.f) FlushLine(true);
-                            currentLine += ch;
-                            currentLineWidth += chWidth;
+                        size_t pos = wordStart;
+                        float remWidth = tokenWidth;
+                        while (pos < i) {
+                            std::string_view rem = text.substr(pos, i - pos);
+                            if (pos > wordStart) {
+                                remWidth = MeasureTextSize(rem).x;
+                            }
+                            if (remWidth <= maxLineWidth) {
+                                lineStart = pos;
+                                lineEnd = i;
+                                currentLineWidth = remWidth;
+                                break;
+                            }
+
+                            size_t relEnd = FindUtf8PrefixEndByWidth(rem, 0, maxLineWidth, MeasureSliceFn);
+                            float sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
+                            if (sliceWidth > maxLineWidth && relEnd > 0) {
+                                size_t prevEnd = static_cast<size_t>(Utf8PrevCharPos(rem, static_cast<int>(relEnd)));
+                                if (prevEnd > 0) {
+                                    relEnd = prevEnd;
+                                    sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
+                                }
+                            }
+                            if (relEnd == 0) {
+                                relEnd = static_cast<size_t>(Utf8NextCharPos(rem, 0));
+                                sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
+                            }
+
+                            lineStart = pos;
+                            lineEnd = pos + relEnd;
+                            currentLineWidth = sliceWidth;
+                            pos = lineEnd;
+                            if (pos < i) {
+                                FlushLine(true);
+                                lineStart = pos;
+                                lineEnd = pos;
+                            }
                         }
-                    }
-                }
-                else {
-                    for (wchar_t ch : token) {
-                        float chWidth = MeasureCharWidth(ch);
-                        if (currentLineWidth + chWidth > maxLineWidth && currentLineWidth > 0.f) FlushLine(true);
-                        currentLine += ch;
-                        currentLineWidth += chWidth;
                     }
                 }
             }
         }
 
-        if (!currentLine.empty()) {
+        if (lineEnd > lineStart) {
             FlushLine(false);
             SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight + g_Ctx.Style.ItemSpacing.y);
         }
