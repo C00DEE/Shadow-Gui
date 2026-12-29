@@ -1362,58 +1362,58 @@ namespace Shadow {
     inline void StyleColorsGrey() {
         auto& colors = g_Ctx.Style.Colors;
 
-        colors[GuiCol_WindowBg] = { 0.006f, 0.006f, 0.006f, 0.720f };
-        colors[GuiCol_PopupBg] = { 0.008f, 0.008f, 0.008f, 0.900f };
-        colors[GuiCol_TitleBarBg] = { 0.004f, 0.004f, 0.004f, 0.900f };
+        colors[GuiCol_WindowBg] = { 0.004f, 0.004f, 0.005f, 0.780f };
+        colors[GuiCol_PopupBg] = { 0.007f, 0.007f, 0.008f, 0.940f };
+        colors[GuiCol_TitleBarBg] = { 0.002f, 0.002f, 0.002f, 0.600f };
 
-        colors[GuiCol_Text] = { 0.700f, 0.700f, 0.700f, 1.000f };
-        colors[GuiCol_TextHighlight] = { 0.700f, 0.700f, 0.700f, 0.850f };
-        colors[GuiCol_TextDisabled] = { 0.150f, 0.150f, 0.150f, 1.000f };
+        colors[GuiCol_Text] = { 0.766f, 0.766f, 0.797f, 1.000f };
+        colors[GuiCol_TextHighlight] = { 0.957f, 0.957f, 0.974f, 1.000f };
+        colors[GuiCol_TextDisabled] = { 0.180f, 0.180f, 0.205f, 1.000f };
 
-        colors[GuiCol_FrameBg] = { 0.008f, 0.008f, 0.008f, 0.800f };
-        colors[GuiCol_FrameBgHovered] = { 0.020f, 0.020f, 0.020f, 0.900f };
+        colors[GuiCol_FrameBg] = { 0.015f, 0.015f, 0.019f, 0.740f };
+        colors[GuiCol_FrameBgHovered] = { 0.030f, 0.030f, 0.038f, 0.850f };
 
-        colors[GuiCol_Button] = { 0.010f, 0.010f, 0.010f, 0.800f };
-        colors[GuiCol_ButtonHovered] = { 0.700f, 0.700f, 0.700f, 0.850f };
+        colors[GuiCol_Button] = { 0.025f, 0.025f, 0.033f, 0.840f };
+        colors[GuiCol_ButtonHovered] = { 0.048f, 0.048f, 0.062f, 0.920f };
 
-        colors[GuiCol_Tab] = { 0.006f, 0.006f, 0.006f, 0.850f };
-        colors[GuiCol_TabHovered] = { 0.040f, 0.040f, 0.040f, 1.000f };
-        colors[GuiCol_TabActive] = { 0.700f, 0.700f, 0.700f, 0.850f };
+        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_TabHovered] = { 0.066f, 0.066f, 0.084f, 0.940f };
+        colors[GuiCol_TabActive] = { 0.040f, 0.040f, 0.051f, 0.900f };
 
-        colors[GuiCol_SliderGrab] = { 0.080f, 0.080f, 0.080f, 1.000f };
-        colors[GuiCol_SliderKnob] = { 0.700f, 0.700f, 0.700f, 1.000f };
+        colors[GuiCol_SliderGrab] = { 0.122f, 0.122f, 0.148f, 1.000f };
+        colors[GuiCol_SliderKnob] = { 0.891f, 0.891f, 0.916f, 1.000f };
 
-        colors[GuiCol_CheckMark] = { 0.700f, 0.700f, 0.700f, 0.900f };
-        colors[GuiCol_ActiveIndicator] = { 0.080f, 0.080f, 0.080f, 1.000f };
-        colors[GuiCol_InactiveIndicator] = { 0.020f, 0.020f, 0.020f, 1.000f };
+        colors[GuiCol_CheckMark] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_ActiveIndicator] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_InactiveIndicator] = { 0.017f, 0.017f, 0.022f, 0.850f };
 
-        colors[GuiCol_Border] = { 0.025f, 0.025f, 0.025f, 0.400f };
-        colors[GuiCol_PopupBorder] = { 0.035f, 0.035f, 0.035f, 0.600f };
-        colors[GuiCol_Separator] = { 0.070f, 0.070f, 0.070f, 0.700f };
+        colors[GuiCol_Border] = { 0.062f, 0.062f, 0.078f, 0.700f };
+        colors[GuiCol_PopupBorder] = { 0.112f, 0.112f, 0.139f, 0.850f };
+        colors[GuiCol_Separator] = { 0.028f, 0.028f, 0.036f, 0.750f };
 
-        colors[GuiCol_ResizeGrip] = { 0.010f, 0.010f, 0.010f, 1.000f };
-        colors[GuiCol_ResizeGripActive] = { 0.080f, 0.080f, 0.080f, 1.000f };
-        colors[GuiCol_ResizeGripHovered] = { 0.150f, 0.150f, 0.150f, 1.000f };
+        colors[GuiCol_ResizeGrip] = { 0.030f, 0.030f, 0.038f, 0.600f };
+        colors[GuiCol_ResizeGripActive] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_ResizeGripHovered] = { 0.122f, 0.122f, 0.148f, 0.900f };
 
-        colors[GuiCol_ErrorText] = { 0.900f, 0.080f, 0.080f, 1.000f };
-        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.800f };
+        colors[GuiCol_ErrorText] = { 0.875f, 0.127f, 0.127f, 1.000f };
+        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.700f };
         colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
         colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
         colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
 
         colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-        colors[GuiCol_CheckerboardDark] = { 0.400f, 0.400f, 0.400f, 1.000f };
+        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
         colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
 
-        colors[GuiCol_ControlDisabled] = { 0.006f, 0.006f, 0.006f, 0.500f };
+        colors[GuiCol_ControlDisabled] = { 0.015f, 0.015f, 0.019f, 0.450f };
 
-        colors[GuiCol_SwitchBg] = { 0.020f, 0.020f, 0.020f, 1.000f };
-        colors[GuiCol_SwitchBgHovered] = { 0.040f, 0.040f, 0.040f, 1.000f };
-        colors[GuiCol_SwitchBgActive] = { 0.700f, 0.700f, 0.700f, 0.850f };
-        colors[GuiCol_SwitchBgActiveHovered] = { 0.800f, 0.800f, 0.800f, 0.900f };
-        colors[GuiCol_SwitchKnob] = { 0.010f, 0.010f, 0.010f, 1.000f };
+        colors[GuiCol_SwitchBg] = { 0.015f, 0.015f, 0.019f, 0.850f };
+        colors[GuiCol_SwitchBgHovered] = { 0.030f, 0.030f, 0.038f, 0.920f };
+        colors[GuiCol_SwitchBgActive] = { 0.122f, 0.122f, 0.148f, 1.000f };
+        colors[GuiCol_SwitchBgActiveHovered] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_SwitchKnob] = { 0.891f, 0.891f, 0.916f, 1.000f };
 
-        colors[GuiCol_DropdownActive] = { 0.700f, 0.700f, 0.700f, 0.850f };
+        colors[GuiCol_DropdownActive] = { 0.058f, 0.058f, 0.076f, 0.950f };
 
         colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
     }
