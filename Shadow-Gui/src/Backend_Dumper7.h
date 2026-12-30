@@ -728,6 +728,109 @@ namespace Shadow {
         );
     }
 
+    // 将逐行收集的全覆盖水平跨度按最大面积合并为二维矩形后统一发射，消除 1px 高条带接缝并降低 DrawCall
+    template <typename EmitRectFn>
+    inline void InternalEmitCoalescedSolidRects(
+        std::vector<std::vector<std::pair<int, int>>>& rowSpans,
+        int startY,
+        EmitRectFn&& emitRect)
+    {
+        const int rowCount = static_cast<int>(rowSpans.size());
+        if (rowCount <= 0) return;
+
+        std::vector<int> matchedIdx(static_cast<size_t>(rowCount), -1);
+
+        for (int r0 = 0; r0 < rowCount; ++r0) {
+            while (!rowSpans[static_cast<size_t>(r0)].empty()) {
+                const auto seed = rowSpans[static_cast<size_t>(r0)].front();
+                int curX0 = seed.first;
+                int curX1 = seed.second;
+                if (curX1 <= curX0) {
+                    rowSpans[static_cast<size_t>(r0)].erase(rowSpans[static_cast<size_t>(r0)].begin());
+                    continue;
+                }
+
+                int bestX0 = curX0;
+                int bestX1 = curX1;
+                int bestR1 = r0 + 1;
+                int bestArea = curX1 - curX0;
+                matchedIdx[static_cast<size_t>(r0)] = 0;
+
+                for (int r = r0 + 1; r < rowCount; ++r) {
+                    const auto& spans = rowSpans[static_cast<size_t>(r)];
+                    int bestOverlap = 0;
+                    int bestIdx = -1;
+                    int nextX0 = curX0;
+                    int nextX1 = curX1;
+
+                    for (int sIdx = 0; sIdx < static_cast<int>(spans.size()); ++sIdx) {
+                        const int ix0 = spans[static_cast<size_t>(sIdx)].first;
+                        const int ix1 = spans[static_cast<size_t>(sIdx)].second;
+                        if (ix1 <= curX0) continue;
+                        if (ix0 >= curX1) break;
+                        const int ovX0 = std::max(curX0, ix0);
+                        const int ovX1 = std::min(curX1, ix1);
+                        const int ov = ovX1 - ovX0;
+                        if (ov > bestOverlap) {
+                            bestOverlap = ov;
+                            bestIdx = sIdx;
+                            nextX0 = ovX0;
+                            nextX1 = ovX1;
+                        }
+                    }
+
+                    if (bestIdx < 0 || bestOverlap <= 0) {
+                        break;
+                    }
+
+                    curX0 = nextX0;
+                    curX1 = nextX1;
+                    matchedIdx[static_cast<size_t>(r)] = bestIdx;
+
+                    const int area = (curX1 - curX0) * (r - r0 + 1);
+                    if (area >= bestArea) {
+                        bestArea = area;
+                        bestX0 = curX0;
+                        bestX1 = curX1;
+                        bestR1 = r + 1;
+                    }
+
+                    if ((curX1 - curX0) * (rowCount - r0) <= bestArea) {
+                        break;
+                    }
+                }
+
+                emitRect(
+                    static_cast<float>(bestX0),
+                    static_cast<float>(startY + r0),
+                    static_cast<float>(bestX1 - bestX0),
+                    static_cast<float>(bestR1 - r0)
+                );
+
+                for (int r = r0; r < bestR1; ++r) {
+                    auto& spans = rowSpans[static_cast<size_t>(r)];
+                    const int sIdx = matchedIdx[static_cast<size_t>(r)];
+                    const int a = spans[static_cast<size_t>(sIdx)].first;
+                    const int b = spans[static_cast<size_t>(sIdx)].second;
+
+                    if (a == bestX0 && b == bestX1) {
+                        spans.erase(spans.begin() + sIdx);
+                    }
+                    else if (a == bestX0) {
+                        spans[static_cast<size_t>(sIdx)].first = bestX1;
+                    }
+                    else if (b == bestX1) {
+                        spans[static_cast<size_t>(sIdx)].second = bestX0;
+                    }
+                    else {
+                        spans[static_cast<size_t>(sIdx)].second = bestX0;
+                        spans.insert(spans.begin() + sIdx + 1, { bestX1, b });
+                    }
+                }
+            }
+        }
+    }
+
     // 水平/垂直无旋转直线（支持子像素位置与 <1px 线宽抗锯齿，整像素对齐时仅 1 次调用）
     inline void InternalDrawAxisAlignedLineAA(bool isHorizontal, float startAxis, float endAxis, float fixedCenter, float thickness, Color color, bool clipEnabled, Vec2 clipMin, Vec2 clipMax) {
         if (thickness <= 0.0f) return;
@@ -835,8 +938,10 @@ namespace Shadow {
                 else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
 
                 if (hasRun) {
-                    bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
-                    bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                    bool runFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD);
+                    bool curFull = (cov >= AA_FULL_COVERAGE_THRESHOLD);
+                    bool bothFull = (runFull && curFull);
+                    bool closeCov = (!runFull && !curFull && cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
                     if (bothFull || closeCov) {
                         continue;
                     }
@@ -1079,6 +1184,19 @@ namespace Shadow {
         }
         if (startY >= endY) return;
 
+        std::vector<std::vector<std::pair<int, int>>> solidRowSpans(static_cast<size_t>(endY - startY));
+
+        auto AddSolidSpan = [&](int yRow, int rxStart, int rxEnd) {
+            if (rxStart >= rxEnd) return;
+            auto& spans = solidRowSpans[static_cast<size_t>(yRow - startY)];
+            if (!spans.empty() && spans.back().second == rxStart) {
+                spans.back().second = rxEnd;
+            }
+            else {
+                spans.emplace_back(rxStart, rxEnd);
+            }
+            };
+
         for (int y = startY; y < endY; ++y) {
             float yTop = static_cast<float>(y);
             float yBot = static_cast<float>(y + 1);
@@ -1160,7 +1278,7 @@ namespace Shadow {
             auto EmitFringeRange = [&](int rxStart, int rxEnd) {
                 if (rxStart >= rxEnd) return;
                 int runStart = rxStart;
-                float runCov = 0.0f;
+                float runRawCov = 0.0f;
                 bool hasRun = false;
 
                 for (int px = rxStart; px < rxEnd; ++px) {
@@ -1174,29 +1292,41 @@ namespace Shadow {
                             : ComputeRowPolyPixelCoverage(innerRow, innerRowCount, px);
                     }
 
-                    float cov = std::clamp(oArea - iArea, 0.0f, 1.0f) * alphaScale;
-                    if (cov <= AA_COVERAGE_EPSILON) cov = 0.0f;
-                    else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+                    float rawCov = std::clamp(oArea - iArea, 0.0f, 1.0f);
+                    if (rawCov <= AA_COVERAGE_EPSILON) rawCov = 0.0f;
+                    else if (rawCov >= AA_FULL_COVERAGE_THRESHOLD) rawCov = 1.0f;
 
                     if (hasRun) {
-                        bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
-                        bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_TRIANGLE_QUANT_STEP);
+                        bool runFull = (runRawCov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool curFull = (rawCov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool bothFull = (runFull && curFull);
+                        bool closeCov = (!runFull && !curFull && rawCov > 0.0f && std::abs(rawCov - runRawCov) <= AA_TRIANGLE_QUANT_STEP);
                         if (bothFull || closeCov) {
                             continue;
                         }
-                        InternalDrawAACoverageRect(static_cast<float>(runStart), yTop, static_cast<float>(px - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                        if (runFull) {
+                            AddSolidSpan(y, runStart, px);
+                        }
+                        else {
+                            InternalDrawAACoverageRect(static_cast<float>(runStart), yTop, static_cast<float>(px - runStart), 1.0f, color, runRawCov * alphaScale, clipEnabled, clipMin, clipMax);
+                        }
                         hasRun = false;
                     }
 
-                    if (cov > 0.0f) {
+                    if (rawCov > 0.0f) {
                         runStart = px;
-                        runCov = cov;
+                        runRawCov = rawCov;
                         hasRun = true;
                     }
                 }
 
                 if (hasRun) {
-                    InternalDrawAACoverageRect(static_cast<float>(runStart), yTop, static_cast<float>(rxEnd - runStart), 1.0f, color, runCov, clipEnabled, clipMin, clipMax);
+                    if (runRawCov >= AA_FULL_COVERAGE_THRESHOLD) {
+                        AddSolidSpan(y, runStart, rxEnd);
+                    }
+                    else {
+                        InternalDrawAACoverageRect(static_cast<float>(runStart), yTop, static_cast<float>(rxEnd - runStart), 1.0f, color, runRawCov * alphaScale, clipEnabled, clipMin, clipMax);
+                    }
                 }
                 };
 
@@ -1204,12 +1334,12 @@ namespace Shadow {
                 EmitFringeRange(xStart, outerCoreStart);
 
                 if (innerRowCount < 3 || innerMaxPx <= outerCoreStart || innerMinPx >= outerCoreEnd) {
-                    InternalDrawAACoverageRect(static_cast<float>(outerCoreStart), yTop, static_cast<float>(outerCoreEnd - outerCoreStart), 1.0f, color, alphaScale, clipEnabled, clipMin, clipMax);
+                    AddSolidSpan(y, outerCoreStart, outerCoreEnd);
                 }
                 else {
                     int solidLeftEnd = std::min(outerCoreEnd, innerMinPx);
                     if (outerCoreStart < solidLeftEnd) {
-                        InternalDrawAACoverageRect(static_cast<float>(outerCoreStart), yTop, static_cast<float>(solidLeftEnd - outerCoreStart), 1.0f, color, alphaScale, clipEnabled, clipMin, clipMax);
+                        AddSolidSpan(y, outerCoreStart, solidLeftEnd);
                     }
 
                     int holeL = std::max(outerCoreStart, innerMinPx);
@@ -1227,7 +1357,7 @@ namespace Shadow {
 
                     int solidRightStart = std::max(outerCoreStart, innerMaxPx);
                     if (solidRightStart < outerCoreEnd) {
-                        InternalDrawAACoverageRect(static_cast<float>(solidRightStart), yTop, static_cast<float>(outerCoreEnd - solidRightStart), 1.0f, color, alphaScale, clipEnabled, clipMin, clipMax);
+                        AddSolidSpan(y, solidRightStart, outerCoreEnd);
                     }
                 }
 
@@ -1237,6 +1367,10 @@ namespace Shadow {
                 EmitFringeRange(xStart, xEnd);
             }
         }
+
+        InternalEmitCoalescedSolidRects(solidRowSpans, startY, [&](float x, float y, float w, float h) {
+            InternalDrawAACoverageRect(x, y, w, h, color, alphaScale, clipEnabled, clipMin, clipMax);
+            });
     }
 
     inline void InternalDrawLine(Vec2 start, Vec2 end, Color color, float thickness, bool clipEnabled, Vec2 clipMin, Vec2 clipMax, SDK::UTexture* texture = nullptr) {
@@ -1412,8 +1546,10 @@ namespace Shadow {
                     else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
 
                     if (hasRun) {
-                        bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
-                        bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                        bool runFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool curFull = (cov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool bothFull = (runFull && curFull);
+                        bool closeCov = (!runFull && !curFull && cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
                         if (bothFull || closeCov) {
                             continue;
                         }
@@ -1482,8 +1618,10 @@ namespace Shadow {
                     else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
 
                     if (hasRun) {
-                        bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
-                        bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                        bool runFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool curFull = (cov >= AA_FULL_COVERAGE_THRESHOLD);
+                        bool bothFull = (runFull && curFull);
+                        bool closeCov = (!runFull && !curFull && cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
                         if (bothFull || closeCov) {
                             continue;
                         }
@@ -1736,8 +1874,10 @@ namespace Shadow {
                         std::abs(pxCol.b - runCol.b) <= AA_LINE_QUANT_STEP &&
                         std::abs(pxCol.a - runCol.a) <= AA_LINE_QUANT_STEP);
 
-                    const bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
-                    const bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
+                    const bool runFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD);
+                    const bool curFull = (cov >= AA_FULL_COVERAGE_THRESHOLD);
+                    const bool bothFull = (runFull && curFull);
+                    const bool closeCov = (!runFull && !curFull && cov > 0.0f && std::abs(cov - runCov) <= AA_LINE_QUANT_STEP);
                     if (sameColor && (bothFull || closeCov)) {
                         continue;
                     }
@@ -2167,6 +2307,7 @@ namespace Shadow {
 
         const int rowCount = endY - startY;
         std::vector<std::vector<uint32_t>> rowBuckets(static_cast<size_t>(rowCount));
+        std::vector<std::vector<std::pair<int, int>>> solidRowSpans(static_cast<size_t>(rowCount));
 
         for (size_t i = 0; i < n; ++i) {
             const Vec2& p0 = points[i];
@@ -2204,13 +2345,28 @@ namespace Shadow {
         std::vector<float> crossX;
         std::vector<float> rowBestDistSq;
 
+        auto AddSolidSpan = [&](int yRow, int rxStart, int rxEnd) {
+            if (rxStart >= rxEnd) return;
+            auto& spans = solidRowSpans[static_cast<size_t>(yRow - startY)];
+            if (!spans.empty() && spans.back().second == rxStart) {
+                spans.back().second = rxEnd;
+            }
+            else {
+                spans.emplace_back(rxStart, rxEnd);
+            }
+            };
+
         auto EmitRun = [&](int rxStart, int rxEnd, int yRow, float cov) {
             if (rxStart >= rxEnd || cov <= AA_COVERAGE_EPSILON) return;
+            if (cov >= AA_FULL_COVERAGE_THRESHOLD) {
+                AddSolidSpan(yRow, rxStart, rxEnd);
+                return;
+            }
             if (texture == nullptr) {
                 InternalDrawAACoverageRect(static_cast<float>(rxStart), static_cast<float>(yRow), static_cast<float>(rxEnd - rxStart), 1.0f, color, cov, clipEnabled, clipMin, clipMax);
             }
             else {
-                Color drawCol = (cov >= AA_FULL_COVERAGE_THRESHOLD) ? color : Dumper7_ScaleColorAlpha(color, cov);
+                Color drawCol = Dumper7_ScaleColorAlpha(color, cov);
                 InternalDrawRectFilled({ static_cast<float>(rxStart), static_cast<float>(yRow) }, { static_cast<float>(rxEnd - rxStart), 1.0f }, drawCol, clipEnabled, clipMin, clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, texture);
             }
             };
@@ -2306,8 +2462,10 @@ namespace Shadow {
                 else if (cov >= AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
 
                 if (hasRun) {
-                    const bool bothFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD && cov >= AA_FULL_COVERAGE_THRESHOLD);
-                    const bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= AA_TRIANGLE_QUANT_STEP);
+                    const bool runFull = (runCov >= AA_FULL_COVERAGE_THRESHOLD);
+                    const bool curFull = (cov >= AA_FULL_COVERAGE_THRESHOLD);
+                    const bool bothFull = (runFull && curFull);
+                    const bool closeCov = (!runFull && !curFull && cov > 0.0f && std::abs(cov - runCov) <= AA_TRIANGLE_QUANT_STEP);
                     if (bothFull || closeCov) {
                         continue;
                     }
@@ -2326,6 +2484,15 @@ namespace Shadow {
                 EmitRun(runStart, rowMaxX, y, runCov);
             }
         }
+
+        InternalEmitCoalescedSolidRects(solidRowSpans, startY, [&](float x, float y, float w, float h) {
+            if (texture == nullptr) {
+                InternalDrawAACoverageRect(x, y, w, h, color, 1.0f, clipEnabled, clipMin, clipMax);
+            }
+            else {
+                InternalDrawRectFilled({ x, y }, { w, h }, color, clipEnabled, clipMin, clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, texture);
+            }
+            });
     }
 
     inline void InternalDrawConvexPolyFilled(
