@@ -82,23 +82,12 @@ namespace Shadow {
         return { r, g, b, a };
     }
 
-    inline void DemoAddCircleOutline(ShadowDrawList* dl, Vec2 center, float radius, Color col, int segments = 32, float thickness = 1.5f) {
-        if (!dl || radius <= 0.0f || segments < 3 || thickness <= 0.0f) return;
-        std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments));
-        for (int i = 0; i < segments; ++i) {
-            float a = (static_cast<float>(i) / static_cast<float>(segments)) * SHADOW_DEMO_TAU;
-            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
-        }
-        dl->AddPolyline(pts.data(), segments, col, thickness, ShadowDrawFlags_Closed);
-    }
-
     inline void DemoAddArcOutline(ShadowDrawList* dl, Vec2 center, float radius, float startAngleRad, float endAngleRad, Color col, float thickness = 2.0f, int segments = 32) {
         if (!dl || radius <= 0.0f || segments < 1 || thickness <= 0.0f) return;
         float span = endAngleRad - startAngleRad;
         if (std::abs(span) < 0.0001f) return;
         if (std::abs(span) >= SHADOW_DEMO_TAU - 0.001f) {
-            DemoAddCircleOutline(dl, center, radius, col, std::max(segments, 3), thickness);
+            dl->AddCircle(center, radius, col, std::max(segments, 3), thickness);
             return;
         }
         std::vector<Vec2> pts;
@@ -119,7 +108,7 @@ namespace Shadow {
         const float midR = (innerRadius + outerRadius) * 0.5f;
         const float thickness = outerRadius - innerRadius;
         if (std::abs(span) >= SHADOW_DEMO_TAU - 0.001f) {
-            DemoAddCircleOutline(dl, center, midR, col, std::max(segments, 3), thickness);
+            dl->AddCircle(center, midR, col, std::max(segments, 3), thickness);
             return;
         }
 
@@ -829,7 +818,7 @@ namespace Shadow {
         // 子区 A: 多层同心弧线交替绕圈
         {
             Vec2 c = { boxPos.x + colW * 0.5f, cy };
-            DemoAddCircleOutline(dl, c, 50.0f, Shadow::GetColor({ 0.25f, 0.45f, 0.70f, 0.25f }), 36, 1.0f);
+            dl->AddCircle(c, 50.0f, Shadow::GetColor({ 0.25f, 0.45f, 0.70f, 0.25f }), 36, 1.0f);
 
             struct RingSpec { float rInner, rOuter, speed, span, hueOffset; };
             const RingSpec rings[] = {
@@ -856,7 +845,7 @@ namespace Shadow {
         // 子区 B: 呼吸扫角绕圈加载器
         {
             Vec2 c = { boxPos.x + colW * 1.5f, cy };
-            DemoAddCircleOutline(dl, c, 44.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 36, 8.0f);
+            dl->AddCircle(c, 44.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 36, 8.0f);
 
             float spinBase = t * 2.6f;
             float sweep = 0.65f + 2.45f * (0.5f + 0.5f * std::sin(t * 2.3f));
@@ -1509,7 +1498,7 @@ namespace Shadow {
                     Vec2 c = { rowPos.x + colW * 0.5f, rowPos.y + rowH * 0.5f - 8.0f };
                     float rMax = std::min(colW * 0.39f, rowH * 0.37f);
                     for (int ring = 1; ring <= 3; ++ring) {
-                        DemoAddCircleOutline(dl, c, rMax * (static_cast<float>(ring) / 3.0f), Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.30f }), 32, 1.0f);
+                        dl->AddCircle(c, rMax * (static_cast<float>(ring) / 3.0f), Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.30f }), 32, 1.0f);
                     }
                     dl->AddLine({ c.x - rMax, c.y }, { c.x + rMax, c.y }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.22f }), 1.0f);
                     dl->AddLine({ c.x, c.y - rMax }, { c.x, c.y + rMax }, Shadow::GetColor({ 0.15f, 0.85f, 0.45f, 0.22f }), 1.0f);
@@ -1536,7 +1525,7 @@ namespace Shadow {
                         float fade = std::clamp(1.0f - diff / 4.5f, 0.12f, 1.0f);
                         Vec2 p = { c.x + bp.x * rMax, c.y + bp.y * rMax };
                         if (fade > 0.65f) {
-                            DemoAddCircleOutline(dl, p, 4.5f + (1.0f - fade) * 8.0f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, (fade - 0.6f) * 1.4f }), 12, 1.0f);
+                            dl->AddCircle(p, 4.5f + (1.0f - fade) * 8.0f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, (fade - 0.6f) * 1.4f }), 12, 1.0f);
                         }
                         dl->AddCircleFilled(p, 2.6f + fade * 1.8f, Shadow::GetColor({ 0.35f, 1.0f, 0.55f, fade }));
                     }
@@ -1586,11 +1575,11 @@ namespace Shadow {
                 {
                     Vec2 c = { rowPos.x + colW * 2.5f, rowPos.y + rowH * 0.5f - 8.0f };
                     float rMax = std::min(colW * 0.39f, rowH * 0.37f);
-                    DemoAddCircleOutline(dl, c, rMax, Shadow::GetColor({ 1.0f, 0.58f, 0.18f, 0.55f }), 32, 1.5f);
-                    DemoAddCircleOutline(dl, c, rMax * 0.62f, Shadow::GetColor({ 1.0f, 0.58f, 0.18f, 0.28f }), 24, 1.0f);
+                    dl->AddCircle(c, rMax, Shadow::GetColor({ 1.0f, 0.58f, 0.18f, 0.55f }), 32, 1.5f);
+                    dl->AddCircle(c, rMax * 0.62f, Shadow::GetColor({ 1.0f, 0.58f, 0.18f, 0.28f }), 24, 1.0f);
 
                     float pulse = std::fmod(t * 0.7f, 1.0f);
-                    DemoAddCircleOutline(dl, c, rMax * pulse, Shadow::GetColor({ 1.0f, 0.35f, 0.25f, (1.0f - pulse) * 0.45f }), 28, 1.2f);
+                    dl->AddCircle(c, rMax * pulse, Shadow::GetColor({ 1.0f, 0.35f, 0.25f, (1.0f - pulse) * 0.45f }), 28, 1.2f);
                     DemoAddArcOutline(dl, c, rMax * 0.82f, t * 2.2f, t * 2.2f + 1.35f, Shadow::GetColor({ 1.0f, 0.65f, 0.20f, 0.85f }), 2.2f, 16);
                     DemoAddArcOutline(dl, c, rMax * 0.82f, -t * 1.7f + 2.0f, -t * 1.7f + 3.1f, Shadow::GetColor({ 0.30f, 0.85f, 1.0f, 0.75f }), 1.8f, 14);
 
@@ -1669,7 +1658,7 @@ namespace Shadow {
             for (int rIdx = 1; rIdx <= 4; ++rIdx) {
                 float frac = static_cast<float>(rIdx) * 0.25f;
                 float ringR = radarR * frac;
-                DemoAddCircleOutline(dl, center, ringR, Shadow::GetColor({ 0.16f, 0.58f, 0.45f, rIdx == 4 ? 0.55f : 0.22f }), 64, rIdx == 4 ? 1.5f : 1.0f);
+                dl->AddCircle(center, ringR, Shadow::GetColor({ 0.16f, 0.58f, 0.45f, rIdx == 4 ? 0.55f : 0.22f }), 64, rIdx == 4 ? 1.5f : 1.0f);
                 std::string rTxt = std::format("{:.0f}", atc.rangeNm * frac);
                 dl->AddText({ center.x + 4.f, center.y - ringR + 3.f }, Shadow::GetColor({ 0.28f, 0.72f, 0.58f, 0.55f }), rTxt);
             }
@@ -1765,7 +1754,7 @@ namespace Shadow {
                 if (f.alertConflict) {
                     float blink = 0.55f + 0.45f * std::sin(t * 10.0f);
                     symCol = { 1.0f, 0.25f, 0.28f, blink };
-                    DemoAddCircleOutline(dl, sp, 10.5f + 3.5f * std::sin(t * 8.0f), Shadow::GetColor({ 1.0f, 0.25f, 0.28f, 0.80f * blink }), 20, 1.5f);
+                    dl->AddCircle(sp, 10.5f + 3.5f * std::sin(t * 8.0f), Shadow::GetColor({ 1.0f, 0.25f, 0.28f, 0.80f * blink }), 20, 1.5f);
                 }
                 symCol = Shadow::GetColor(symCol);
 
@@ -1825,7 +1814,7 @@ namespace Shadow {
 
             if (hoveredFlight) {
                 Vec2 hsp = NmToScreen(hoveredFlight->posNm);
-                DemoAddCircleOutline(dl, hsp, 11.0f, Shadow::GetColor({ 1.0f, 1.0f, 1.0f, 0.92f }), 20, 1.5f);
+                dl->AddCircle(hsp, 11.0f, Shadow::GetColor({ 1.0f, 1.0f, 1.0f, 0.92f }), 20, 1.5f);
             }
 
             // 5. 四角战术 HUD 信息与底部最新动态日志
@@ -2246,7 +2235,7 @@ namespace Shadow {
                     Vec2 c = { rowPos.x + colW * 0.5f, rowPos.y + rowH * 0.5f - 8.0f };
                     float rClock = std::min(colW * 0.39f, rowH * 0.37f);
                     dl->AddCircleFilled(c, rClock, Shadow::GetColor({ 0.06f, 0.09f, 0.16f, 0.92f }));
-                    DemoAddCircleOutline(dl, c, rClock, Shadow::GetColor(Shadow::GuiCol_Border), 40, 2.0f);
+                    dl->AddCircle(c, rClock, Shadow::GetColor(Shadow::GuiCol_Border), 40, 2.0f);
                     for (int h = 0; h < 60; ++h) {
                         float ang = static_cast<float>(h) / 60.0f * SHADOW_DEMO_TAU - SHADOW_DEMO_PI * 0.5f;
                         bool maj = (h % 5 == 0);
@@ -2282,7 +2271,7 @@ namespace Shadow {
                     };
                     for (const auto& rg : rings) {
                         if (rg.r <= 6.0f) continue;
-                        DemoAddCircleOutline(dl, c, rg.r, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 32, 6.0f);
+                        dl->AddCircle(c, rg.r, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 32, 6.0f);
                         float span = std::max(0.02f, rg.frac) * SHADOW_DEMO_TAU;
                         DemoAddArcRibbonFilled(dl, c, rg.r - 3.0f, rg.r + 3.0f, startA, startA + span, Shadow::GetColor(rg.col), 32, true);
                     }
@@ -2979,7 +2968,7 @@ namespace Shadow {
                     float baseR = std::min(halfW * 0.22f, cH * 0.23f) + bass * 4.5f;
 
                     float waveFrac = std::fmod(t * 0.80f, 1.0f);
-                    DemoAddCircleOutline(dl, rc, baseR + waveFrac * 34.0f, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, (1.0f - waveFrac) * 0.28f }), 32, 1.4f);
+                    dl->AddCircle(rc, baseR + waveFrac * 34.0f, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, (1.0f - waveFrac) * 0.28f }), 32, 1.4f);
 
                     constexpr int spokes = 32;
                     for (int s = 0; s < spokes; ++s) {
@@ -2997,7 +2986,7 @@ namespace Shadow {
                     }
 
                     dl->AddCircleFilled(rc, std::max(4.0f, baseR - 2.0f), Shadow::GetColor({ 0.025f, 0.04f, 0.07f, 0.95f }));
-                    DemoAddCircleOutline(dl, rc, baseR, Shadow::GetColor(DemoColorFromHSV(0.54f + t * 0.08f, 0.85f, 1.0f, 0.90f)), 32, 2.0f);
+                    dl->AddCircle(rc, baseR, Shadow::GetColor(DemoColorFromHSV(0.54f + t * 0.08f, 0.85f, 1.0f, 0.90f)), 32, 2.0f);
                     dl->AddCircleFilled(rc, 6.0f + bass * 6.0f, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 0.25f }));
                     dl->AddCircleFilled(rc, 3.8f + bass * 2.5f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.92f }));
 
@@ -3556,6 +3545,408 @@ namespace Shadow {
             }
         }
         Shadow::End();
+    }
+
+    inline void RenderDrawListChannelsDemo() {
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+        const Vec2 startPos = Shadow::GetCursorScreenPos();
+        const float rightX = Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin();
+        const float availW = std::max(240.0f, rightX - startPos.x);
+        const float gap = 12.0f;
+        const bool twoCols = (availW >= 500.0f);
+        const float panelW = twoCols ? ((availW - gap) * 0.5f) : availW;
+        const float lineH = std::max(14.0f, Shadow::MeasureTextSize("A").y);
+        const float hdrH = lineH + 10.0f;
+        const float bodyH = std::clamp(panelW * 0.44f, 125.0f, 175.0f);
+        const float panelH = hdrH + bodyH;
+        const float totalH = twoCols ? panelH : (panelH * 2.0f + gap);
+
+        Shadow::Dummy({ availW, totalH });
+        if (!Shadow::IsRectVisible(startPos, { availW, totalH })) return;
+
+        const Vec2 pA = startPos;
+        const Vec2 pB = twoCols ? Vec2{ startPos.x + panelW + gap, startPos.y } : Vec2{ startPos.x, startPos.y + panelH + gap };
+
+        // 面板 1：3 通道逆序提交（Ch2 -> Ch1 -> Ch0），合并后依然严格按 Ch0 < Ch1 < Ch2 叠放
+        if (Shadow::IsRectVisible(pA, { panelW, panelH })) {
+            dl->AddRectFilled(pA, { panelW, panelH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+            dl->AddRect(pA, { panelW, panelH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+            dl->AddText({ pA.x + 10.0f, pA.y + 5.0f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "1. 3-Channel Z-Order (Submit: 2 -> 1 -> 0)");
+
+            const float pad = 12.0f;
+            const Vec2 inner{ pA.x + pad, pA.y + hdrH + pad * 0.5f };
+            const Vec2 innerSz{ std::max(40.0f, panelW - pad * 2.0f), std::max(40.0f, bodyH - pad * 1.5f) };
+            const Vec2 boxSz{ innerSz.x * 0.56f, innerSz.y * 0.62f };
+
+            Shadow::PushClipRect(pA, { pA.x + panelW, pA.y + panelH });
+            dl->ChannelsSplit(3);
+
+            // 最先提交顶层 Channel 2（前景）
+            dl->SetChannel(2);
+            const Vec2 ch2Pos{ inner.x + innerSz.x - boxSz.x, inner.y + innerSz.y - boxSz.y };
+            dl->AddRectFilled(ch2Pos, boxSz, Shadow::GetColor({ 0.16f, 0.72f, 0.42f, 0.90f }), 6.0f);
+            dl->AddRect(ch2Pos, boxSz, Shadow::GetColor({ 0.65f, 1.0f, 0.78f, 0.95f }), 1.5f, 6.0f);
+            dl->AddText({ ch2Pos.x + 8.0f, ch2Pos.y + 6.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), "Ch2: Front");
+            dl->AddCircle({ ch2Pos.x + boxSz.x - 16.0f, ch2Pos.y + boxSz.y - 16.0f }, 9.0f, Shadow::GetColor({ 1.f, 0.95f, 0.4f, 0.95f }), 0, 2.0f);
+
+            // 其次提交中间层 Channel 1（中景）
+            dl->SetChannel(1);
+            const Vec2 ch1Pos{ inner.x + (innerSz.x - boxSz.x) * 0.5f, inner.y + (innerSz.y - boxSz.y) * 0.5f };
+            dl->AddRectFilled(ch1Pos, boxSz, Shadow::GetColor({ 0.16f, 0.45f, 0.92f, 0.90f }), 6.0f);
+            dl->AddRect(ch1Pos, boxSz, Shadow::GetColor({ 0.60f, 0.84f, 1.0f, 0.90f }), 1.2f, 6.0f);
+            dl->AddText({ ch1Pos.x + 8.0f, ch1Pos.y + 6.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), "Ch1: Mid");
+
+            // 最后提交底层 Channel 0（背景）
+            dl->SetChannel(0);
+            const Vec2 ch0Pos{ inner.x, inner.y };
+            dl->AddRectFilled(ch0Pos, boxSz, Shadow::GetColor({ 0.84f, 0.24f, 0.28f, 0.90f }), 6.0f);
+            dl->AddRect(ch0Pos, boxSz, Shadow::GetColor({ 1.0f, 0.62f, 0.64f, 0.90f }), 1.2f, 6.0f);
+            dl->AddText({ ch0Pos.x + 8.0f, ch0Pos.y + 6.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), "Ch0: Back");
+
+            dl->ChannelsMerge();
+            Shadow::PopClipRect();
+        }
+
+        // 面板 2：4 通道实战卡片合成（先写内容，后补背景、边框与角标）
+        if (Shadow::IsRectVisible(pB, { panelW, panelH })) {
+            dl->AddRectFilled(pB, { panelW, panelH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+            dl->AddRect(pB, { panelW, panelH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+            dl->AddText({ pB.x + 10.0f, pB.y + 5.0f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "2. 4-Channel Card Composite");
+
+            const float pad = 12.0f;
+            const Vec2 cardPos{ pB.x + pad, pB.y + hdrH + pad };
+            const Vec2 cardSz{ std::max(60.0f, panelW - pad * 2.0f), std::max(50.0f, bodyH - pad * 2.0f) };
+
+            Shadow::PushClipRect(pB, { pB.x + panelW, pB.y + panelH });
+            dl->ChannelsSplit(4);
+
+            // Channel 1：先绘制卡片正文与曲线装饰
+            dl->SetChannel(1);
+            dl->AddText({ cardPos.x + 14.0f, cardPos.y + 12.0f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), "Content Submitted First (Ch1)");
+            dl->AddText({ cardPos.x + 14.0f, cardPos.y + 14.0f + lineH }, Shadow::GetColor(Shadow::GuiCol_Text), "Bg(Ch0) / Border(Ch2) / Badge(Ch3)");
+            const float waveY = cardPos.y + cardSz.y - 22.0f;
+            dl->AddBezierCubic(
+                { cardPos.x + 12.0f, waveY },
+                { cardPos.x + cardSz.x * 0.35f, waveY - 18.0f },
+                { cardPos.x + cardSz.x * 0.65f, waveY + 14.0f },
+                { cardPos.x + cardSz.x - 12.0f, waveY - 6.0f },
+                Shadow::GetColor({ 0.32f, 0.88f, 1.0f, 0.85f }), 2.2f
+            );
+
+            // Channel 0：回填卡片背景板与网格
+            dl->SetChannel(0);
+            dl->AddRectFilled(cardPos, cardSz, Shadow::GetColor({ 0.06f, 0.11f, 0.19f, 0.96f }), 8.0f);
+            DemoAddGrid(dl, cardPos, cardSz, 16.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.05f }), 1.0f);
+
+            // Channel 2：绘制外框描边
+            dl->SetChannel(2);
+            dl->AddRect(cardPos, cardSz, Shadow::GetColor({ 0.28f, 0.72f, 1.0f, 0.90f }), 1.8f, 8.0f);
+
+            // Channel 3：最顶层状态角标
+            dl->SetChannel(3);
+            const char* badge = "TOP";
+            const Vec2 bTxtSz = Shadow::MeasureTextSize(badge);
+            const Vec2 bSz{ bTxtSz.x + 12.0f, bTxtSz.y + 4.0f };
+            const Vec2 bPos{ cardPos.x + cardSz.x - bSz.x + 4.0f, cardPos.y - 6.0f };
+            dl->AddRectFilled(bPos, bSz, Shadow::GetColor({ 0.95f, 0.38f, 0.24f, 0.98f }), 4.0f);
+            dl->AddText({ bPos.x + 6.0f, bPos.y + 2.0f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), badge);
+
+            dl->ChannelsMerge();
+            Shadow::PopClipRect();
+        }
+    }
+
+    inline void RenderDrawListPrimitivesDemo() {
+        ShadowDrawList* dl = Shadow::GetWindowDrawList();
+        Shadow::ShadowTexture demoTex = Shadow::LoadTextureFromBuffer(Shadow_Titlebar::Logo, sizeof(Shadow_Titlebar::Logo));
+
+        const Vec2 startPos = Shadow::GetCursorScreenPos();
+        const float rightX = Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin();
+        const float availW = std::max(180.0f, rightX - startPos.x);
+
+        const float gapX = 10.0f;
+        const float gapY = 10.0f;
+        const float minCardW = 165.0f;
+        const int cols = std::max(1, static_cast<int>((availW + gapX) / (minCardW + gapX)));
+        const float cardW = (availW - gapX * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+        const float lineH = std::max(14.0f, Shadow::MeasureTextSize("A").y);
+        const float hdrH = lineH + 9.0f;
+        const float bodyH = std::clamp(cardW * 0.56f, 88.0f, 124.0f);
+        const float cardH = hdrH + bodyH;
+        const float pad = 10.0f;
+
+        constexpr int cardCount = 16;
+        const int rows = (cardCount + cols - 1) / cols;
+        const float totalH = static_cast<float>(rows) * cardH + static_cast<float>(std::max(0, rows - 1)) * gapY;
+
+        Shadow::Dummy({ availW, totalH });
+        if (!Shadow::IsRectVisible(startPos, { availW, totalH })) return;
+
+        auto DrawCardFrame = [&](int idx, const char* title, Vec2& outInnerPos, Vec2& outInnerSz, Vec2& outCardPos) -> bool {
+            const int r = idx / cols;
+            const int c = idx % cols;
+            outCardPos = {
+                startPos.x + static_cast<float>(c) * (cardW + gapX),
+                startPos.y + static_cast<float>(r) * (cardH + gapY)
+            };
+            if (!Shadow::IsRectVisible(outCardPos, { cardW, cardH })) return false;
+
+            dl->AddRectFilled(outCardPos, { cardW, cardH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.90f }), 6.0f);
+            dl->AddRect(outCardPos, { cardW, cardH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
+            dl->AddLine({ outCardPos.x + 1.0f, outCardPos.y + hdrH }, { outCardPos.x + cardW - 1.0f, outCardPos.y + hdrH }, Shadow::GetColor(Shadow::GuiCol_Separator), 1.0f);
+
+            Shadow::PushClipRect(outCardPos, { outCardPos.x + cardW, outCardPos.y + cardH });
+            dl->AddText({ outCardPos.x + 8.0f, outCardPos.y + 4.0f }, Shadow::GetColor(Shadow::GuiCol_TextHighlight), title);
+
+            outInnerPos = { outCardPos.x + pad, outCardPos.y + hdrH + pad * 0.6f };
+            outInnerSz = { std::max(24.0f, cardW - pad * 2.0f), std::max(24.0f, bodyH - pad * 1.2f) };
+            return true;
+            };
+
+        Vec2 ip{}, is{}, cp{};
+
+        // 0. AddLine
+        if (DrawCardFrame(0, "AddLine", ip, is, cp)) {
+            dl->AddLine({ ip.x, ip.y + is.y * 0.14f }, { ip.x + is.x, ip.y + is.y * 0.14f }, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, 1.0f }), 1.0f);
+            dl->AddLine({ ip.x, ip.y + is.y * 0.36f }, { ip.x + is.x, ip.y + is.y * 0.36f }, Shadow::GetColor({ 0.30f, 1.0f, 0.58f, 1.0f }), 2.5f);
+            dl->AddLine({ ip.x, ip.y + is.y * 0.62f }, { ip.x + is.x, ip.y + is.y * 0.62f }, Shadow::GetColor({ 1.0f, 0.72f, 0.22f, 1.0f }), 5.0f);
+            dl->AddLine({ ip.x + is.x * 0.12f, ip.y + is.y * 0.90f }, { ip.x + is.x * 0.88f, ip.y + is.y * 0.08f }, Shadow::GetColor({ 1.0f, 0.32f, 0.42f, 0.75f }), 2.5f);
+            Shadow::PopClipRect();
+        }
+
+        // 1. AddPolyline (Solid: Open & Closed)
+        if (DrawCardFrame(1, "AddPolyline (Solid)", ip, is, cp)) {
+            Vec2 zig[5] = {
+                { ip.x, ip.y + is.y * 0.78f },
+                { ip.x + is.x * 0.14f, ip.y + is.y * 0.22f },
+                { ip.x + is.x * 0.28f, ip.y + is.y * 0.78f },
+                { ip.x + is.x * 0.42f, ip.y + is.y * 0.22f },
+                { ip.x + is.x * 0.54f, ip.y + is.y * 0.65f }
+            };
+            dl->AddPolyline(zig, 5, Shadow::GetColor({ 0.32f, 0.92f, 1.0f, 1.0f }), 3.0f, ShadowDrawFlags_None);
+
+            Vec2 sc{ ip.x + is.x * 0.79f, ip.y + is.y * 0.52f };
+            float r = std::min(is.x * 0.19f, is.y * 0.40f);
+            Vec2 star[5]{};
+            for (int i = 0; i < 5; ++i) {
+                float a = -SHADOW_DEMO_PI * 0.5f + static_cast<float>(i) * (SHADOW_DEMO_TAU * 2.0f / 5.0f);
+                star[i] = { sc.x + std::cos(a) * r, sc.y + std::sin(a) * r };
+            }
+            dl->AddPolyline(star, 5, Shadow::GetColor({ 1.0f, 0.80f, 0.22f, 1.0f }), 2.2f, ShadowDrawFlags_Closed);
+            Shadow::PopClipRect();
+        }
+
+        // 2. AddPolyline (Gradient: Open & Closed)
+        if (DrawCardFrame(2, "AddPolyline (Gradient)", ip, is, cp)) {
+            constexpr int nOpen = 16;
+            Vec2 wPts[nOpen]{};
+            Color wCols[nOpen]{};
+            for (int i = 0; i < nOpen; ++i) {
+                float u = static_cast<float>(i) / static_cast<float>(nOpen - 1);
+                wPts[i] = { ip.x + u * is.x * 0.58f, ip.y + is.y * (0.50f + 0.34f * std::sin(u * SHADOW_DEMO_TAU)) };
+                wCols[i] = Shadow::GetColor(DemoColorFromHSV(u * 0.78f, 0.90f, 1.0f));
+            }
+            dl->AddPolyline(wPts, wCols, nOpen, 4.0f, ShadowDrawFlags_None);
+
+            constexpr int nRing = 20;
+            Vec2 rPts[nRing]{};
+            Color rCols[nRing]{};
+            Vec2 rc{ ip.x + is.x * 0.80f, ip.y + is.y * 0.50f };
+            float rr = std::min(is.x * 0.17f, is.y * 0.38f);
+            for (int i = 0; i < nRing; ++i) {
+                float u = static_cast<float>(i) / static_cast<float>(nRing);
+                float a = u * SHADOW_DEMO_TAU;
+                rPts[i] = { rc.x + std::cos(a) * rr, rc.y + std::sin(a) * rr };
+                rCols[i] = Shadow::GetColor(DemoColorFromHSV(u, 0.90f, 1.0f));
+            }
+            dl->AddPolyline(rPts, rCols, nRing, 3.5f, ShadowDrawFlags_Closed);
+            Shadow::PopClipRect();
+        }
+
+        // 3. AddBezierCubic (Open & Closed)
+        if (DrawCardFrame(3, "AddBezierCubic", ip, is, cp)) {
+            Vec2 p1{ ip.x, ip.y + is.y * 0.85f };
+            Vec2 p2{ ip.x + is.x * 0.25f, ip.y + is.y * 0.05f };
+            Vec2 p3{ ip.x + is.x * 0.42f, ip.y + is.y * 0.95f };
+            Vec2 p4{ ip.x + is.x * 0.58f, ip.y + is.y * 0.20f };
+            dl->AddLine(p1, p2, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.0f);
+            dl->AddLine(p3, p4, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.0f);
+            dl->AddBezierCubic(p1, p2, p3, p4, Shadow::GetColor({ 0.30f, 0.92f, 1.0f, 1.0f }), 3.0f);
+            dl->AddCircleFilled(p2, 2.6f, Shadow::GetColor({ 1.0f, 0.68f, 0.2f, 1.0f }));
+            dl->AddCircleFilled(p3, 2.6f, Shadow::GetColor({ 1.0f, 0.68f, 0.2f, 1.0f }));
+
+            Vec2 base{ ip.x + is.x * 0.80f, ip.y + is.y * 0.86f };
+            Vec2 cp1{ ip.x + is.x * 0.58f, ip.y + is.y * 0.08f };
+            Vec2 cp2{ ip.x + is.x * 1.02f, ip.y + is.y * 0.08f };
+            dl->AddBezierCubic(base, cp1, cp2, base, Shadow::GetColor({ 0.90f, 0.42f, 1.0f, 1.0f }), 2.8f, 0, ShadowDrawFlags_Closed);
+            Shadow::PopClipRect();
+        }
+
+        // 4. AddBezierQuadratic (Open & Closed)
+        if (DrawCardFrame(4, "AddBezierQuadratic", ip, is, cp)) {
+            Vec2 q1{ ip.x, ip.y + is.y * 0.82f };
+            Vec2 q2{ ip.x + is.x * 0.28f, ip.y + is.y * 0.02f };
+            Vec2 q3{ ip.x + is.x * 0.56f, ip.y + is.y * 0.82f };
+            dl->AddLine(q1, q2, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.0f);
+            dl->AddLine(q2, q3, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.0f);
+            dl->AddBezierQuadratic(q1, q2, q3, Shadow::GetColor({ 1.0f, 0.72f, 0.22f, 1.0f }), 3.0f);
+            dl->AddCircleFilled(q2, 2.8f, Shadow::GetColor({ 1.0f, 0.35f, 0.40f, 1.0f }));
+
+            Vec2 s1{ ip.x + is.x * 0.65f, ip.y + is.y * 0.50f };
+            Vec2 s2{ ip.x + is.x * 0.82f, ip.y + is.y * 0.04f };
+            Vec2 s3{ ip.x + is.x * 0.98f, ip.y + is.y * 0.50f };
+            Vec2 s4{ ip.x + is.x * 0.82f, ip.y + is.y * 0.96f };
+            dl->AddBezierQuadratic(s1, s2, s3, Shadow::GetColor({ 0.28f, 0.96f, 0.62f, 1.0f }), 2.4f);
+            dl->AddBezierQuadratic(s3, s4, s1, Shadow::GetColor({ 0.28f, 0.96f, 0.62f, 1.0f }), 2.4f);
+            Shadow::PopClipRect();
+        }
+
+        // 5. AddRect (Sharp / Rounded / Partial Flags)
+        if (DrawCardFrame(5, "AddRect", ip, is, cp)) {
+            float rw = (is.x - 12.0f) / 3.0f;
+            float rh = is.y * 0.72f;
+            float ry = ip.y + (is.y - rh) * 0.5f;
+            dl->AddRect({ ip.x, ry }, { rw, rh }, Shadow::GetColor({ 0.35f, 1.0f, 0.52f, 1.0f }), 1.5f, 0.0f, ShadowDrawFlags_RoundCornersNone);
+            dl->AddRect({ ip.x + rw + 6.0f, ry }, { rw, rh }, Shadow::GetColor({ 0.35f, 0.85f, 1.0f, 1.0f }), 2.5f, 8.0f, ShadowDrawFlags_RoundCornersAll);
+            dl->AddRect({ ip.x + (rw + 6.0f) * 2.0f, ry }, { rw, rh }, Shadow::GetColor({ 1.0f, 0.72f, 0.25f, 1.0f }), 2.0f, 10.0f, ShadowDrawFlags_RoundCornersTop);
+            Shadow::PopClipRect();
+        }
+
+        // 6. AddRectFilled (Sharp / Rounded / Partial / Alpha)
+        if (DrawCardFrame(6, "AddRectFilled", ip, is, cp)) {
+            float rw = (is.x - 12.0f) / 3.0f;
+            float rh = is.y * 0.72f;
+            float ry = ip.y + (is.y - rh) * 0.5f;
+            dl->AddRectFilled({ ip.x, ry }, { rw, rh }, Shadow::GetColor({ 0.24f, 0.52f, 0.96f, 0.92f }), 0.0f, ShadowDrawFlags_RoundCornersNone);
+            dl->AddRectFilled({ ip.x + rw + 6.0f, ry }, { rw, rh }, Shadow::GetColor({ 0.72f, 0.36f, 0.96f, 0.92f }), 9.0f, ShadowDrawFlags_RoundCornersAll);
+            dl->AddRectFilled({ ip.x + (rw + 6.0f) * 2.0f, ry }, { rw, rh }, Shadow::GetColor({ 0.20f, 0.84f, 0.65f, 0.88f }), 10.0f, ShadowDrawFlags_RoundCornersLeft);
+            Shadow::PopClipRect();
+        }
+
+        // 7. AddCircle (Auto / Thick / Hex / Oct)
+        if (DrawCardFrame(7, "AddCircle (1.93 API)", ip, is, cp)) {
+            float r = std::min(is.x * 0.14f, is.y * 0.40f);
+            float cy = ip.y + is.y * 0.50f;
+            dl->AddCircle({ ip.x + is.x * 0.18f, cy }, r, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 1.0f }), 0, 1.5f);
+            dl->AddCircle({ ip.x + is.x * 0.18f, cy }, r * 0.58f, Shadow::GetColor({ 1.0f, 0.80f, 0.25f, 0.95f }), 0, 3.0f);
+            dl->AddCircle({ ip.x + is.x * 0.54f, cy }, r, Shadow::GetColor({ 0.35f, 1.0f, 0.60f, 1.0f }), 6, 2.2f);
+            dl->AddCircle({ ip.x + is.x * 0.85f, cy }, r, Shadow::GetColor({ 0.95f, 0.45f, 1.0f, 1.0f }), 8, 2.2f);
+            Shadow::PopClipRect();
+        }
+
+        // 8. AddCircleFilled
+        if (DrawCardFrame(8, "AddCircleFilled", ip, is, cp)) {
+            float r = std::min(is.x * 0.16f, is.y * 0.34f);
+            Vec2 c{ ip.x + is.x * 0.50f, ip.y + is.y * 0.52f };
+            dl->AddCircleFilled({ c.x - r * 0.55f, c.y + r * 0.32f }, r, Shadow::GetColor({ 0.15f, 0.88f, 1.0f, 0.72f }));
+            dl->AddCircleFilled({ c.x + r * 0.55f, c.y + r * 0.32f }, r, Shadow::GetColor({ 1.0f, 0.28f, 0.72f, 0.72f }));
+            dl->AddCircleFilled({ c.x, c.y - r * 0.45f }, r, Shadow::GetColor({ 1.0f, 0.92f, 0.22f, 0.72f }));
+            Shadow::PopClipRect();
+        }
+
+        // 9. AddTriangle
+        if (DrawCardFrame(9, "AddTriangle", ip, is, cp)) {
+            float r = std::min(is.x * 0.20f, is.y * 0.44f);
+            Vec2 c1{ ip.x + is.x * 0.30f, ip.y + is.y * 0.54f };
+            dl->AddTriangle({ c1.x, c1.y - r }, { c1.x - r * 0.95f, c1.y + r * 0.8f }, { c1.x + r * 0.95f, c1.y + r * 0.8f }, Shadow::GetColor({ 0.95f, 0.42f, 1.0f, 1.0f }), 2.5f);
+            float r2 = r * 0.52f;
+            dl->AddTriangle({ c1.x, c1.y - r2 + 3.f }, { c1.x - r2 * 0.95f, c1.y + r2 * 0.8f + 3.f }, { c1.x + r2 * 0.95f, c1.y + r2 * 0.8f + 3.f }, Shadow::GetColor({ 0.45f, 0.92f, 1.0f, 1.0f }), 1.2f);
+            Vec2 c2{ ip.x + is.x * 0.74f, ip.y + is.y * 0.48f };
+            dl->AddTriangle({ c2.x - r * 0.85f, c2.y - r * 0.75f }, { c2.x + r * 0.85f, c2.y - r * 0.75f }, { c2.x, c2.y + r * 0.95f }, Shadow::GetColor({ 1.0f, 0.78f, 0.25f, 1.0f }), 3.2f);
+            Shadow::PopClipRect();
+        }
+
+        // 10. AddTriangleFilled
+        if (DrawCardFrame(10, "AddTriangleFilled", ip, is, cp)) {
+            float r = std::min(is.x * 0.14f, is.y * 0.32f);
+            float cy = ip.y + is.y * 0.50f;
+            // 上/下/左/右四个实心箭头三角
+            Vec2 cU{ ip.x + is.x * 0.16f, cy };
+            Vec2 cD{ ip.x + is.x * 0.39f, cy };
+            Vec2 cL{ ip.x + is.x * 0.62f, cy };
+            Vec2 cR{ ip.x + is.x * 0.85f, cy };
+            dl->AddTriangleFilled({ cU.x, cU.y - r }, { cU.x + r, cU.y + r }, { cU.x - r, cU.y + r }, Shadow::GetColor({ 0.25f, 0.96f, 0.58f, 1.0f }));
+            dl->AddTriangleFilled({ cD.x - r, cD.y - r }, { cD.x + r, cD.y - r }, { cD.x, cD.y + r }, Shadow::GetColor({ 1.0f, 0.38f, 0.42f, 1.0f }));
+            dl->AddTriangleFilled({ cL.x - r, cL.y }, { cL.x + r, cL.y - r }, { cL.x + r, cL.y + r }, Shadow::GetColor({ 0.32f, 0.85f, 1.0f, 1.0f }));
+            dl->AddTriangleFilled({ cR.x - r, cR.y - r }, { cR.x + r, cR.y }, { cR.x - r, cR.y + r }, Shadow::GetColor({ 1.0f, 0.82f, 0.25f, 1.0f }));
+            Shadow::PopClipRect();
+        }
+
+        // 11. AddTexture & PushTexture
+        if (DrawCardFrame(11, "AddTexture / PushTexture", ip, is, cp)) {
+            if (demoTex) {
+                float sz = std::min((is.x - 12.0f) / 3.0f, is.y * 0.84f);
+                float gapT = (is.x - sz * 3.0f) * 0.5f;
+                float ty = ip.y + (is.y - sz) * 0.5f;
+                dl->AddTexture({ ip.x, ty }, { sz, sz }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), demoTex);
+                Shadow::PushTexture(demoTex);
+                dl->AddTexture({ ip.x + sz + gapT, ty }, { sz, sz }, Shadow::GetColor({ 1.0f, 0.45f, 0.45f, 1.0f }));
+                dl->AddTexture({ ip.x + (sz + gapT) * 2.0f, ty }, { sz, sz }, Shadow::GetColor({ 0.40f, 0.88f, 1.0f, 0.65f }));
+                Shadow::PopTexture();
+            }
+            else {
+                dl->AddText({ ip.x, ip.y + (is.y - lineH) * 0.5f }, Shadow::GetColor(Shadow::GuiCol_TextDisabled), "No Logo Texture");
+            }
+            Shadow::PopClipRect();
+        }
+
+        // 12. AddText (Basic + Outline + PixelSnap)
+        if (DrawCardFrame(12, "AddText (Basic)", ip, is, cp)) {
+            dl->AddText({ ip.x, ip.y + 2.0f }, Shadow::GetColor(Shadow::GuiCol_Text), "Default Text");
+            Shadow::PushTextOutline(Color{ 0.0f, 0.0f, 0.0f, 1.0f });
+            dl->AddText({ ip.x, ip.y + lineH + 6.0f }, Shadow::GetColor({ 1.0f, 0.85f, 0.25f, 1.0f }), "Outlined Text");
+            Shadow::PopTextOutline();
+            Shadow::PushTextPixelSnap(true);
+            dl->AddText({ ip.x + 0.4f, ip.y + (lineH + 6.0f) * 2.0f + 0.4f }, Shadow::GetColor({ 0.40f, 0.92f, 1.0f, 1.0f }), "Pixel Snapped");
+            Shadow::PopTextPixelSnap();
+            Shadow::PopClipRect();
+        }
+
+        // 13. AddText (Full Overload: Scale + Shadow + Outline)
+        if (DrawCardFrame(13, "AddText (Full Overload)", ip, is, cp)) {
+            ShadowFont font = !Shadow::g_Ctx.FontStack.empty() ? Shadow::g_Ctx.FontStack.back().Font : Shadow::g_Ctx.DefaultFont;
+            dl->AddText(font, 1.25f, Shadow::GetColor({ 0.95f, 0.20f, 0.35f, 0.85f }), Shadow::GetColor({ 0.05f, 0.08f, 0.16f, 1.0f }),
+                { ip.x, ip.y + 4.0f }, Shadow::GetColor({ 0.92f, 0.97f, 1.0f, 1.0f }), "Scaled 1.25x", true, false);
+            dl->AddText(font, 0.90f, Shadow::GetColor({ 0.0f, 0.0f, 0.0f, 0.9f }), Shadow::GetColor({ 0.20f, 0.72f, 1.0f, 1.0f }),
+                { ip.x, ip.y + lineH * 1.55f + 10.0f }, Shadow::GetColor({ 1.0f, 1.0f, 1.0f, 1.0f }), "Shadow+Outline", true, false);
+            Shadow::PopClipRect();
+        }
+
+        // 14. PushClipRect
+        if (DrawCardFrame(14, "PushClipRect", ip, is, cp)) {
+            const Vec2 clipPos{ ip.x + is.x * 0.12f, ip.y + is.y * 0.12f };
+            const Vec2 clipSz{ is.x * 0.76f, is.y * 0.76f };
+            dl->AddRect(clipPos, clipSz, Shadow::GetColor({ 1.0f, 0.78f, 0.25f, 0.85f }), 1.2f);
+            Shadow::PushClipRect(clipPos, { clipPos.x + clipSz.x, clipPos.y + clipSz.y });
+            dl->AddCircleFilled({ clipPos.x + clipSz.x * 0.10f, clipPos.y + clipSz.y * 0.50f }, clipSz.y * 0.55f, Shadow::GetColor({ 0.22f, 0.75f, 1.0f, 0.72f }));
+            dl->AddText({ clipPos.x + 6.0f, clipPos.y + (clipSz.y - lineH) * 0.5f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), "Clipped Long Primitive Text >>>");
+            dl->AddBezierCubic(
+                { ip.x - 10.f, ip.y + is.y },
+                { ip.x + is.x * 0.35f, ip.y - 18.f },
+                { ip.x + is.x * 0.65f, ip.y + is.y + 18.f },
+                { ip.x + is.x + 10.f, ip.y },
+                Shadow::GetColor({ 1.0f, 0.35f, 0.55f, 0.95f }), 3.2f
+            );
+            Shadow::PopClipRect();
+            Shadow::PopClipRect();
+        }
+
+        // 15. PushGamma
+        if (DrawCardFrame(15, "PushGamma (0.6 / 1.0 / 2.2)", ip, is, cp)) {
+            static constexpr float gammas[3] = { 0.6f, 1.0f, 2.2f };
+            static constexpr const char* gLabels[3] = { "0.6", "1.0", "2.2" };
+            const float sw = (is.x - 12.0f) / 3.0f;
+            const float sh = std::max(20.0f, is.y - lineH - 6.0f);
+            for (int i = 0; i < 3; ++i) {
+                const float sx = ip.x + static_cast<float>(i) * (sw + 6.0f);
+                Shadow::PushGamma(gammas[i]);
+                dl->AddRectFilled({ sx, ip.y }, { sw, sh }, Shadow::GetColor({ 0.22f, 0.58f, 0.92f, 1.0f }), 4.0f);
+                Shadow::PopGamma();
+                const Vec2 ls = Shadow::MeasureTextSize(gLabels[i]);
+                dl->AddText({ sx + (sw - ls.x) * 0.5f, ip.y + sh + 3.0f }, Shadow::GetColor(Shadow::GuiCol_Text), gLabels[i]);
+            }
+            Shadow::PopClipRect();
+        }
     }
 
     // ShowDemoWindow
@@ -4695,32 +5086,14 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("DrawList Channels")) {
-                        Vec2 p = Shadow::g_Ctx.Cursor;
-                        Shadow::Dummy({ 220.f, 100.f });
-
-                        ShadowDrawList* dl = Shadow::GetWindowDrawList();
-                        dl->ChannelsSplit(2);
-                        dl->SetChannel(0);
-                        dl->AddRectFilled(p, { 120.f, 80.f }, Shadow::GetColor({ 1.f, 0.f, 0.f, 0.8f }));
-                        dl->SetChannel(1);
-                        dl->AddRectFilled({ p.x + 60.f, p.y + 20.f }, { 120.f, 80.f }, Shadow::GetColor({ 0.f, 0.f, 1.f, 0.8f }));
-                        dl->ChannelsMerge();
-
-                        Shadow::HelpMarker("ChannelsSplit / SetChannel / ChannelsMerge demo.");
+                        RenderDrawListChannelsDemo();
+                        Shadow::HelpMarker("Adaptive demo of ChannelsSplit / SetChannel / ChannelsMerge (out-of-order Z-layering and multi-layer card compositing).");
                     }
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("DrawList Primitives")) {
-                        Shadow::Vec2 p = Shadow::g_Ctx.Cursor;
-                        Shadow::Dummy({ 300.f, 200.f });
-                        ShadowDrawList* dl = Shadow::GetWindowDrawList();
-                        dl->AddLine({ p.x, p.y }, { p.x + 100.f, p.y + 50.f }, Shadow::GetColor({ 1.f, 0.f, 0.f, 1.f }), 2.f);
-                        dl->AddRect({ p.x + 120.f, p.y }, { 80.f, 60.f }, Shadow::GetColor({ 0.f, 1.f, 0.f, 1.f }), 2.f);
-                        dl->AddRectFilled({ p.x + 220.f, p.y }, { 60.f, 40.f }, Shadow::GetColor({ 0.f, 0.f, 1.f, 1.f }));
-                        dl->AddCircleFilled({ p.x + 50.f, p.y + 120.f }, 30.f, Shadow::GetColor({ 1.f, 1.f, 0.f, 1.f }));
-                        dl->AddTriangle({ p.x + 120.f, p.y + 100.f }, { p.x + 180.f, p.y + 100.f }, { p.x + 150.f, p.y + 150.f }, Shadow::GetColor({ 1.f, 0.f, 1.f, 1.f }), 2.f);
-                        dl->AddTriangleFilled({ p.x + 200.f, p.y + 100.f }, { p.x + 260.f, p.y + 100.f }, { p.x + 230.f, p.y + 150.f }, Shadow::GetColor({ 0.f, 1.f, 1.f, 1.f }));
-                        dl->AddText({ p.x + 10.f, p.y + 180.f }, Shadow::GetColor({ 1.f, 1.f, 1.f, 1.f }), "DrawList Text");
+                        RenderDrawListPrimitivesDemo();
+                        Shadow::HelpMarker("Adaptive gallery covering all static DrawList primitives, text overloads, clipping, and gamma.");
                     }
                     Shadow::TreePop();
 

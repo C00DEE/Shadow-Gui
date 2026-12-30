@@ -114,6 +114,12 @@ namespace Shadow {
     constexpr float POLYLINE_MIN_SEGMENT_LEN_SQ = 1e-6f;
     constexpr float POLYLINE_MIN_STEP_SQ = 0.0625f;
 
+    // 空心圆自适应折线拟合配置常量
+    constexpr float CIRCLE_TESSELLATION_MAX_ERROR = 0.30f;
+    constexpr int   CIRCLE_AUTO_MIN_SEGMENTS = 12;
+    constexpr int   CIRCLE_AUTO_MAX_SEGMENTS = 512;
+    constexpr float SHADOW_TWO_PI = 6.28318530717958647692f;
+
     // ResizeGrip 圆角逐行扫描时的行高（像素）
     constexpr float RESIZE_GRIP_SCANLINE_HEIGHT = 1.0f;
 
@@ -729,6 +735,7 @@ namespace Shadow {
         void AddBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness = 1.0f, int num_segments = 0, ShadowDrawFlags flags = ShadowDrawFlags_None);
         void AddRect(Vec2 pos, Vec2 size, Color color, float thickness = 1.0f, float rounding = 0.f, ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll);
         void AddRectFilled(Vec2 pos, Vec2 size, Color color, float rounding = 0.f, ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll);
+        void AddCircle(Vec2 center, float radius, Color color, int num_segments = 0, float thickness = 1.0f, ShadowDrawFlags flags = ShadowDrawFlags_None);
         void AddCircleFilled(Vec2 center, float radius, Color color);
         void AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture = {});
         void AddTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness = 1.0f);
@@ -3657,6 +3664,41 @@ namespace Shadow {
             }
         }
         AddPolyline(pts.data(), static_cast<int>(pts.size()), color, thickness, flags);
+    }
+
+    inline int CalcCircleAutoSegmentCount(float radius, float maxError = CIRCLE_TESSELLATION_MAX_ERROR) noexcept {
+        if (radius <= 0.0f) {
+            return CIRCLE_AUTO_MIN_SEGMENTS;
+        }
+        const float err = std::max(0.05f, maxError);
+        if (err >= radius) {
+            return CIRCLE_AUTO_MIN_SEGMENTS;
+        }
+        const float cosHalf = std::clamp(1.0f - err / radius, -1.0f, 1.0f);
+        const float stepAngle = std::acos(cosHalf);
+        if (stepAngle <= 1e-5f) {
+            return CIRCLE_AUTO_MAX_SEGMENTS;
+        }
+        const int segs = static_cast<int>(std::ceil((SHADOW_TWO_PI * 0.5f) / stepAngle));
+        return std::clamp(segs, CIRCLE_AUTO_MIN_SEGMENTS, CIRCLE_AUTO_MAX_SEGMENTS);
+    }
+
+    inline void ShadowDrawList::AddCircle(Vec2 center, float radius, Color color, int num_segments, float thickness, ShadowDrawFlags flags) {
+        if (radius <= 0.0f || thickness <= 0.0f) {
+            return;
+        }
+        const int segments = (num_segments <= 0)
+            ? CalcCircleAutoSegmentCount(radius)
+            : std::max(num_segments, 3);
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments));
+        const float angleStep = SHADOW_TWO_PI / static_cast<float>(segments);
+        for (int i = 0; i < segments; ++i) {
+            const float a = static_cast<float>(i) * angleStep;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
+        }
+        AddPolyline(pts.data(), segments, color, thickness, flags | ShadowDrawFlags_Closed);
     }
 
     // 剪贴板操作
