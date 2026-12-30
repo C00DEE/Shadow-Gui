@@ -849,10 +849,12 @@ namespace Shadow {
         Vec2 ClipMin;
         Vec2 ClipMax;
         std::vector<std::pair<Vec2, Vec2>> ClipStack;
-        ShadowWindow* CurrentWindow;
+        size_t CurrentWindowId = 0;
 
-        bool IsDragging;
-        Vec2 DragOffset;
+        bool IsDragging = false;
+        Vec2 DragOffset = { 0.f, 0.f };
+        bool IsResizing = false;
+        bool IsDraggingScrollbar = false;
 
         bool Closed;
 
@@ -1033,6 +1035,7 @@ namespace Shadow {
         std::string HexInputBuffer;
 
         size_t DraggingSliderId = 0;
+        size_t ActiveDragWindowId = 0;
         size_t FocusedSliderId = 0;
 
         size_t ActiveInputId = 0;
@@ -2120,22 +2123,9 @@ namespace Shadow {
         return true;
     }
 
-    inline bool IsMouseHovering(Vec2 pos, Vec2 size) {
+    inline bool CanMouseHoverCurrentContext(bool allowWhileActive = true) {
         if (g_Ctx.CurrentWindowFlags & ShadowWindowFlags_NoMouseInputs) {
             return false;
-        }
-
-        // 窗口 Z 轴遮挡处理：不属于当前悬停窗口的背景元素直接屏蔽交互（排除拖拽操作本身）
-        if (!g_Ctx.InPopup && !g_Ctx.InTooltip && g_Ctx.CurrentWindow) {
-            if (g_Ctx.HoveredWindowId != g_Ctx.CurrentWindow->Id) {
-                bool activeInThisWindow = g_Ctx.IsDragging || g_Ctx.IsResizing || g_Ctx.IsDraggingScrollbar ||
-                    g_Ctx.DraggingSliderId != 0 || g_Ctx.DraggingTabId != 0 ||
-                    g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0;
-
-                if (!activeInThisWindow) {
-                    return false;
-                }
-            }
         }
 
         // 弹窗存在且当前正在绘制背景控件时屏蔽交互（弹窗优先级最高，多层级弹窗互相遮挡判定）
@@ -2145,23 +2135,85 @@ namespace Shadow {
             }
             if (!g_Ctx.PopupStack.empty()) {
                 size_t currentPopupId = g_Ctx.PopupStack.back().Id;
-                bool isObscured = false;
                 bool foundCurrent = false;
                 for (size_t pid : g_Ctx.ActivePopups) {
                     if (foundCurrent) {
                         // 在 ActivePopups 里排名靠后的属于更顶层的弹窗
-                        auto& higherWin = g_Ctx.Windows[pid];
-                        if (IsMouseHoveringRaw(higherWin.Pos, higherWin.Size)) {
-                            isObscured = true;
-                            break;
+                        auto it = g_Ctx.Windows.find(pid);
+                        if (it != g_Ctx.Windows.end() && it->second.Id != 0) {
+                            if (IsMouseHoveringRaw(it->second.Pos, it->second.Size)) {
+                                return false;
+                            }
                         }
                     }
-                    if (pid == currentPopupId) foundCurrent = true;
+                    if (pid == currentPopupId) {
+                        foundCurrent = true;
+                    }
                 }
-                if (isObscured) return false;
             }
         }
 
+        // 窗口 Z 轴遮挡处理：不属于当前悬停窗口的背景元素直接屏蔽交互（排除当前窗口内的拖拽操作本身）
+        if (!g_Ctx.InPopup && !g_Ctx.InTooltip && g_Ctx.CurrentWindow) {
+            if (g_Ctx.HoveredWindowId != g_Ctx.CurrentWindow->Id) {
+                if (!allowWhileActive) {
+                    return false;
+                }
+                bool activeInThisWindow = g_Ctx.IsDragging || g_Ctx.IsResizing || g_Ctx.IsDraggingScrollbar ||
+                    (g_Ctx.ActiveDragWindowId == g_Ctx.CurrentWindow->Id &&
+                        (g_Ctx.DraggingSliderId != 0 || g_Ctx.DraggingTabId != 0 ||
+                            g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0));
+
+                if (!activeInThisWindow) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    inline bool IsAnyOtherWindowDragging(size_t selfId) noexcept {
+        if (g_Ctx.DraggingSliderId != 0 || g_Ctx.IsDraggingSV || g_Ctx.IsDraggingHue ||
+            g_Ctx.IsDraggingAlpha || g_Ctx.DraggingTabId != 0 ||
+            g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0) {
+            return true;
+        }
+
+        for (size_t i = 0; i < g_Ctx.PopupStack.size(); ++i) {
+            const auto& frame = g_Ctx.PopupStack.Data[i];
+            if (frame.Id != 0 && frame.CurrentWindowId != 0 && frame.CurrentWindowId != selfId) {
+                if (frame.IsDragging || frame.IsResizing || frame.IsDraggingScrollbar) {
+                    return true;
+                }
+            }
+        }
+
+        for (const auto& pair : g_Ctx.Windows) {
+            if (pair.first == selfId) continue;
+            if (g_Ctx.FrameCount - pair.second.LastAccessedFrame > 1) continue;
+
+            bool overriddenByStack = false;
+            for (size_t i = 0; i < g_Ctx.PopupStack.size(); ++i) {
+                if (g_Ctx.PopupStack.Data[i].CurrentWindowId == pair.first) {
+                    overriddenByStack = true;
+                    break;
+                }
+            }
+            if (overriddenByStack) continue;
+
+            if (pair.second.IsDragging || pair.second.IsResizing || pair.second.IsDraggingScrollbar) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    inline bool IsMouseHovering(Vec2 pos, Vec2 size) {
+        if (!CanMouseHoverCurrentContext(true)) {
+            return false;
+        }
         return IsMouseHoveringRaw(pos, size);
     }
 
@@ -4070,9 +4122,11 @@ namespace Shadow {
         backup.ClipMin = g_Ctx.ClipMin;
         backup.ClipMax = g_Ctx.ClipMax;
         backup.ClipStack = g_Ctx.ClipStack;
-        backup.CurrentWindow = g_Ctx.CurrentWindow;
+        backup.CurrentWindowId = g_Ctx.CurrentWindow ? g_Ctx.CurrentWindow->Id : 0;
         backup.IsDragging = g_Ctx.IsDragging;
         backup.DragOffset = g_Ctx.DragOffset;
+        backup.IsResizing = g_Ctx.IsResizing;
+        backup.IsDraggingScrollbar = g_Ctx.IsDraggingScrollbar;
         backup.Closed = false;
         backup.BgBorderCmdIdx = 0;
         backup.BgFilledCmdIdx = 0;
@@ -4085,6 +4139,8 @@ namespace Shadow {
         backup.CurrentWindowRounding = g_Ctx.CurrentWindowRounding;
 
         g_Ctx.InPopup = true;
+        g_Ctx.IsResizing = false;
+        g_Ctx.IsDraggingScrollbar = false;
 
         auto& win = g_Ctx.Windows[id];
         g_Ctx.CurrentWindow = &win;
@@ -4137,17 +4193,9 @@ namespace Shadow {
         g_Ctx.CurrentScrollbarWidth = 0.f;
 
         bool noMove = (g_Ctx.CurrentWindowFlags & ShadowWindowFlags_NoMove) != 0;
-        bool hoveringWholeWindow = IsMouseHoveringRaw(g_Ctx.WindowPos, g_Ctx.WindowSize);
+        bool hoveringWholeWindow = IsMouseHovering(g_Ctx.WindowPos, g_Ctx.WindowSize);
 
-        bool isOtherDragging = (g_Ctx.DraggingSliderId != 0) || g_Ctx.IsDraggingSV || g_Ctx.IsDraggingHue || g_Ctx.IsDraggingAlpha || g_Ctx.DraggingTabId != 0 || g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0;
-        for (const auto& pair : g_Ctx.Windows) {
-            if (pair.first != id) {
-                if (pair.second.IsDragging || pair.second.IsResizing || pair.second.IsDraggingScrollbar) {
-                    isOtherDragging = true;
-                    break;
-                }
-            }
-        }
+        bool isOtherDragging = IsAnyOtherWindowDragging(id);
 
         bool isTopmostPopup = !g_Ctx.ActivePopups.empty() && g_Ctx.ActivePopups.back() == id;
 
@@ -4273,9 +4321,17 @@ namespace Shadow {
         g_Ctx.ClipMin = backup.ClipMin;
         g_Ctx.ClipMax = backup.ClipMax;
         g_Ctx.ClipStack = backup.ClipStack;
-        g_Ctx.CurrentWindow = backup.CurrentWindow;
+        if (backup.CurrentWindowId != 0) {
+            auto itWin = g_Ctx.Windows.find(backup.CurrentWindowId);
+            g_Ctx.CurrentWindow = (itWin != g_Ctx.Windows.end()) ? &itWin->second : nullptr;
+        }
+        else {
+            g_Ctx.CurrentWindow = nullptr;
+        }
         g_Ctx.IsDragging = backup.IsDragging;
         g_Ctx.DragOffset = backup.DragOffset;
+        g_Ctx.IsResizing = backup.IsResizing;
+        g_Ctx.IsDraggingScrollbar = backup.IsDraggingScrollbar;
 
         g_Ctx.LineStartY = backup.LineStartY;
         g_Ctx.LineMaxY = backup.LineMaxY;
@@ -4725,18 +4781,22 @@ namespace Shadow {
                 Vec2 thumbPos = { trackPos.x, thumbY };
                 Vec2 thumbSize = { scrollbarWidth, thumbHeight };
 
-                bool hoveringThumb = IsMouseHovering(thumbPos, thumbSize);
-                bool hoveringTrack = IsMouseHovering(trackPos, trackSize);
+                bool canHoverListScroll = CanMouseHoverCurrentContext(false);
+                bool hoveringThumb = canHoverListScroll && IsMouseHoveringRaw(thumbPos, thumbSize);
+                bool hoveringTrack = canHoverListScroll && IsMouseHoveringRaw(trackPos, trackSize);
 
                 if (g_Ctx.MouseClicked && hoveringThumb) {
                     g_Ctx.DraggingListBoxScrollId = backup.Id;
+                    g_Ctx.ActiveDragWindowId = g_Ctx.CurrentWindow ? g_Ctx.CurrentWindow->Id : 0;
                     g_Ctx.ListBoxScrollDragOffset = g_Ctx.MousePos.y - thumbPos.y;
+                    g_Ctx.IsDragging = false;
                     g_Ctx.MouseClicked = false;
                 }
                 else if (g_Ctx.MouseClicked && hoveringTrack) {
                     if (g_Ctx.MousePos.y < thumbPos.y) scrollY -= viewHeight;
                     else scrollY += viewHeight;
                     scrollY = std::clamp(scrollY, 0.f, maxScroll);
+                    g_Ctx.IsDragging = false;
                     g_Ctx.MouseClicked = false;
                 }
 
@@ -4881,13 +4941,15 @@ namespace Shadow {
 
     inline bool InputTextEx(size_t id, Vec2 pos, Vec2 size, std::string& text, ShadowInputTextFlags flags = 0, bool is_popup = false, std::string_view hint = "") {
         bool disabled = IsDisabled();
-        bool hovered = is_popup ? IsMouseHoveringRaw(pos, size) : IsMouseHovering(pos, size);
+        (void)is_popup;
+        bool hovered = IsMouseHovering(pos, size);
 
         bool isReadOnly = (flags & ShadowInputTextFlags_ReadOnly) != 0;
         bool isPassword = (flags & ShadowInputTextFlags_Password) != 0;
 
         if (g_Ctx.MouseClicked) {
             if (hovered && !disabled) {
+                g_Ctx.IsDragging = false;
                 g_Ctx.ActiveInputId = id;
                 g_Ctx.ActiveId = id;
                 g_Ctx.InputCursorPos = static_cast<int>(text.size());
@@ -5923,6 +5985,7 @@ namespace Shadow {
             g_Ctx.DraggingTabDisplayInfo.id = 0;
             g_Ctx.DraggingTabBarScrollId = 0;
             g_Ctx.DraggingListBoxScrollId = 0;
+            g_Ctx.ActiveDragWindowId = 0;
             g_Ctx.IsDraggingSV = false;
             g_Ctx.IsDraggingHue = false;
             g_Ctx.IsDraggingAlpha = false;
@@ -5941,7 +6004,9 @@ namespace Shadow {
             bool clickedInsideAny = false;
             for (int i = (int)g_Ctx.ActivePopups.size() - 1; i >= 0; --i) {
                 size_t pid = g_Ctx.ActivePopups[i];
-                auto& win = g_Ctx.Windows[pid];
+                auto itWin = g_Ctx.Windows.find(pid);
+                if (itWin == g_Ctx.Windows.end()) continue;
+                const auto& win = itWin->second;
                 if (g_Ctx.MousePos.x >= win.Pos.x && g_Ctx.MousePos.x <= win.Pos.x + win.Size.x &&
                     g_Ctx.MousePos.y >= win.Pos.y && g_Ctx.MousePos.y <= win.Pos.y + win.Size.y) {
                     g_Ctx.ActivePopups.resize(i + 1);
@@ -6165,23 +6230,15 @@ namespace Shadow {
         float effectiveWindowRounding = CalcEffectiveRounding(g_Ctx.Style.WindowRounding, g_Ctx.WindowSize);
         g_Ctx.CurrentWindowRounding = effectiveWindowRounding;
 
+        bool canHoverChrome = CanMouseHoverCurrentContext(false);
         bool hoveringWholeWindow = noMouseInputs ? false : IsMouseHovering(g_Ctx.WindowPos, wholeWindowSize);
 
         float effectiveGripSize = CalcEffectiveResizeGripSize(g_Ctx.Style.ResizeGripSize, effectiveWindowRounding, g_Ctx.WindowSize);
-        g_Ctx.IsHoveringResize = (!noResize && !noMouseInputs && !g_Ctx.IsDraggingScrollbar)
+        g_Ctx.IsHoveringResize = (!noResize && !noMouseInputs && !g_Ctx.IsDraggingScrollbar && canHoverChrome)
             ? IsMouseHoveringResizeGrip(g_Ctx.WindowPos, g_Ctx.WindowSize, effectiveGripSize, effectiveWindowRounding)
             : false;
 
-        bool isOtherDragging = (g_Ctx.DraggingSliderId != 0) || g_Ctx.IsDraggingSV || g_Ctx.IsDraggingHue || g_Ctx.IsDraggingAlpha || g_Ctx.DraggingTabId != 0 || g_Ctx.DraggingTabBarScrollId != 0 || g_Ctx.DraggingListBoxScrollId != 0;
-
-        for (const auto& pair : g_Ctx.Windows) {
-            if (pair.first != id && (g_Ctx.FrameCount - pair.second.LastAccessedFrame <= 1)) {
-                if (pair.second.IsDragging || pair.second.IsResizing || pair.second.IsDraggingScrollbar) {
-                    isOtherDragging = true;
-                    break;
-                }
-            }
-        }
+        bool isOtherDragging = IsAnyOtherWindowDragging(id);
 
         if (hoveringWholeWindow && g_Ctx.MouseClicked) {
             g_Ctx.ActiveInputId = 0;
@@ -6217,7 +6274,7 @@ namespace Shadow {
                 Vec2 thumbPos = { trackPos.x, thumbY };
                 Vec2 thumbSize = { trackSize.x, thumbHeight };
 
-                bool blockScrollbarHover = noMouseInputs || g_Ctx.IsHoveringResize || g_Ctx.IsResizing;
+                bool blockScrollbarHover = noMouseInputs || g_Ctx.IsHoveringResize || g_Ctx.IsResizing || !canHoverChrome;
                 bool hoveringThumb = blockScrollbarHover ? false : IsMouseHoveringRaw(thumbPos, thumbSize);
                 bool hoveringTrack = blockScrollbarHover ? false : IsMouseHoveringRaw(trackPos, trackSize);
 
@@ -6227,11 +6284,13 @@ namespace Shadow {
                     if (!noMouseInputs && g_Ctx.MouseClicked && hoveringThumb) {
                         g_Ctx.IsDraggingScrollbar = true;
                         g_Ctx.ScrollDragOffset = g_Ctx.MousePos.y - thumbPos.y;
+                        g_Ctx.MouseClicked = false;
                     }
                     else if (!noMouseInputs && g_Ctx.MouseClicked && hoveringTrack) {
                         if (g_Ctx.MousePos.y < thumbPos.y) g_Ctx.ScrollY -= viewHeight;
                         else g_Ctx.ScrollY += viewHeight;
                         g_Ctx.ScrollY = std::clamp(g_Ctx.ScrollY, 0.f, maxScroll);
+                        g_Ctx.MouseClicked = false;
                     }
                 }
 
@@ -6271,6 +6330,7 @@ namespace Shadow {
             g_Ctx.IsResizing = true;
             g_Ctx.ResizeStartPos = g_Ctx.MousePos;
             g_Ctx.ResizeStartSize = g_Ctx.WindowSize;
+            g_Ctx.MouseClicked = false;
         }
         if (g_Ctx.IsResizing && isOtherDragging) g_Ctx.IsResizing = false;
 
@@ -6284,7 +6344,7 @@ namespace Shadow {
         effectiveWindowRounding = CalcEffectiveRounding(g_Ctx.Style.WindowRounding, g_Ctx.WindowSize);
         g_Ctx.CurrentWindowRounding = effectiveWindowRounding;
 
-        if (!isOtherDragging && (g_Ctx.IsResizing || (g_Ctx.IsHoveringResize && (g_Ctx.HoveredWindowId == id || g_Ctx.HoveredWindowId == 0) && !hasPopupOpen))) {
+        if (!isOtherDragging && (g_Ctx.IsResizing || (g_Ctx.IsHoveringResize && !hasPopupOpen))) {
             g_Ctx.MouseCursor = ShadowMouseCursor_ResizeNWSE;
         }
 
@@ -6603,7 +6663,7 @@ namespace Shadow {
                 Vec2 thumbPos = { trackPos.x, thumbY };
                 Vec2 thumbSize = { trackSize.x, thumbHeight };
 
-                bool hoveringThumb = !g_Ctx.IsHoveringResize && !g_Ctx.IsResizing && IsMouseHoveringRaw(thumbPos, thumbSize);
+                bool hoveringThumb = !g_Ctx.IsHoveringResize && !g_Ctx.IsResizing && CanMouseHoverCurrentContext(false) && IsMouseHoveringRaw(thumbPos, thumbSize);
                 Color thumbColor = g_Ctx.IsDraggingScrollbar ? GetColor(GuiCol_SliderGrab) : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
                 GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, g_Ctx.Style.ScrollbarRounding);
             }
@@ -6838,19 +6898,25 @@ namespace Shadow {
             Vec2 thumbPos = { thumbX, trackPos.y };
             Vec2 thumbSize = { thumbWidth, barHeight };
 
-            bool hoveringThumb = IsMouseHoveringRaw(thumbPos, thumbSize);
-            bool hoveringTrack = IsMouseHoveringRaw(trackPos, trackSize);
+            bool canHoverTabScroll = CanMouseHoverCurrentContext(false);
+            bool hoveringThumb = canHoverTabScroll && IsMouseHoveringRaw(thumbPos, thumbSize);
+            bool hoveringTrack = canHoverTabScroll && IsMouseHoveringRaw(trackPos, trackSize);
 
-            if (!overListBox) {
+            size_t selfWindowId = g_Ctx.CurrentWindow ? g_Ctx.CurrentWindow->Id : 0;
+            bool blockTabScroll = overListBox || g_Ctx.IsResizing || g_Ctx.IsDraggingScrollbar || IsAnyOtherWindowDragging(selfWindowId);
+            if (!blockTabScroll) {
                 if (g_Ctx.MouseClicked && hoveringThumb) {
                     g_Ctx.DraggingTabBarScrollId = tabBarId;
+                    g_Ctx.ActiveDragWindowId = selfWindowId;
                     g_Ctx.TabBarScrollDragOffset = g_Ctx.MousePos.x - thumbPos.x;
+                    g_Ctx.IsDragging = false;
                     g_Ctx.MouseClicked = false;
                 }
                 else if (g_Ctx.MouseClicked && hoveringTrack) {
                     if (g_Ctx.MousePos.x < thumbPos.x) scrollX -= viewWidth * 0.5f;
                     else scrollX += viewWidth * 0.5f;
                     scrollX = std::clamp(scrollX, 0.f, maxScrollX);
+                    g_Ctx.IsDragging = false;
                     g_Ctx.MouseClicked = false;
                 }
             }
@@ -6974,11 +7040,13 @@ namespace Shadow {
 
             if (reorderable) {
                 g_Ctx.DraggingTabId = id;
+                g_Ctx.ActiveDragWindowId = g_Ctx.CurrentWindow ? g_Ctx.CurrentWindow->Id : 0;
                 g_Ctx.DraggingTabBarId = tabBarId;
                 g_Ctx.DraggingTabGrabOffsetX = g_Ctx.MousePos.x - tabPos.x;
                 g_Ctx.DraggingTabCurrentX = tabPos.x;
                 isDraggingSelf = true;
             }
+            g_Ctx.IsDragging = false;
             g_Ctx.MouseClicked = false;
         }
 
@@ -7081,6 +7149,43 @@ namespace Shadow {
         g_Ctx.MouseWheel = 0.f;
     }
 
+    inline bool RenderComboPopup(int* current_item, const std::vector<std::string>& items, float boxWidth) {
+        bool toggled = false;
+        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
+
+        if (BeginPopup("##ComboPopup", ShadowWindowFlags_NoMove)) {
+            float popupWidth = boxWidth > 0.f ? boxWidth : g_Ctx.WindowSize.x;
+            for (size_t i = 0; i < items.size(); ++i) {
+                Vec2 itemPos = g_Ctx.Cursor;
+                bool itemHovered = IsMouseHovering(itemPos, { popupWidth, g_Ctx.ItemHeight });
+                bool isCurrentItem = (*current_item == static_cast<int>(i));
+
+                if (itemHovered) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { popupWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_FrameBgHovered), g_Ctx.Style.FrameRounding);
+                    if (g_Ctx.MouseClicked) {
+                        *current_item = static_cast<int>(i);
+                        CloseCurrentPopup();
+                        g_Ctx.MouseClicked = false;
+                        toggled = true;
+                    }
+                }
+                else if (isCurrentItem) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { popupWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_DropdownActive), g_Ctx.Style.FrameRounding);
+                }
+
+                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddText({ itemPos.x + g_Ctx.Style.FramePadding.x, itemPos.y + g_Ctx.Style.FramePadding.y }, textCol, items[i]);
+
+                SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
+            }
+            g_Ctx.LastItemMaxX = g_Ctx.Cursor.x + popupWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x + popupWidth;
+        }
+        EndPopup();
+        PopStyleVar();
+        return toggled;
+    }
+
     inline bool Combo(std::string_view name, int* current_item, const std::vector<std::string>& items, ShadowComboFlags flags = ShadowComboFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
         if (!g_Ctx.InActiveTab) return false;
         std::string_view display; size_t id; ParseLabel(name, display, id);
@@ -7102,8 +7207,9 @@ namespace Shadow {
             Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
+            bool toggled = IsPopupOpen("##ComboPopup") ? RenderComboPopup(current_item, items, size_arg.x) : false;
             PopID();
-            return false;
+            return toggled;
         }
 
         float textWidth = 0.f;
@@ -7155,8 +7261,9 @@ namespace Shadow {
 
         ItemSize(min, max);
         if (!ItemAdd(min, max, id, disabled)) {
+            bool toggled = IsPopupOpen("##ComboPopup") ? RenderComboPopup(current_item, items, boxWidth) : false;
             PopID();
-            return false;
+            return toggled;
         }
 
         Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
@@ -7199,37 +7306,9 @@ namespace Shadow {
             GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
         }
 
-        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
-
-        if (BeginPopup("##ComboPopup", ShadowWindowFlags_NoMove)) {
-            for (size_t i = 0; i < items.size(); ++i) {
-                Vec2 itemPos = g_Ctx.Cursor;
-                bool itemHovered = IsMouseHoveringRaw(itemPos, { boxWidth, g_Ctx.ItemHeight });
-                bool isCurrentItem = (*current_item == static_cast<int>(i));
-
-                if (itemHovered) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { boxWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_FrameBgHovered), g_Ctx.Style.FrameRounding);
-                    if (g_Ctx.MouseClicked) {
-                        *current_item = static_cast<int>(i);
-                        CloseCurrentPopup();
-                        g_Ctx.MouseClicked = false;
-                        toggled = true;
-                    }
-                }
-                else if (isCurrentItem) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { boxWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_DropdownActive), g_Ctx.Style.FrameRounding);
-                }
-
-                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddText({ itemPos.x + g_Ctx.Style.FramePadding.x, itemPos.y + g_Ctx.Style.FramePadding.y }, textCol, items[i]);
-
-                SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
-            }
-            g_Ctx.LastItemMaxX = g_Ctx.Cursor.x + boxWidth;
-            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x + boxWidth;
+        if (RenderComboPopup(current_item, items, boxWidth)) {
+            toggled = true;
         }
-        EndPopup();
-        PopStyleVar();
 
         PopID();
         return toggled;
@@ -7744,7 +7823,13 @@ namespace Shadow {
         bool hovered = !disabled && IsMouseHovering(sliderPos, size);
 
         if (!disabled && g_Ctx.MouseClicked) {
-            if (hovered) { g_Ctx.DraggingSliderId = id; g_Ctx.FocusedSliderId = id; g_Ctx.ActiveId = id; }
+            if (hovered) {
+                g_Ctx.DraggingSliderId = id;
+                g_Ctx.ActiveDragWindowId = g_Ctx.CurrentWindow ? g_Ctx.CurrentWindow->Id : 0;
+                g_Ctx.FocusedSliderId = id;
+                g_Ctx.ActiveId = id;
+                g_Ctx.IsDragging = false;
+            }
             else if (g_Ctx.FocusedSliderId == id) g_Ctx.FocusedSliderId = 0;
         }
 
@@ -7810,137 +7895,7 @@ namespace Shadow {
         PopID();
     }
 
-    inline void ColorPicker(std::string_view name, float* r, float* g, float* b, float* a, ShadowColorPickerFlags flags = ShadowColorPickerFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
-        if (!g_Ctx.InActiveTab) return;
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-        g_Ctx.WidgetCount++;
-        PushID(name);
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
-        bool disabled = IsDisabled();
-        bool noText = (flags & ShadowColorPickerFlags_NoText) != 0;
-        bool noRightAlign = (flags & ShadowColorPickerFlags_NoRightAlign) != 0;
-
-        Vec2 pos = g_Ctx.Cursor;
-        Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
-
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = !noRightAlign
-                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
-                : (pos.x + boxSize.x);
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            PopID();
-            return;
-        }
-
-        float textWidth = 0.f;
-        if (!noText && noRightAlign) {
-            textWidth = MeasureTextSize(display).x;
-        }
-
-        Vec2 boxPos;
-
-        if (noRightAlign) {
-            boxPos = { pos.x + (noText ? 0.f : textWidth + 10.f), pos.y };
-        }
-        else {
-            float rightMargin = GetRightMargin();
-            boxPos = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - rightMargin - boxSize.x, pos.y };
-        }
-
-        Vec2 min = { std::min(pos.x, boxPos.x), pos.y };
-        Vec2 max = { boxPos.x + boxSize.x, pos.y + itemHeight };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, id, disabled)) {
-            PopID();
-            return;
-        }
-
-        if (!noText) {
-            Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-            GetWindowDrawList()->AddText({ pos.x, pos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, display);
-        }
-
-        bool hovered = !disabled && IsMouseHovering(boxPos, boxSize);
-
-        if (hovered && g_Ctx.MouseDown) {
-            g_Ctx.ActiveId = id;
-        }
-
-        if (hovered && g_Ctx.MouseClicked) {
-            g_Ctx.IsDragging = false;
-
-            if (IsPopupOpen("##ColorPickerPopup")) {
-                CloseCurrentPopup();
-            }
-            else {
-                OpenPopup("##ColorPickerPopup");
-
-                g_Ctx.ColorPickerR = r; g_Ctx.ColorPickerG = g; g_Ctx.ColorPickerB = b; g_Ctx.ColorPickerA = a;
-                RGBtoHSV(*r, *g, *b, g_Ctx.ColorPickerH, g_Ctx.ColorPickerS, g_Ctx.ColorPickerV);
-
-                float padding = g_Ctx.Style.CPPadding;
-                float svSize = g_Ctx.Style.CPSVSize;
-                float hueWidth = g_Ctx.Style.CPHueWidth;
-                float alphaWidth = g_Ctx.Style.CPAlphaWidth;
-                float spacing = g_Ctx.Style.CPSpacing;
-
-                float hexBoxHeight = std::max(g_Ctx.Style.ColorPickerHexBoxMinHeight, g_Ctx.ItemHeight + g_Ctx.Style.ColorPickerHexBoxExtraHeight);
-                float popupWidth = padding * 2.f + svSize + spacing * 2.f + hueWidth + alphaWidth;
-                float popupHeight = padding * 2.f + svSize + spacing + hexBoxHeight;
-                float safePad = CalcRoundedCornerSafePadding(CalcEffectiveRounding(g_Ctx.Style.PopupRounding, { popupWidth, popupHeight }));
-                if (safePad > padding) {
-                    float extra = (safePad - padding) * 2.f;
-                    popupWidth += extra;
-                    popupHeight += extra;
-                }
-
-                SetNextWindowPos({ boxPos.x + boxSize.x + g_Ctx.Style.ItemSpacing.x, boxPos.y + itemHeight + g_Ctx.Style.PopupHeightExtra });
-                SetNextWindowSize({ popupWidth, popupHeight });
-            }
-            g_Ctx.MouseClicked = false;
-        }
-
-        float globalAlpha = GetColor(GuiCol_ColorPickerLight).a;
-
-        Color cbLight = GetColor(GuiCol_CheckerboardLight);
-        Color cbDark = GetColor(GuiCol_CheckerboardDark);
-
-        float currentA = a ? *a : 1.0f;
-        int checkerSize = g_Ctx.Style.ColorPickerCheckerSize;
-
-        if (currentA >= 1.0f) {
-            GetWindowDrawList()->AddRectFilled(boxPos, boxSize, { *r, *g, *b, globalAlpha });
-        }
-        else {
-            for (int y = 0; y < boxSize.y; y += checkerSize) {
-                for (int x = 0; x < boxSize.x; x += checkerSize) {
-                    bool isWhite = ((x / checkerSize) + (y / checkerSize)) % 2 == 0;
-                    Color bgCol = isWhite ? cbLight : cbDark;
-
-                    float finalR = *r * currentA + bgCol.r * (1.f - currentA);
-                    float finalG = *g * currentA + bgCol.g * (1.f - currentA);
-                    float finalB = *b * currentA + bgCol.b * (1.f - currentA);
-
-                    float drawX = boxPos.x + x;
-                    float drawY = boxPos.y + y;
-                    float w = std::min((float)checkerSize, boxSize.x - x);
-                    float h = std::min((float)checkerSize, boxSize.y - y);
-
-                    GetWindowDrawList()->AddRectFilled({ drawX, drawY }, { w, h }, { finalR, finalG, finalB, globalAlpha });
-                }
-            }
-        }
-
-        if (hovered || IsPopupOpen("##ColorPickerPopup")) {
-            Color border = GetColor(GuiCol_Border);
-            GetWindowDrawList()->AddRect(boxPos, boxSize, border, 1.0f, g_Ctx.Style.FrameRounding);
-        }
-
+    inline void RenderColorPickerPopup(float* r, float* g, float* b, float* a) {
         PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
 
         if (BeginPopup("##ColorPickerPopup")) {
@@ -7962,15 +7917,29 @@ namespace Shadow {
             Vec2 hexPos = { svPos.x, svPos.y + svSize + spacing };
             Vec2 hexSize = { popupWidth - padding * 2.f, hexBoxHeight };
 
-            bool svHovered = IsMouseHoveringRaw(svPos, { svSize, svSize });
-            bool hueHovered = IsMouseHoveringRaw(huePos, { hueWidth, svSize });
-            bool alphaHovered = IsMouseHoveringRaw(alphaPos, { alphaWidth, svSize });
+            bool svHovered = IsMouseHovering(svPos, { svSize, svSize });
+            bool hueHovered = IsMouseHovering(huePos, { hueWidth, svSize });
+            bool alphaHovered = IsMouseHovering(alphaPos, { alphaWidth, svSize });
 
             if (g_Ctx.MouseDown) {
                 if (!g_Ctx.IsDraggingSV && !g_Ctx.IsDraggingHue && !g_Ctx.IsDraggingAlpha) {
-                    if (svHovered) g_Ctx.IsDraggingSV = true;
-                    else if (hueHovered) g_Ctx.IsDraggingHue = true;
-                    else if (alphaHovered) g_Ctx.IsDraggingAlpha = true;
+                    if (g_Ctx.MouseClicked) {
+                        if (svHovered) {
+                            g_Ctx.IsDraggingSV = true;
+                            g_Ctx.IsDragging = false;
+                            g_Ctx.MouseClicked = false;
+                        }
+                        else if (hueHovered) {
+                            g_Ctx.IsDraggingHue = true;
+                            g_Ctx.IsDragging = false;
+                            g_Ctx.MouseClicked = false;
+                        }
+                        else if (alphaHovered) {
+                            g_Ctx.IsDraggingAlpha = true;
+                            g_Ctx.IsDragging = false;
+                            g_Ctx.MouseClicked = false;
+                        }
+                    }
                 }
 
                 if (g_Ctx.IsDraggingSV) {
@@ -7993,6 +7962,10 @@ namespace Shadow {
                 g_Ctx.IsDraggingHue = false;
                 g_Ctx.IsDraggingAlpha = false;
             }
+
+            Color cbLight = GetColor(GuiCol_CheckerboardLight);
+            Color cbDark = GetColor(GuiCol_CheckerboardDark);
+            int checkerSize = g_Ctx.Style.ColorPickerCheckerSize;
 
             float pickerAlpha = GetColor(GuiCol_ColorPickerLight).a;
             Color shadowCol = GetColor(GuiCol_ColorPickerShadow);
@@ -8085,6 +8058,146 @@ namespace Shadow {
         }
         EndPopup();
         PopStyleVar();
+    }
+
+    inline void ColorPicker(std::string_view name, float* r, float* g, float* b, float* a, ShadowColorPickerFlags flags = ShadowColorPickerFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
+        if (!g_Ctx.InActiveTab) return;
+        std::string_view display; size_t id; ParseLabel(name, display, id);
+        g_Ctx.WidgetCount++;
+        PushID(name);
+
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
+        bool disabled = IsDisabled();
+        bool noText = (flags & ShadowColorPickerFlags_NoText) != 0;
+        bool noRightAlign = (flags & ShadowColorPickerFlags_NoRightAlign) != 0;
+
+        Vec2 pos = g_Ctx.Cursor;
+        Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
+
+        if (IsItemVerticallyClipped(itemHeight)) {
+            float clippedMaxX = !noRightAlign
+                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
+                : (pos.x + boxSize.x);
+            Vec2 min = pos;
+            Vec2 max = { clippedMaxX, pos.y + itemHeight };
+            ItemSize(min, max);
+            ItemAdd(min, max, id, disabled);
+            if (IsPopupOpen("##ColorPickerPopup")) {
+                RenderColorPickerPopup(r, g, b, a);
+            }
+            PopID();
+            return;
+        }
+
+        float textWidth = 0.f;
+        if (!noText && noRightAlign) {
+            textWidth = MeasureTextSize(display).x;
+        }
+
+        Vec2 boxPos;
+
+        if (noRightAlign) {
+            boxPos = { pos.x + (noText ? 0.f : textWidth + 10.f), pos.y };
+        }
+        else {
+            float rightMargin = GetRightMargin();
+            boxPos = { g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - rightMargin - boxSize.x, pos.y };
+        }
+
+        Vec2 min = { std::min(pos.x, boxPos.x), pos.y };
+        Vec2 max = { boxPos.x + boxSize.x, pos.y + itemHeight };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, id, disabled)) {
+            if (IsPopupOpen("##ColorPickerPopup")) {
+                RenderColorPickerPopup(r, g, b, a);
+            }
+            PopID();
+            return;
+        }
+
+        if (!noText) {
+            Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+            GetWindowDrawList()->AddText({ pos.x, pos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, display);
+        }
+
+        bool hovered = !disabled && IsMouseHovering(boxPos, boxSize);
+
+        if (hovered && g_Ctx.MouseDown) {
+            g_Ctx.ActiveId = id;
+        }
+
+        if (hovered && g_Ctx.MouseClicked) {
+            g_Ctx.IsDragging = false;
+
+            if (IsPopupOpen("##ColorPickerPopup")) {
+                CloseCurrentPopup();
+            }
+            else {
+                OpenPopup("##ColorPickerPopup");
+
+                g_Ctx.ColorPickerR = r; g_Ctx.ColorPickerG = g; g_Ctx.ColorPickerB = b; g_Ctx.ColorPickerA = a;
+                RGBtoHSV(*r, *g, *b, g_Ctx.ColorPickerH, g_Ctx.ColorPickerS, g_Ctx.ColorPickerV);
+
+                float padding = g_Ctx.Style.CPPadding;
+                float svSize = g_Ctx.Style.CPSVSize;
+                float hueWidth = g_Ctx.Style.CPHueWidth;
+                float alphaWidth = g_Ctx.Style.CPAlphaWidth;
+                float spacing = g_Ctx.Style.CPSpacing;
+
+                float hexBoxHeight = std::max(g_Ctx.Style.ColorPickerHexBoxMinHeight, g_Ctx.ItemHeight + g_Ctx.Style.ColorPickerHexBoxExtraHeight);
+                float popupWidth = padding * 2.f + svSize + spacing * 2.f + hueWidth + alphaWidth;
+                float popupHeight = padding * 2.f + svSize + spacing + hexBoxHeight;
+                float safePad = CalcRoundedCornerSafePadding(CalcEffectiveRounding(g_Ctx.Style.PopupRounding, { popupWidth, popupHeight }));
+                if (safePad > padding) {
+                    float extra = (safePad - padding) * 2.f;
+                    popupWidth += extra;
+                    popupHeight += extra;
+                }
+
+                SetNextWindowPos({ boxPos.x + boxSize.x + g_Ctx.Style.ItemSpacing.x, boxPos.y + itemHeight + g_Ctx.Style.PopupHeightExtra });
+                SetNextWindowSize({ popupWidth, popupHeight });
+            }
+            g_Ctx.MouseClicked = false;
+        }
+
+        float globalAlpha = GetColor(GuiCol_ColorPickerLight).a;
+
+        Color cbLight = GetColor(GuiCol_CheckerboardLight);
+        Color cbDark = GetColor(GuiCol_CheckerboardDark);
+
+        float currentA = a ? *a : 1.0f;
+        int checkerSize = g_Ctx.Style.ColorPickerCheckerSize;
+
+        if (currentA >= 1.0f) {
+            GetWindowDrawList()->AddRectFilled(boxPos, boxSize, { *r, *g, *b, globalAlpha });
+        }
+        else {
+            for (int y = 0; y < boxSize.y; y += checkerSize) {
+                for (int x = 0; x < boxSize.x; x += checkerSize) {
+                    bool isWhite = ((x / checkerSize) + (y / checkerSize)) % 2 == 0;
+                    Color bgCol = isWhite ? cbLight : cbDark;
+
+                    float finalR = *r * currentA + bgCol.r * (1.f - currentA);
+                    float finalG = *g * currentA + bgCol.g * (1.f - currentA);
+                    float finalB = *b * currentA + bgCol.b * (1.f - currentA);
+
+                    float drawX = boxPos.x + x;
+                    float drawY = boxPos.y + y;
+                    float w = std::min((float)checkerSize, boxSize.x - x);
+                    float h = std::min((float)checkerSize, boxSize.y - y);
+
+                    GetWindowDrawList()->AddRectFilled({ drawX, drawY }, { w, h }, { finalR, finalG, finalB, globalAlpha });
+                }
+            }
+        }
+
+        if (hovered || IsPopupOpen("##ColorPickerPopup")) {
+            Color border = GetColor(GuiCol_Border);
+            GetWindowDrawList()->AddRect(boxPos, boxSize, border, 1.0f, g_Ctx.Style.FrameRounding);
+        }
+
+        RenderColorPickerPopup(r, g, b, a);
 
         PopID();
     }
@@ -8169,6 +8282,41 @@ namespace Shadow {
         return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && g_Ctx.KeyStates[*hotkey];
     }
 
+    inline void RenderHotkeyModePopup(HotkeyMode* hotkey_mode) {
+        static constexpr std::array<std::string_view, 5> modeStrs = { "None", "Hold On", "Toggle On", "Hold Off", "Always On" };
+        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
+
+        // 限制其拖拽
+        if (BeginPopup("##HotkeyModePopup", ShadowWindowFlags_NoMove)) {
+            for (size_t i = 0; i < modeStrs.size(); ++i) {
+                Vec2 itemPos = g_Ctx.Cursor;
+                bool itemHovered = IsMouseHovering(itemPos, { g_Ctx.Style.HotkeyModePopupWidth, g_Ctx.ItemHeight });
+                bool isCurrentItem = (*hotkey_mode == static_cast<HotkeyMode>(i));
+
+                if (itemHovered) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { g_Ctx.Style.HotkeyModePopupWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_FrameBgHovered), g_Ctx.Style.FrameRounding);
+                    if (g_Ctx.MouseClicked) {
+                        *hotkey_mode = static_cast<HotkeyMode>(i);
+                        CloseCurrentPopup();
+                        g_Ctx.MouseClicked = false;
+                    }
+                }
+                else if (isCurrentItem) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { g_Ctx.Style.HotkeyModePopupWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_DropdownActive), g_Ctx.Style.FrameRounding);
+                }
+
+                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddText({ itemPos.x + g_Ctx.Style.FramePadding.x, itemPos.y + g_Ctx.Style.FramePadding.y }, textCol, modeStrs[i]);
+
+                SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
+            }
+            g_Ctx.LastItemMaxX = g_Ctx.Cursor.x + g_Ctx.Style.HotkeyModePopupWidth;
+            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x + g_Ctx.Style.HotkeyModePopupWidth;
+        }
+        EndPopup();
+        PopStyleVar();
+    }
+
     inline void HotKey(std::string_view name, int* hotkey, bool* is_active, HotkeyMode* hotkey_mode, ShadowHotkeyFlags flags = ShadowHotkeyFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
         RegisterHotkey(hotkey, hotkey_mode, is_active);
 
@@ -8192,6 +8340,9 @@ namespace Shadow {
             Vec2 max = { clippedMaxX, pos.y + itemHeight };
             ItemSize(min, max);
             ItemAdd(min, max, id, disabled);
+            if (IsPopupOpen("##HotkeyModePopup")) {
+                RenderHotkeyModePopup(hotkey_mode);
+            }
             PopID();
             return;
         }
@@ -8230,6 +8381,9 @@ namespace Shadow {
 
         ItemSize(min, max);
         if (!ItemAdd(min, max, id, disabled)) {
+            if (IsPopupOpen("##HotkeyModePopup")) {
+                RenderHotkeyModePopup(hotkey_mode);
+            }
             PopID();
             return;
         }
@@ -8270,37 +8424,7 @@ namespace Shadow {
         GetWindowDrawList()->AddRectFilled(btnPos, btnSize, bgColor, g_Ctx.Style.FrameRounding);
         GetWindowDrawList()->AddText({ btnPos.x + g_Ctx.Style.FramePadding.x, btnPos.y + g_Ctx.Style.FramePadding.y + (itemHeight - g_Ctx.ItemHeight) * 0.5f }, textColor, keyName);
 
-        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
-
-        // 限制其拖拽
-        if (BeginPopup("##HotkeyModePopup", ShadowWindowFlags_NoMove)) {
-            for (size_t i = 0; i < modeStrs.size(); ++i) {
-                Vec2 itemPos = g_Ctx.Cursor;
-                bool itemHovered = IsMouseHoveringRaw(itemPos, { g_Ctx.Style.HotkeyModePopupWidth, g_Ctx.ItemHeight });
-                bool isCurrentItem = (*hotkey_mode == static_cast<HotkeyMode>(i));
-
-                if (itemHovered) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { g_Ctx.Style.HotkeyModePopupWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_FrameBgHovered), g_Ctx.Style.FrameRounding);
-                    if (g_Ctx.MouseClicked) {
-                        *hotkey_mode = static_cast<HotkeyMode>(i);
-                        CloseCurrentPopup();
-                        g_Ctx.MouseClicked = false;
-                    }
-                }
-                else if (isCurrentItem) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { g_Ctx.Style.HotkeyModePopupWidth, g_Ctx.ItemHeight }, GetColor(GuiCol_DropdownActive), g_Ctx.Style.FrameRounding);
-                }
-
-                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddText({ itemPos.x + g_Ctx.Style.FramePadding.x, itemPos.y + g_Ctx.Style.FramePadding.y }, textCol, modeStrs[i]);
-
-                SetCursorPosY(GetCursorPosY() + g_Ctx.ItemHeight);
-            }
-            g_Ctx.LastItemMaxX = g_Ctx.Cursor.x + g_Ctx.Style.HotkeyModePopupWidth;
-            g_Ctx.PopupStack.back().PopupMaxX = g_Ctx.Cursor.x + g_Ctx.Style.HotkeyModePopupWidth;
-        }
-        EndPopup();
-        PopStyleVar();
+        RenderHotkeyModePopup(hotkey_mode);
 
         bool validKey = (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT);
         switch (*hotkey_mode) {
