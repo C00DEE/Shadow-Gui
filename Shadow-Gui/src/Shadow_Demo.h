@@ -82,52 +82,6 @@ namespace Shadow {
         return { r, g, b, a };
     }
 
-    inline void DemoAddArcOutline(ShadowDrawList* dl, Vec2 center, float radius, float startAngleRad, float endAngleRad, Color col, float thickness = 2.0f, int segments = 32) {
-        if (!dl || radius <= 0.0f || segments < 1 || thickness <= 0.0f) return;
-        float span = endAngleRad - startAngleRad;
-        if (std::abs(span) < 0.0001f) return;
-        if (std::abs(span) >= SHADOW_DEMO_TAU - 0.001f) {
-            dl->AddCircle(center, radius, col, std::max(segments, 3), thickness);
-            return;
-        }
-        std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments) + 1);
-        for (int i = 0; i <= segments; ++i) {
-            float t = static_cast<float>(i) / static_cast<float>(segments);
-            float a = startAngleRad + span * t;
-            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
-        }
-        dl->AddPolyline(pts.data(), segments + 1, col, thickness, ShadowDrawFlags_None);
-    }
-
-    inline void DemoAddArcRibbonFilled(ShadowDrawList* dl, Vec2 center, float innerRadius, float outerRadius, float startAngleRad, float endAngleRad, Color col, int segments = 36, bool roundedCaps = false) {
-        if (!dl || outerRadius <= innerRadius || segments < 1) return;
-        float span = endAngleRad - startAngleRad;
-        if (std::abs(span) < 0.0001f) return;
-
-        const float midR = (innerRadius + outerRadius) * 0.5f;
-        const float thickness = outerRadius - innerRadius;
-        if (std::abs(span) >= SHADOW_DEMO_TAU - 0.001f) {
-            dl->AddCircle(center, midR, col, std::max(segments, 3), thickness);
-            return;
-        }
-
-        std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments) + 1);
-        for (int i = 0; i <= segments; ++i) {
-            float t = static_cast<float>(i) / static_cast<float>(segments);
-            float a = startAngleRad + span * t;
-            pts.push_back({ center.x + std::cos(a) * midR, center.y + std::sin(a) * midR });
-        }
-        dl->AddPolyline(pts.data(), segments + 1, col, thickness, ShadowDrawFlags_None);
-
-        if (roundedCaps) {
-            float capR = thickness * 0.5f;
-            dl->AddCircleFilled(pts.front(), capR, col);
-            dl->AddCircleFilled(pts.back(), capR, col);
-        }
-    }
-
     inline void DemoAddPieSectorFilled(ShadowDrawList* dl, Vec2 center, float radius, float startAngleRad, float endAngleRad, Color col, int segments = 24) {
         if (!dl || radius <= 0.0f || segments < 1) return;
         float span = endAngleRad - startAngleRad;
@@ -186,16 +140,6 @@ namespace Shadow {
             (0.25f + 0.55f * u);
         const float val = 0.08f + 0.48f * bassEnvelope + 0.34f * midWave + 0.22f * highRipple;
         return std::clamp(val * intensity, 0.04f, 1.0f);
-    }
-
-    inline void DemoAddGrid(ShadowDrawList* dl, Vec2 pos, Vec2 size, float step, Color col, float thickness = 1.0f) {
-        if (!dl || step <= 2.0f) return;
-        for (float x = pos.x + step; x < pos.x + size.x; x += step) {
-            dl->AddLine({ x, pos.y }, { x, pos.y + size.y }, col, thickness);
-        }
-        for (float y = pos.y + step; y < pos.y + size.y; y += step) {
-            dl->AddLine({ pos.x, y }, { pos.x + size.x, y }, col, thickness);
-        }
     }
 
     struct DemoCanvasStroke {
@@ -831,7 +775,7 @@ namespace Shadow {
                 float aStart = t * rk.speed;
                 float aEnd = aStart + rk.span;
                 Color col = Shadow::GetColor(DemoColorFromHSV(rk.hueOffset + t * 0.08f, 0.85f, 1.0f, 0.95f));
-                DemoAddArcRibbonFilled(dl, c, rk.rInner, rk.rOuter, aStart, aEnd, col, 28, true);
+                dl->AddArcFilled(c, rk.rInner, rk.rOuter, aStart, aEnd, col, 28, ShadowDrawFlags_RoundCaps);
 
                 float rMid = (rk.rInner + rk.rOuter) * 0.5f;
                 dl->AddCircleFilled({ c.x + std::cos(aEnd) * rMid, c.y + std::sin(aEnd) * rMid }, 3.2f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.95f }));
@@ -852,10 +796,10 @@ namespace Shadow {
             float a0 = spinBase + std::sin(t * 2.3f) * 0.8f;
             float a1 = a0 + sweep;
             Color col = Shadow::GetColor(DemoColorFromHSV(0.54f + 0.12f * std::sin(t * 0.9f), 0.85f, 1.0f));
-            DemoAddArcRibbonFilled(dl, c, 36.0f, 45.0f, a0, a1, col, 40, true);
+            dl->AddArcFilled(c, 36.0f, 45.0f, a0, a1, col, 40, ShadowDrawFlags_RoundCaps);
 
-            DemoAddArcOutline(dl, c, 25.0f, -t * 3.4f, -t * 3.4f + 2.2f, Shadow::GetColor({ 1.0f, 0.78f, 0.25f, 0.9f }), 2.5f, 24);
-            DemoAddArcOutline(dl, c, 25.0f, -t * 3.4f + SHADOW_DEMO_PI, -t * 3.4f + SHADOW_DEMO_PI + 2.2f, Shadow::GetColor({ 1.0f, 0.45f, 0.55f, 0.9f }), 2.5f, 24);
+            dl->AddArc(c, 25.0f, -t * 3.4f, -t * 3.4f + 2.2f, Shadow::GetColor({ 1.0f, 0.78f, 0.25f, 0.9f }), 2.5f, 24);
+            dl->AddArc(c, 25.0f, -t * 3.4f + SHADOW_DEMO_PI, -t * 3.4f + SHADOW_DEMO_PI + 2.2f, Shadow::GetColor({ 1.0f, 0.45f, 0.55f, 0.9f }), 2.5f, 24);
 
             const char* lbl = "Breathing Sweep Spinner";
             Vec2 lsz = Shadow::MeasureTextSize(lbl);
@@ -876,9 +820,9 @@ namespace Shadow {
                 dl->AddLine(p0, p1, Shadow::GetColor({ 0.45f, 0.75f, 1.0f, (k % 3 == 0) ? 0.8f : 0.35f }), 1.5f);
             }
 
-            DemoAddArcRibbonFilled(dl, c, 32.0f, 40.0f, 0.0f, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.07f }), 36, false);
+            dl->AddArcFilled(c, 32.0f, 40.0f, 0.0f, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.07f }), 36);
             Color pCol = Shadow::GetColor(DemoLerpColor({ 0.2f, 0.65f, 1.0f, 1.0f }, { 0.2f, 1.0f, 0.55f, 1.0f }, progress));
-            DemoAddArcRibbonFilled(dl, c, 32.0f, 40.0f, startA, endA, pCol, 40, true);
+            dl->AddArcFilled(c, 32.0f, 40.0f, startA, endA, pCol, 40, ShadowDrawFlags_RoundCaps);
 
             std::string pct = std::format("{:.0f}%", progress * 100.0f);
             Vec2 psz = Shadow::MeasureTextSize(pct);
@@ -1039,7 +983,7 @@ namespace Shadow {
         if (!Shadow::IsRectVisible(arenaPos, { arenaW, arenaH })) return;
 
         dl->AddRectFilled(arenaPos, { arenaW, arenaH }, Shadow::GetColor({ 0.015f, 0.025f, 0.045f, 0.92f }), 6.0f);
-        DemoAddGrid(dl, arenaPos, { arenaW, arenaH }, 28.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.05f }), 1.0f);
+        dl->AddGrid(arenaPos, { arenaW, arenaH }, 28.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.05f }), 1.0f);
         dl->AddRect(arenaPos, { arenaW, arenaH }, Shadow::GetColor(Shadow::GuiCol_Border), 1.0f, 6.0f);
 
         Shadow::PushClipRect(arenaPos, { arenaPos.x + arenaW, arenaPos.y + arenaH });
@@ -1541,7 +1485,7 @@ namespace Shadow {
                     float rightAng = -SHADOW_DEMO_PI * 0.5f + 0.92f;
 
                     for (int ring = 1; ring <= 3; ++ring) {
-                        DemoAddArcOutline(dl, c, rMax * (static_cast<float>(ring) / 3.0f), leftAng, rightAng, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.30f }), 1.0f, 20);
+                        dl->AddArc(c, rMax * (static_cast<float>(ring) / 3.0f), leftAng, rightAng, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.30f }), 1.0f, 20);
                     }
                     dl->AddLine(c, { c.x + std::cos(leftAng) * rMax, c.y + std::sin(leftAng) * rMax }, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.35f }), 1.0f);
                     dl->AddLine(c, { c.x + std::cos(rightAng) * rMax, c.y + std::sin(rightAng) * rMax }, Shadow::GetColor({ 0.35f, 0.72f, 0.95f, 0.35f }), 1.0f);
@@ -1580,8 +1524,8 @@ namespace Shadow {
 
                     float pulse = std::fmod(t * 0.7f, 1.0f);
                     dl->AddCircle(c, rMax * pulse, Shadow::GetColor({ 1.0f, 0.35f, 0.25f, (1.0f - pulse) * 0.45f }), 28, 1.2f);
-                    DemoAddArcOutline(dl, c, rMax * 0.82f, t * 2.2f, t * 2.2f + 1.35f, Shadow::GetColor({ 1.0f, 0.65f, 0.20f, 0.85f }), 2.2f, 16);
-                    DemoAddArcOutline(dl, c, rMax * 0.82f, -t * 1.7f + 2.0f, -t * 1.7f + 3.1f, Shadow::GetColor({ 0.30f, 0.85f, 1.0f, 0.75f }), 1.8f, 14);
+                    dl->AddArc(c, rMax * 0.82f, t * 2.2f, t * 2.2f + 1.35f, Shadow::GetColor({ 1.0f, 0.65f, 0.20f, 0.85f }), 2.2f, 16);
+                    dl->AddArc(c, rMax * 0.82f, -t * 1.7f + 2.0f, -t * 1.7f + 3.1f, Shadow::GetColor({ 0.30f, 0.85f, 1.0f, 0.75f }), 1.8f, 14);
 
                     // 己方中心三角
                     dl->AddTriangleFilled({ c.x, c.y - 5.f }, { c.x - 4.f, c.y + 4.f }, { c.x + 4.f, c.y + 4.f }, Shadow::GetColor({ 0.35f, 0.90f, 1.0f, 1.0f }));
@@ -2273,7 +2217,7 @@ namespace Shadow {
                         if (rg.r <= 6.0f) continue;
                         dl->AddCircle(c, rg.r, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.08f }), 32, 6.0f);
                         float span = std::max(0.02f, rg.frac) * SHADOW_DEMO_TAU;
-                        DemoAddArcRibbonFilled(dl, c, rg.r - 3.0f, rg.r + 3.0f, startA, startA + span, Shadow::GetColor(rg.col), 32, true);
+                        dl->AddArcFilled(c, rg.r - 3.0f, rg.r + 3.0f, startA, startA + span, Shadow::GetColor(rg.col), 32, ShadowDrawFlags_RoundCaps);
                     }
 
                     std::string hm = std::format("{:02}:{:02}", hour, minute);
@@ -2443,7 +2387,7 @@ namespace Shadow {
 
                 Vec2 arcCenter = { ox + ow * 0.5f, horizonY };
                 float arcR = std::min(ow * 0.40f, skyH * 0.62f);
-                DemoAddArcOutline(dl, arcCenter, arcR, SHADOW_DEMO_PI, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.2f, 28);
+                dl->AddArc(arcCenter, arcR, SHADOW_DEMO_PI, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.20f }), 1.2f, 28);
 
                 // 天体弧线位置
                 float arcFrac = isDay ? ((hr24F - 6.0f) / 12.0f) : (((hr24F >= 18.0f) ? (hr24F - 18.0f) : (hr24F + 6.0f)) / 12.0f);
@@ -3184,7 +3128,7 @@ namespace Shadow {
 
         dl->AddRectFilled(canvPos, { availW, canvH }, Shadow::GetColor({ 0.015f, 0.02f, 0.035f, 0.95f }), 6.0f);
         if (anim.canvas_show_grid) {
-            DemoAddGrid(dl, canvPos, { availW, canvH }, 20.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.07f }), 1.0f);
+            dl->AddGrid(canvPos, { availW, canvH }, 20.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.07f }), 1.0f);
         }
         dl->AddRect(canvPos, { availW, canvH }, Shadow::GetColor(hovered ? Shadow::GuiCol_TextHighlight : Shadow::GuiCol_Border), 1.0f, 6.0f);
 
@@ -3636,7 +3580,7 @@ namespace Shadow {
             // Channel 0：回填卡片背景板与网格
             dl->SetChannel(0);
             dl->AddRectFilled(cardPos, cardSz, Shadow::GetColor({ 0.06f, 0.11f, 0.19f, 0.96f }), 8.0f);
-            DemoAddGrid(dl, cardPos, cardSz, 16.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.05f }), 1.0f);
+            dl->AddGrid(cardPos, cardSz, 16.0f, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.05f }), 1.0f);
 
             // Channel 2：绘制外框描边
             dl->SetChannel(2);
@@ -3675,7 +3619,7 @@ namespace Shadow {
         const float cardH = hdrH + bodyH;
         const float pad = 10.0f;
 
-        constexpr int cardCount = 16;
+        constexpr int cardCount = 19;
         const int rows = (cardCount + cols - 1) / cols;
         const float totalH = static_cast<float>(rows) * cardH + static_cast<float>(std::max(0, rows - 1)) * gapY;
 
@@ -3945,6 +3889,31 @@ namespace Shadow {
                 const Vec2 ls = Shadow::MeasureTextSize(gLabels[i]);
                 dl->AddText({ sx + (sw - ls.x) * 0.5f, ip.y + sh + 3.0f }, Shadow::GetColor(Shadow::GuiCol_Text), gLabels[i]);
             }
+            Shadow::PopClipRect();
+        }
+
+        // 16. AddArc
+        if (DrawCardFrame(16, "AddArc", ip, is, cp)) {
+            Vec2 ac{ ip.x + is.x * 0.50f, ip.y + is.y * 0.62f };
+            float r = std::min(is.x * 0.36f, is.y * 0.58f);
+            dl->AddArc(ac, r, SHADOW_DEMO_PI, SHADOW_DEMO_TAU, Shadow::GetColor({ 0.32f, 0.90f, 1.0f, 1.0f }), 2.5f);
+            dl->AddArc(ac, r * 0.66f, SHADOW_DEMO_PI + 0.35f, SHADOW_DEMO_TAU - 0.35f, Shadow::GetColor({ 1.0f, 0.75f, 0.25f, 1.0f }), 3.5f);
+            Shadow::PopClipRect();
+        }
+
+        // 17. AddArcFilled
+        if (DrawCardFrame(17, "AddArcFilled", ip, is, cp)) {
+            Vec2 ac{ ip.x + is.x * 0.50f, ip.y + is.y * 0.52f };
+            float rOut = std::min(is.x * 0.32f, is.y * 0.44f);
+            dl->AddArcFilled(ac, rOut * 0.68f, rOut, 0.0f, SHADOW_DEMO_TAU, Shadow::GetColor({ 1.f, 1.f, 1.f, 0.12f }));
+            dl->AddArcFilled(ac, rOut * 0.68f, rOut, -SHADOW_DEMO_PI * 0.5f, SHADOW_DEMO_PI * 0.95f, Shadow::GetColor({ 0.25f, 0.95f, 0.62f, 1.0f }), 0, ShadowDrawFlags_RoundCaps);
+            Shadow::PopClipRect();
+        }
+
+        // 18. AddGrid
+        if (DrawCardFrame(18, "AddGrid", ip, is, cp)) {
+            dl->AddGrid(ip, is, 14.0f, Shadow::GetColor({ 0.35f, 0.78f, 1.0f, 0.35f }), 1.0f);
+            dl->AddRect(ip, is, Shadow::GetColor({ 0.45f, 0.85f, 1.0f, 0.65f }), 1.0f);
             Shadow::PopClipRect();
         }
     }

@@ -267,7 +267,8 @@ namespace Shadow {
 
     enum ShadowDrawFlags_ {
         ShadowDrawFlags_None = 0,
-        ShadowDrawFlags_Closed = 1 << 0,            // AddPolyline(): 闭合折线首尾相连
+        ShadowDrawFlags_Closed = 1 << 0,            // AddPolyline() / AddArc(): 闭合折线首尾相连
+        ShadowDrawFlags_RoundCaps = 1 << 1,         // AddArcFilled(): 圆角端帽
         ShadowDrawFlags_RoundCornersNone = 1 << 8,  // 禁用所有圆角
         ShadowDrawFlags_RoundCornersTopLeft = 1 << 4,  // 左上圆角
         ShadowDrawFlags_RoundCornersTopRight = 1 << 5,  // 右上圆角
@@ -737,6 +738,9 @@ namespace Shadow {
         void AddRectFilled(Vec2 pos, Vec2 size, Color color, float rounding = 0.f, ShadowDrawFlags flags = ShadowDrawFlags_RoundCornersAll);
         void AddCircle(Vec2 center, float radius, Color color, int num_segments = 0, float thickness = 1.0f, ShadowDrawFlags flags = ShadowDrawFlags_None);
         void AddCircleFilled(Vec2 center, float radius, Color color);
+        void AddArc(Vec2 center, float radius, float a_min, float a_max, Color color, float thickness = 1.0f, int num_segments = 0, ShadowDrawFlags flags = ShadowDrawFlags_None);
+        void AddArcFilled(Vec2 center, float inner_radius, float outer_radius, float a_min, float a_max, Color color, int num_segments = 0, ShadowDrawFlags flags = ShadowDrawFlags_None);
+        void AddGrid(Vec2 pos, Vec2 size, float step, Color color, float thickness = 1.0f);
         void AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture = {});
         void AddTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness = 1.0f);
         void AddTriangleFilled(Vec2 p1, Vec2 p2, Vec2 p3, Color color);
@@ -3084,6 +3088,23 @@ namespace Shadow {
         return ClipTextStringEx(text, pos, outPos, shouldDraw, font, scaleVal, noSDF, nullptr);
     }
 
+    inline int CalcCircleAutoSegmentCount(float radius, float maxError = CIRCLE_TESSELLATION_MAX_ERROR) noexcept {
+        if (radius <= 0.0f) {
+            return CIRCLE_AUTO_MIN_SEGMENTS;
+        }
+        const float err = std::max(0.05f, maxError);
+        if (err >= radius) {
+            return CIRCLE_AUTO_MIN_SEGMENTS;
+        }
+        const float cosHalf = std::clamp(1.0f - err / radius, -1.0f, 1.0f);
+        const float stepAngle = std::acos(cosHalf);
+        if (stepAngle <= 1e-5f) {
+            return CIRCLE_AUTO_MAX_SEGMENTS;
+        }
+        const int segs = static_cast<int>(std::ceil((SHADOW_TWO_PI * 0.5f) / stepAngle));
+        return std::clamp(segs, CIRCLE_AUTO_MIN_SEGMENTS, CIRCLE_AUTO_MAX_SEGMENTS);
+    }
+
     inline void ShadowDrawList::AddLine(Vec2 start, Vec2 end, Color color, float thickness) {
         GetCmdBuffer().push_back({ ShadowDrawCmdType::Line, start, end, color, thickness, "", ShadowFont{}, 1.0f, g_Ctx.ClippingEnabled, g_Ctx.ClipMin, g_Ctx.ClipMax,{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
     }
@@ -3268,6 +3289,85 @@ namespace Shadow {
             ShadowDrawFlags_RoundCornersAll,
             GetCurrentGamma()
             });
+    }
+
+    inline void ShadowDrawList::AddArc(Vec2 center, float radius, float a_min, float a_max, Color color, float thickness, int num_segments, ShadowDrawFlags flags) {
+        if (radius <= 0.0f || thickness <= 0.0f) {
+            return;
+        }
+        const float span = a_max - a_min;
+        if (std::abs(span) < 1e-4f) {
+            return;
+        }
+        if (std::abs(span) >= SHADOW_TWO_PI - 1e-3f) {
+            AddCircle(center, radius, color, num_segments, thickness, flags);
+            return;
+        }
+
+        int segments = num_segments;
+        if (segments <= 0) {
+            const int fullSegs = CalcCircleAutoSegmentCount(radius);
+            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (std::abs(span) / SHADOW_TWO_PI))));
+        }
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 1);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segments);
+            const float a = a_min + span * t;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
+        }
+        AddPolyline(pts.data(), segments + 1, color, thickness, flags);
+    }
+
+    inline void ShadowDrawList::AddArcFilled(Vec2 center, float inner_radius, float outer_radius, float a_min, float a_max, Color color, int num_segments, ShadowDrawFlags flags) {
+        if (outer_radius <= inner_radius || outer_radius <= 0.0f || inner_radius < 0.0f) {
+            return;
+        }
+        const float span = a_max - a_min;
+        if (std::abs(span) < 1e-4f) {
+            return;
+        }
+
+        const float midR = (inner_radius + outer_radius) * 0.5f;
+        const float thickness = outer_radius - inner_radius;
+        if (std::abs(span) >= SHADOW_TWO_PI - 1e-3f) {
+            AddCircle(center, midR, color, num_segments, thickness, flags);
+            return;
+        }
+
+        int segments = num_segments;
+        if (segments <= 0) {
+            const int fullSegs = CalcCircleAutoSegmentCount(outer_radius);
+            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (std::abs(span) / SHADOW_TWO_PI))));
+        }
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 1);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segments);
+            const float a = a_min + span * t;
+            pts.push_back({ center.x + std::cos(a) * midR, center.y + std::sin(a) * midR });
+        }
+        AddPolyline(pts.data(), segments + 1, color, thickness, flags);
+
+        if (flags & ShadowDrawFlags_RoundCaps) {
+            const float capR = thickness * 0.5f;
+            AddCircleFilled(pts.front(), capR, color);
+            AddCircleFilled(pts.back(), capR, color);
+        }
+    }
+
+    inline void ShadowDrawList::AddGrid(Vec2 pos, Vec2 size, float step, Color color, float thickness) {
+        if (step <= 1.0f || size.x <= 0.0f || size.y <= 0.0f || thickness <= 0.0f) {
+            return;
+        }
+        for (float x = pos.x + step; x < pos.x + size.x; x += step) {
+            AddLine({ x, pos.y }, { x, pos.y + size.y }, color, thickness);
+        }
+        for (float y = pos.y + step; y < pos.y + size.y; y += step) {
+            AddLine({ pos.x, y }, { pos.x + size.x, y }, color, thickness);
+        }
     }
 
     inline void ShadowDrawList::AddText(Vec2 pos, Color color, std::string_view text) {
@@ -3664,23 +3764,6 @@ namespace Shadow {
             }
         }
         AddPolyline(pts.data(), static_cast<int>(pts.size()), color, thickness, flags);
-    }
-
-    inline int CalcCircleAutoSegmentCount(float radius, float maxError = CIRCLE_TESSELLATION_MAX_ERROR) noexcept {
-        if (radius <= 0.0f) {
-            return CIRCLE_AUTO_MIN_SEGMENTS;
-        }
-        const float err = std::max(0.05f, maxError);
-        if (err >= radius) {
-            return CIRCLE_AUTO_MIN_SEGMENTS;
-        }
-        const float cosHalf = std::clamp(1.0f - err / radius, -1.0f, 1.0f);
-        const float stepAngle = std::acos(cosHalf);
-        if (stepAngle <= 1e-5f) {
-            return CIRCLE_AUTO_MAX_SEGMENTS;
-        }
-        const int segs = static_cast<int>(std::ceil((SHADOW_TWO_PI * 0.5f) / stepAngle));
-        return std::clamp(segs, CIRCLE_AUTO_MIN_SEGMENTS, CIRCLE_AUTO_MAX_SEGMENTS);
     }
 
     inline void ShadowDrawList::AddCircle(Vec2 center, float radius, Color color, int num_segments, float thickness, ShadowDrawFlags flags) {
