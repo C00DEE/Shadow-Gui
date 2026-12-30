@@ -119,6 +119,7 @@ namespace Shadow {
     constexpr int   CIRCLE_AUTO_MIN_SEGMENTS = 12;
     constexpr int   CIRCLE_AUTO_MAX_SEGMENTS = 512;
     constexpr float SHADOW_TWO_PI = 6.28318530717958647692f;
+    constexpr float SHADOW_PI = 3.14159265358979323846f;
 
     // ResizeGrip 圆角逐行扫描时的行高（像素）
     constexpr float RESIZE_GRIP_SCANLINE_HEIGHT = 1.0f;
@@ -664,7 +665,9 @@ namespace Shadow {
         Triangle,
         Texture,
         CircleFilled,
-        Polyline
+        Polyline,
+        ConvexPolyFilled,
+        ConcavePolyFilled
     };
 
     struct ShadowDrawCmd {
@@ -744,6 +747,9 @@ namespace Shadow {
         void AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture = {});
         void AddTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness = 1.0f);
         void AddTriangleFilled(Vec2 p1, Vec2 p2, Vec2 p3, Color color);
+        void AddConvexPolyFilled(const Vec2* points, int num_points, Color color, ShadowDrawFlags flags = ShadowDrawFlags_None);
+        void AddConcavePolyFilled(const Vec2* points, int num_points, Color color);
+        void AddPieFilled(Vec2 center, float radius, float a_min, float a_max, Color color, int num_segments = 0);
         void AddText(Vec2 pos, Color color, std::string_view text);
         void AddText(ShadowFont font, float fontScale, Color shadowColor, Color outlineColor, Vec2 pos, Color color, std::string_view text, bool outline = false, bool noSDF = false);
     };
@@ -3367,6 +3373,135 @@ namespace Shadow {
         }
         for (float y = pos.y + step; y < pos.y + size.y; y += step) {
             AddLine({ pos.x, y }, { pos.x + size.x, y }, color, thickness);
+        }
+    }
+
+    inline void PushPolygonFilledCmd(
+        ShadowDrawList* drawList,
+        ShadowDrawCmdType cmdType,
+        const Vec2* points,
+        int num_points,
+        Color color,
+        ShadowDrawFlags flags)
+    {
+        if (!drawList || !points || num_points < 3) {
+            return;
+        }
+
+        ShadowDrawCmd cmd{};
+        cmd.type = cmdType;
+        cmd.color = color;
+        cmd.thickness = 1.0f;
+        cmd.fontScale = 1.0f;
+        cmd.clippingEnabled = g_Ctx.ClippingEnabled;
+        cmd.clipMin = g_Ctx.ClipMin;
+        cmd.clipMax = g_Ctx.ClipMax;
+        cmd.texture = !g_Ctx.TextureStack.empty() ? g_Ctx.TextureStack.back() : ShadowTexture{};
+        cmd.flags = flags;
+        cmd.gamma = GetCurrentGamma();
+        cmd.closed = true;
+
+        cmd.points.reserve(static_cast<size_t>(num_points));
+        cmd.points.push_back(points[0]);
+        for (int i = 1; i < num_points; ++i) {
+            const float dx = points[i].x - cmd.points.back().x;
+            const float dy = points[i].y - cmd.points.back().y;
+            if (dx * dx + dy * dy >= POLYLINE_MIN_STEP_SQ) {
+                cmd.points.push_back(points[i]);
+            }
+        }
+        while (cmd.points.size() > 1) {
+            const float dx = cmd.points.back().x - cmd.points.front().x;
+            const float dy = cmd.points.back().y - cmd.points.front().y;
+            if (dx * dx + dy * dy < POLYLINE_MIN_STEP_SQ) {
+                cmd.points.pop_back();
+            }
+            else {
+                break;
+            }
+        }
+
+        if (cmd.points.size() < 3) {
+            return;
+        }
+
+        double area2 = 0.0;
+        const size_t n = cmd.points.size();
+        for (size_t i = 0; i < n; ++i) {
+            const size_t j = (i + 1 == n) ? 0 : (i + 1);
+            area2 += static_cast<double>(cmd.points[i].x) * static_cast<double>(cmd.points[j].y)
+                - static_cast<double>(cmd.points[j].x) * static_cast<double>(cmd.points[i].y);
+        }
+        if (std::abs(area2) <= 1e-4) {
+            return;
+        }
+        if (area2 < 0.0) {
+            std::reverse(cmd.points.begin(), cmd.points.end());
+        }
+
+        if (cmd.clippingEnabled) {
+            float minX = cmd.points[0].x;
+            float maxX = cmd.points[0].x;
+            float minY = cmd.points[0].y;
+            float maxY = cmd.points[0].y;
+            for (size_t i = 1; i < n; ++i) {
+                minX = std::min(minX, cmd.points[i].x);
+                maxX = std::max(maxX, cmd.points[i].x);
+                minY = std::min(minY, cmd.points[i].y);
+                maxY = std::max(maxY, cmd.points[i].y);
+            }
+            constexpr float margin = 2.0f;
+            if (maxX + margin < cmd.clipMin.x || minX - margin > cmd.clipMax.x ||
+                maxY + margin < cmd.clipMin.y || minY - margin > cmd.clipMax.y) {
+                return;
+            }
+        }
+
+        drawList->GetCmdBuffer().push_back(std::move(cmd));
+    }
+
+    inline void ShadowDrawList::AddConvexPolyFilled(const Vec2* points, int num_points, Color color, ShadowDrawFlags flags) {
+        PushPolygonFilledCmd(this, ShadowDrawCmdType::ConvexPolyFilled, points, num_points, color, flags);
+    }
+
+    inline void ShadowDrawList::AddConcavePolyFilled(const Vec2* points, int num_points, Color color) {
+        PushPolygonFilledCmd(this, ShadowDrawCmdType::ConcavePolyFilled, points, num_points, color, ShadowDrawFlags_None);
+    }
+
+    inline void ShadowDrawList::AddPieFilled(Vec2 center, float radius, float a_min, float a_max, Color color, int num_segments) {
+        if (radius <= 0.0f) {
+            return;
+        }
+        const float span = a_max - a_min;
+        const float absSpan = std::abs(span);
+        if (absSpan < 1e-4f) {
+            return;
+        }
+        if (absSpan >= SHADOW_TWO_PI - 1e-3f) {
+            AddCircleFilled(center, radius, color);
+            return;
+        }
+
+        int segments = num_segments;
+        if (segments <= 0) {
+            const int fullSegs = CalcCircleAutoSegmentCount(radius);
+            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (absSpan / SHADOW_TWO_PI))));
+        }
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 2);
+        pts.push_back(center);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segments);
+            const float a = a_min + span * t;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
+        }
+
+        if (absSpan <= SHADOW_PI + 1e-4f) {
+            AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), color);
+        }
+        else {
+            AddConcavePolyFilled(pts.data(), static_cast<int>(pts.size()), color);
         }
     }
 

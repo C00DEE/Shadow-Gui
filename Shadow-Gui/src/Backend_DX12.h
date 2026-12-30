@@ -1547,6 +1547,167 @@ namespace Shadow {
                 AddTriangleIndices(in0, out1, in1);
             }
         }
+        
+        float PreparePolygonAndCalcHalfExtent(std::vector<Vec2>& points) {
+            DeduplicateClosedPoints(points);
+            const size_t count = points.size();
+            if (count < 3) return 0.0f;
+
+            float minX = points[0].x, maxX = points[0].x;
+            float minY = points[0].y, maxY = points[0].y;
+            double area2 = 0.0;
+            double perimeter = 0.0;
+            for (size_t i = 0; i < count; ++i) {
+                const size_t next = (i + 1 == count) ? 0 : (i + 1);
+                minX = std::min(minX, points[i].x);
+                maxX = std::max(maxX, points[i].x);
+                minY = std::min(minY, points[i].y);
+                maxY = std::max(maxY, points[i].y);
+                area2 += static_cast<double>(points[i].x) * static_cast<double>(points[next].y)
+                    - static_cast<double>(points[next].x) * static_cast<double>(points[i].y);
+                const double dx = static_cast<double>(points[next].x) - static_cast<double>(points[i].x);
+                const double dy = static_cast<double>(points[next].y) - static_cast<double>(points[i].y);
+                perimeter += std::sqrt(dx * dx + dy * dy);
+            }
+            if (std::abs(area2) <= 1e-4 || perimeter <= 1e-6) return 0.0f;
+            if (area2 < 0.0) {
+                std::reverse(points.begin(), points.end());
+            }
+            const float bboxHalf = std::min(maxX - minX, maxY - minY) * 0.5f;
+            return std::min(static_cast<float>(std::abs(area2) / perimeter), bboxHalf);
+        }
+
+        void BuildConvexPolyFilled(const std::vector<Vec2>& points, Color col) {
+            if (points.size() < 3) return;
+            TempPoints.assign(points.begin(), points.end());
+            float minHalf = PreparePolygonAndCalcHalfExtent(TempPoints);
+            if (minHalf <= AA_GEOM_EPSILON) return;
+            BuildConvexPolyFilledAA(TempPoints, col, minHalf);
+        }
+
+        void BuildConcavePolyFilledAA(const std::vector<Vec2>& points, Color col) {
+            if (points.size() < 3) return;
+            TempPoints.assign(points.begin(), points.end());
+            float minHalfExtent = PreparePolygonAndCalcHalfExtent(TempPoints);
+            size_t count = TempPoints.size();
+            if (count < 3 || minHalfExtent <= AA_GEOM_EPSILON) return;
+
+            TempNormals.resize(count);
+            for (size_t i = 0; i < count; ++i) {
+                size_t next = (i + 1 == count) ? 0 : (i + 1);
+                float dx = TempPoints[next].x - TempPoints[i].x;
+                float dy = TempPoints[next].y - TempPoints[i].y;
+                float len = std::sqrt(dx * dx + dy * dy);
+                TempNormals[i] = (len > AA_GEOM_EPSILON) ? Vec2{ dy / len, -dx / len } : Vec2{ 0.f, 0.f };
+            }
+
+            float innerInset = std::min(AA_HALF_FRINGE_SIZE, minHalfExtent * AA_TRIANGLE_MIN_INRADIUS_RATIO);
+            float outerOutset = AA_FRINGE_SIZE - innerInset;
+            float alphaScale = std::clamp(minHalfExtent / AA_HALF_FRINGE_SIZE, 0.0f, 1.0f);
+            Color coreCol = (alphaScale < 1.0f) ? DX12_ScaleColorAlpha(col, alphaScale) : col;
+            Color fringeCol = col;
+            fringeCol.a = 0.0f;
+
+            std::vector<Vec2> innerPts(count);
+            std::vector<Vec2> outerPts(count);
+            for (size_t i = 0; i < count; ++i) {
+                size_t prev = (i == 0) ? (count - 1) : (i - 1);
+                float nx = TempNormals[prev].x + TempNormals[i].x;
+                float ny = TempNormals[prev].y + TempNormals[i].y;
+                float nlen = std::sqrt(nx * nx + ny * ny);
+                if (nlen > AA_GEOM_EPSILON) {
+                    nx /= nlen;
+                    ny /= nlen;
+                }
+                else {
+                    nx = TempNormals[i].x;
+                    ny = TempNormals[i].y;
+                }
+                float dot = nx * TempNormals[i].x + ny * TempNormals[i].y;
+                float miter = (dot > MITER_MIN_DOT_THRESHOLD) ? std::min(1.0f / dot, MITER_MAX_LIMIT) : MITER_MAX_LIMIT;
+                innerPts[i] = { TempPoints[i].x - nx * innerInset * miter, TempPoints[i].y - ny * innerInset * miter };
+                outerPts[i] = { TempPoints[i].x + nx * outerOutset * miter, TempPoints[i].y + ny * outerOutset * miter };
+            }
+
+            double innerArea2 = 0.0;
+            for (size_t i = 0; i < count; ++i) {
+                size_t next = (i + 1 == count) ? 0 : (i + 1);
+                innerArea2 += static_cast<double>(innerPts[i].x) * static_cast<double>(innerPts[next].y)
+                    - static_cast<double>(innerPts[next].x) * static_cast<double>(innerPts[i].y);
+            }
+            if (innerArea2 <= 1e-4) {
+                innerPts = TempPoints;
+            }
+
+            uint32_t baseIdx = static_cast<uint32_t>(Vertices.size());
+            for (size_t i = 0; i < count; ++i) {
+                AddVertex(innerPts[i], { 0.5f, 0.5f }, coreCol);
+                AddVertex(outerPts[i], { 0.5f, 0.5f }, fringeCol);
+            }
+
+            std::vector<uint32_t> ring(count);
+            for (size_t i = 0; i < count; ++i) ring[i] = static_cast<uint32_t>(i);
+
+            size_t m = ring.size();
+            size_t idx = 0;
+            size_t failCount = 0;
+            while (m > 3) {
+                size_t prevPos = (idx + m - 1) % m;
+                size_t currPos = idx % m;
+                size_t nextPos = (idx + 1) % m;
+
+                uint32_t iPrev = ring[prevPos];
+                uint32_t iCurr = ring[currPos];
+                uint32_t iNext = ring[nextPos];
+
+                const Vec2& a = innerPts[iPrev];
+                const Vec2& b = innerPts[iCurr];
+                const Vec2& c = innerPts[iNext];
+
+                float cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+                bool isEar = (cross > 1e-5f);
+                if (isEar) {
+                    for (size_t k = 0; k < m; ++k) {
+                        uint32_t ik = ring[k];
+                        if (ik == iPrev || ik == iCurr || ik == iNext) continue;
+                        const Vec2& p = innerPts[ik];
+                        float c1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+                        float c2 = (c.x - b.x) * (p.y - b.y) - (c.y - b.y) * (p.x - b.x);
+                        float c3 = (a.x - c.x) * (p.y - c.y) - (a.y - c.y) * (p.x - c.x);
+                        if (c1 >= -1e-4f && c2 >= -1e-4f && c3 >= -1e-4f) {
+                            isEar = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (isEar || failCount >= m * 2) {
+                    AddTriangleIndices(baseIdx + iPrev * 2, baseIdx + iCurr * 2, baseIdx + iNext * 2);
+                    ring.erase(ring.begin() + static_cast<ptrdiff_t>(currPos));
+                    --m;
+                    idx = (currPos >= m) ? 0 : currPos;
+                    failCount = 0;
+                }
+                else {
+                    idx = (currPos + 1) % m;
+                    failCount++;
+                }
+            }
+            if (ring.size() == 3) {
+                AddTriangleIndices(baseIdx + ring[0] * 2, baseIdx + ring[1] * 2, baseIdx + ring[2] * 2);
+            }
+
+            for (size_t i = 0; i < count; ++i) {
+                uint32_t next = static_cast<uint32_t>((i + 1 == count) ? 0 : (i + 1));
+                uint32_t in0 = baseIdx + static_cast<uint32_t>(i * 2);
+                uint32_t out0 = in0 + 1;
+                uint32_t in1 = baseIdx + next * 2;
+                uint32_t out1 = in1 + 1;
+
+                AddTriangleIndices(in0, out0, out1);
+                AddTriangleIndices(in0, out1, in1);
+            }
+        }
 
         void BuildRect(Vec2 pos, Vec2 size, Color col, float thickness, float rounding, ShadowDrawFlags flags) {
             if (size.x <= 0.f || size.y <= 0.f || thickness <= 0.f) return;
@@ -1942,6 +2103,14 @@ namespace Shadow {
                 case ShadowDrawCmdType::Polyline:
                     g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
                     g_DX12_MeshBuilder.BuildPolylineStroke(cmd.points.data(), cmd.colors.empty() ? nullptr : cmd.colors.data(), cmd.points.size(), cmd.color, cmd.closed, cmd.thickness);
+                    break;
+                case ShadowDrawCmdType::ConvexPolyFilled:
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildConvexPolyFilled(cmd.points, cmd.color);
+                    break;
+                case ShadowDrawCmdType::ConcavePolyFilled:
+                    g_DX12_MeshBuilder.EnsureBatch(gpuSrv, scissor, cmd.gamma);
+                    g_DX12_MeshBuilder.BuildConcavePolyFilledAA(cmd.points, cmd.color);
                     break;
                 case ShadowDrawCmdType::Text: {
                     if (!cmd.font.NativePtr || cmd.text.empty()) break;

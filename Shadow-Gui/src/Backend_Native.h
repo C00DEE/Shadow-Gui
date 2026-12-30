@@ -1723,6 +1723,251 @@ namespace Shadow {
         Native_DrawConvexPolyWithOptionalHoleAA(outerPoly, outerCount, innerTri, hasInner, color, alphaScale, clipEnabled, clipMin, clipMax);
     }
 
+    inline void Native_DrawConcavePolyFilled(
+        const std::vector<Vec2>& points,
+        Color color,
+        bool clipEnabled,
+        Vec2 clipMin,
+        Vec2 clipMax,
+        UTexture* texture = nullptr)
+    {
+        if (!s_NativeCurrentCanvas || points.size() < 3) {
+            return;
+        }
+        if (texture == nullptr && !s_NativeCurrentCanvas->DefaultTexture) {
+            return;
+        }
+
+        const size_t n = points.size();
+        float bbMinX = points[0].x;
+        float bbMaxX = points[0].x;
+        float bbMinY = points[0].y;
+        float bbMaxY = points[0].y;
+        for (size_t i = 1; i < n; ++i) {
+            bbMinX = std::min(bbMinX, points[i].x);
+            bbMaxX = std::max(bbMaxX, points[i].x);
+            bbMinY = std::min(bbMinY, points[i].y);
+            bbMaxY = std::max(bbMaxY, points[i].y);
+        }
+
+        constexpr float margin = NATIVE_AA_HALF_FRINGE_SIZE + 0.5f;
+        int startX = static_cast<int>(std::floor(bbMinX - margin));
+        int endX = static_cast<int>(std::ceil(bbMaxX + margin));
+        int startY = static_cast<int>(std::floor(bbMinY - margin));
+        int endY = static_cast<int>(std::ceil(bbMaxY + margin));
+
+        if (s_NativeCurrentCanvas->SizeX > 0 && s_NativeCurrentCanvas->SizeY > 0) {
+            startX = std::max(startX, 0);
+            startY = std::max(startY, 0);
+            endX = std::min(endX, static_cast<int>(s_NativeCurrentCanvas->SizeX));
+            endY = std::min(endY, static_cast<int>(s_NativeCurrentCanvas->SizeY));
+        }
+
+        if (clipEnabled) {
+            startX = std::max(startX, static_cast<int>(std::floor(clipMin.x)));
+            startY = std::max(startY, static_cast<int>(std::floor(clipMin.y)));
+            endX = std::min(endX, static_cast<int>(std::ceil(clipMax.x)));
+            endY = std::min(endY, static_cast<int>(std::ceil(clipMax.y)));
+        }
+
+        if (startX >= endX || startY >= endY) {
+            return;
+        }
+
+        struct NativePolyEdge {
+            Vec2 p0;
+            Vec2 p1;
+            float dx;
+            float dy;
+            float invLenSq;
+            int minX;
+            int maxX;
+        };
+
+        std::vector<NativePolyEdge> edges;
+        edges.reserve(n);
+
+        const int rowCount = endY - startY;
+        std::vector<std::vector<uint32_t>> rowBuckets(static_cast<size_t>(rowCount));
+
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2& p0 = points[i];
+            const Vec2& p1 = points[(i + 1 == n) ? 0 : (i + 1)];
+            const float dx = p1.x - p0.x;
+            const float dy = p1.y - p0.y;
+            const float lenSq = dx * dx + dy * dy;
+            if (lenSq <= NATIVE_AA_GEOM_EPSILON * NATIVE_AA_GEOM_EPSILON) {
+                continue;
+            }
+
+            const int sMinY = std::max(startY, static_cast<int>(std::floor(std::min(p0.y, p1.y) - margin)));
+            const int sMaxY = std::min(endY, static_cast<int>(std::ceil(std::max(p0.y, p1.y) + margin)));
+            if (sMinY >= sMaxY) {
+                continue;
+            }
+
+            // 注意：即使边整体在 startX 左侧，也必须保留用于奇偶交点计数，仅跳过其距离场循环
+            const int sMinX = std::max(startX, static_cast<int>(std::floor(std::min(p0.x, p1.x) - margin)));
+            const int sMaxX = std::min(endX, static_cast<int>(std::ceil(std::max(p0.x, p1.x) + margin)));
+
+            const uint32_t edgeIdx = static_cast<uint32_t>(edges.size());
+            edges.push_back({ p0, p1, dx, dy, 1.0f / lenSq, sMinX, sMaxX });
+
+            for (int y = sMinY; y < sMaxY; ++y) {
+                rowBuckets[static_cast<size_t>(y - startY)].push_back(edgeIdx);
+            }
+        }
+
+        if (edges.empty()) {
+            return;
+        }
+
+        constexpr float fringeRadiusSq = NATIVE_AA_HALF_FRINGE_SIZE * NATIVE_AA_HALF_FRINGE_SIZE;
+        std::vector<float> crossX;
+        std::vector<float> rowBestDistSq;
+
+        auto EmitRun = [&](int rxStart, int rxEnd, int yRow, float cov) {
+            if (rxStart >= rxEnd || cov <= NATIVE_AA_COVERAGE_EPSILON) return;
+            if (texture == nullptr) {
+                Native_DrawAACoverageRect(static_cast<float>(rxStart), static_cast<float>(yRow), static_cast<float>(rxEnd - rxStart), 1.0f, color, cov, clipEnabled, clipMin, clipMax);
+            }
+            else {
+                Color drawCol = (cov >= NATIVE_AA_FULL_COVERAGE_THRESHOLD) ? color : Native_ScaleColorAlpha(color, cov);
+                Native_DrawRectFilled({ static_cast<float>(rxStart), static_cast<float>(yRow) }, { static_cast<float>(rxEnd - rxStart), 1.0f }, drawCol, clipEnabled, clipMin, clipMax, 0.0f, ShadowDrawFlags_RoundCornersNone, texture);
+            }
+            };
+
+        for (int y = startY; y < endY; ++y) {
+            const auto& bucket = rowBuckets[static_cast<size_t>(y - startY)];
+            if (bucket.empty()) {
+                continue;
+            }
+
+            const float py = static_cast<float>(y) + 0.5f;
+            crossX.clear();
+            int rowMinX = endX;
+            int rowMaxX = startX;
+
+            for (uint32_t edgeIdx : bucket) {
+                const NativePolyEdge& e = edges[edgeIdx];
+                if (e.minX < e.maxX) {
+                    rowMinX = std::min(rowMinX, e.minX);
+                    rowMaxX = std::max(rowMaxX, e.maxX);
+                }
+                if ((e.p0.y <= py && e.p1.y > py) || (e.p1.y <= py && e.p0.y > py)) {
+                    const float t = (py - e.p0.y) / e.dy;
+                    crossX.push_back(e.p0.x + t * e.dx);
+                }
+            }
+
+            if (crossX.size() >= 2) {
+                std::sort(crossX.begin(), crossX.end());
+                if (crossX.size() & 1u) {
+                    crossX.pop_back();
+                }
+                if (!crossX.empty()) {
+                    const int cMin = std::clamp(static_cast<int>(std::floor(crossX.front() - margin)), startX, endX);
+                    const int cMax = std::clamp(static_cast<int>(std::ceil(crossX.back() + margin)), startX, endX);
+                    rowMinX = std::min(rowMinX, cMin);
+                    rowMaxX = std::max(rowMaxX, cMax);
+                }
+            }
+            else {
+                crossX.clear();
+            }
+
+            if (rowMinX >= rowMaxX) {
+                continue;
+            }
+
+            const int rowWidth = rowMaxX - rowMinX;
+            rowBestDistSq.assign(static_cast<size_t>(rowWidth), fringeRadiusSq);
+
+            for (uint32_t edgeIdx : bucket) {
+                const NativePolyEdge& e = edges[edgeIdx];
+                if (e.minX >= e.maxX) continue;
+                for (int x = e.minX; x < e.maxX; ++x) {
+                    const float px = static_cast<float>(x) + 0.5f;
+                    const float rx = px - e.p0.x;
+                    const float ry = py - e.p0.y;
+                    const float t = std::clamp((rx * e.dx + ry * e.dy) * e.invLenSq, 0.0f, 1.0f);
+                    const float qx = rx - t * e.dx;
+                    const float qy = ry - t * e.dy;
+                    const float distSq = qx * qx + qy * qy;
+                    const size_t localIdx = static_cast<size_t>(x - rowMinX);
+                    if (distSq < rowBestDistSq[localIdx]) {
+                        rowBestDistSq[localIdx] = distSq;
+                    }
+                }
+            }
+
+            size_t cIdx = 0;
+            int runStart = rowMinX;
+            float runCov = 0.0f;
+            bool hasRun = false;
+
+            for (int x = rowMinX; x < rowMaxX; ++x) {
+                const float px = static_cast<float>(x) + 0.5f;
+                while (cIdx < crossX.size() && crossX[cIdx] <= px) {
+                    ++cIdx;
+                }
+                const bool inside = (cIdx & 1u) != 0;
+                const float distSq = rowBestDistSq[static_cast<size_t>(x - rowMinX)];
+
+                float cov;
+                if (distSq >= fringeRadiusSq) {
+                    cov = inside ? 1.0f : 0.0f;
+                }
+                else {
+                    const float d = std::sqrt(distSq);
+                    const float signedDist = inside ? d : -d;
+                    cov = std::clamp(signedDist + NATIVE_AA_HALF_FRINGE_SIZE, 0.0f, 1.0f);
+                }
+
+                if (cov <= NATIVE_AA_COVERAGE_EPSILON) cov = 0.0f;
+                else if (cov >= NATIVE_AA_FULL_COVERAGE_THRESHOLD) cov = 1.0f;
+
+                if (hasRun) {
+                    const bool bothFull = (runCov >= NATIVE_AA_FULL_COVERAGE_THRESHOLD && cov >= NATIVE_AA_FULL_COVERAGE_THRESHOLD);
+                    const bool closeCov = (cov > 0.0f && std::abs(cov - runCov) <= NATIVE_AA_TRIANGLE_QUANT_STEP);
+                    if (bothFull || closeCov) {
+                        continue;
+                    }
+                    EmitRun(runStart, x, y, runCov);
+                    hasRun = false;
+                }
+
+                if (cov > 0.0f) {
+                    runStart = x;
+                    runCov = cov;
+                    hasRun = true;
+                }
+            }
+
+            if (hasRun) {
+                EmitRun(runStart, rowMaxX, y, runCov);
+            }
+        }
+    }
+
+    inline void Native_DrawConvexPolyFilled(
+        const std::vector<Vec2>& points,
+        Color color,
+        bool clipEnabled,
+        Vec2 clipMin,
+        Vec2 clipMax,
+        UTexture* texture = nullptr)
+    {
+        if (!s_NativeCurrentCanvas || points.size() < 3) {
+            return;
+        }
+        if (texture == nullptr && points.size() <= 8) {
+            Native_DrawConvexPolyWithOptionalHoleAA(points.data(), static_cast<int>(points.size()), nullptr, false, color, 1.0f, clipEnabled, clipMin, clipMax);
+            return;
+        }
+        Native_DrawConcavePolyFilled(points, color, clipEnabled, clipMin, clipMax, texture);
+    }
+
     // 鼠标坐标精准捕获与同步
     inline void Native_UpdateMousePos(FViewport* Viewport) {
         if (!Viewport) {
@@ -1882,6 +2127,12 @@ namespace Shadow {
                     break;
                 case ShadowDrawCmdType::Polyline:
                     Native_DrawPolyline(cmd.points, cmd.colors, drawCol, cmd.thickness, cmd.closed, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, cmd.gamma, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    break;
+                case ShadowDrawCmdType::ConvexPolyFilled:
+                    Native_DrawConvexPolyFilled(cmd.points, drawCol, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
+                    break;
+                case ShadowDrawCmdType::ConcavePolyFilled:
+                    Native_DrawConcavePolyFilled(cmd.points, drawCol, cmd.clippingEnabled, cmd.clipMin, cmd.clipMax, static_cast<UTexture*>(cmd.texture.NativePtr));
                     break;
                 }
             }
