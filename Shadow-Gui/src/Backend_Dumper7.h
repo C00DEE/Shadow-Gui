@@ -612,7 +612,6 @@ namespace Shadow {
         Entry.Font.SubFaceIndex = 0;
         Entry.Font.FontFaceAsset = nullptr;
 
-        // 无法适配 UE5.8+
         *reinterpret_cast<FScriptArrayHelper*>(&NewFont->CompositeFont.DefaultTypeface.Fonts) = { &Entry, 1, 1 };
 
         GhostObject(NewFont);
