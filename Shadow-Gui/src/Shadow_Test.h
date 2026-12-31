@@ -175,6 +175,37 @@ namespace Shadow_Test {
         }
     };
 
+    inline std::string FormatFailedTestsReport(const std::vector<TestEntry>& tests) {
+        size_t failedCount = 0;
+        for (const auto& t : tests) {
+            if (t.Status == TestStatus::Fail) {
+                ++failedCount;
+            }
+        }
+        if (failedCount == 0) {
+            return {};
+        }
+
+        std::string report = std::format("Shadow Test Engine Failed Tests ({})\n", failedCount);
+        for (const auto& t : tests) {
+            if (t.Status != TestStatus::Fail) {
+                continue;
+            }
+            report += std::format(
+                "[FAIL] [{}] {} ({} chk, {} fail, {:.2f}ms)\n",
+                t.Category,
+                t.Name,
+                t.Checks,
+                t.Failures,
+                t.TimeMs
+            );
+            if (!t.LastError.empty()) {
+                report += std::format("  Error: {}\n", t.LastError);
+            }
+        }
+        return report;
+    }
+
     // 2. 自动化回归测试
     inline void Test_HashString(TestRunner& r, Shadow::GuiContext*) {
         constexpr size_t h1 = Shadow::HashString("ShadowTest");
@@ -1547,6 +1578,1492 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, sb.Ctx->HoveredWindowId == Shadow::GetID("BackWin"));
     }
 
+    inline void Test_StyleAndAlphaStacks(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        const Shadow::Color origText = Shadow::GetStyle().Colors[Shadow::GuiCol_Text];
+        const Shadow::Color origBtn = Shadow::GetStyle().Colors[Shadow::GuiCol_Button];
+        Shadow::PushStyleColor(Shadow::GuiCol_Text, { 1.f, 0.f, 0.f, 1.f });
+        Shadow::PushStyleColor(Shadow::GuiCol_Button, { 0.f, 1.f, 0.f, 1.f });
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetStyle().Colors[Shadow::GuiCol_Text].r, 1.f, 1e-4f);
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetStyle().Colors[Shadow::GuiCol_Button].g, 1.f, 1e-4f);
+        Shadow::PopStyleColor(5); // 越界弹栈应安全归零
+        SHADOW_TEST_CHECK(r, sb.Ctx->StyleColorStack.empty());
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetStyle().Colors[Shadow::GuiCol_Text].r, origText.r, 1e-4f);
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetStyle().Colors[Shadow::GuiCol_Button].g, origBtn.g, 1e-4f);
+
+        const float origItemH = sb.Ctx->ItemHeight;
+        Shadow::PushStyleVar(Shadow::GuiStyleVar_FramePadding, { 10.f, 10.f });
+        SHADOW_TEST_CHECK(r, sb.Ctx->ItemHeight > origItemH);
+        Shadow::PopStyleVar();
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->ItemHeight, origItemH, 1e-4f);
+
+        Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, 0.5f);
+        Shadow::BeginDisabled(true);
+        const float expectedA = 0.8f * 0.5f * Shadow::GetStyle().DisabledAlpha;
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetColor(Shadow::Color{ 1.f, 1.f, 1.f, 0.8f }).a, expectedA, 1e-4f);
+        const float expectedColA = Shadow::GetStyle().Colors[Shadow::GuiCol_Text].a * 0.5f * Shadow::GetStyle().DisabledAlpha;
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetColor(Shadow::GuiCol_Text).a, expectedColA, 1e-4f);
+        Shadow::EndDisabled();
+        Shadow::PopStyleVar();
+
+        Shadow::PushTextOutline(Shadow::Color{ 0.2f, 0.4f, 0.6f, 1.f });
+        Shadow::PushTextOutline(); // 应继承上一层描边色
+        SHADOW_TEST_CHECK(r, sb.Ctx->TextOutlineStack.size() == 2);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->TextOutlineStack.back().OutlineColor.b, 0.6f, 1e-4f);
+        Shadow::PopTextOutline();
+        Shadow::PopTextOutline();
+
+        Shadow::PushGamma(0.0f);
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetCurrentGamma(), Shadow::DEFAULT_GAMMA, 1e-4f);
+        Shadow::PopGamma();
+        Shadow::PushGamma(-2.0f);
+        SHADOW_TEST_CHECK_NEAR(r, Shadow::GetCurrentGamma(), Shadow::DEFAULT_GAMMA, 1e-4f);
+        Shadow::PopGamma();
+    }
+
+    inline void Test_RoundedGeometryHelpers(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::ShadowDrawList dl;
+        // 无圆角应只输出 1 条填充矩形
+        Shadow::DrawRectFilledClippedToRoundedRect(&dl, { 10.f, 10.f }, { 80.f, 40.f }, { 10.f, 10.f }, { 80.f, 40.f }, 0.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 1);
+
+        // 完全在外部应输出 0 条
+        Shadow::DrawRectFilledClippedToRoundedRect(&dl, { 200.f, 200.f }, { 20.f, 20.f }, { 10.f, 10.f }, { 80.f, 40.f }, 10.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 1);
+
+        // 带圆角覆盖顶/中/底区域，所有扫描线必须严格位于圆弧内侧
+        dl.Clear();
+        const Shadow::Vec2 outerPos = { 10.f, 10.f };
+        const Shadow::Vec2 outerSize = { 100.f, 60.f };
+        const float radius = 12.f;
+        Shadow::DrawRectFilledClippedToRoundedRect(&dl, outerPos, outerSize, outerPos, outerSize, radius, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() > 3);
+        bool allInsideRounded = true;
+        for (const auto& cmd : dl.CmdBuffer) {
+            const float yMid = cmd.pos.y + cmd.size.y * 0.5f;
+            float inset = 0.f;
+            if (yMid < outerPos.y + radius) {
+                inset = Shadow::CalcRoundedCornerInsetAtOffset(radius, yMid - outerPos.y);
+            }
+            else if (yMid > outerPos.y + outerSize.y - radius) {
+                inset = Shadow::CalcRoundedCornerInsetAtOffset(radius, (outerPos.y + outerSize.y) - yMid);
+            }
+            if (cmd.pos.x + 1e-3f < outerPos.x + inset || cmd.pos.x + cmd.size.x - 1e-3f > outerPos.x + outerSize.x - inset) {
+                allInsideRounded = false;
+                break;
+            }
+        }
+        SHADOW_TEST_CHECK(r, allInsideRounded);
+
+        // DrawResizeGripFilled：零尺寸不生成，圆角内每行 xRight 不越界圆弧
+        dl.Clear();
+        Shadow::DrawResizeGripFilled(&dl, { 0.f, 0.f }, { 100.f, 100.f }, 0.f, 10.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.empty());
+
+        const float gripSize = 20.f;
+        const Shadow::Vec2 gripMin = { 80.f, 80.f };
+        const float cornerR = 10.f;
+        Shadow::DrawResizeGripFilled(&dl, gripMin, { 100.f, 100.f }, gripSize, cornerR, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, !dl.CmdBuffer.empty());
+        bool gripValid = true;
+        const float right = gripMin.x + gripSize;
+        const float bottom = gripMin.y + gripSize;
+        for (const auto& cmd : dl.CmdBuffer) {
+            const float yMid = cmd.pos.y + cmd.size.y * 0.5f;
+            const float xLeftExpected = gripMin.x + (bottom - yMid);
+            float xRightExpected = right;
+            if (yMid > bottom - cornerR) {
+                const float dy = yMid - (bottom - cornerR);
+                xRightExpected = right - cornerR + std::sqrt(std::max(0.f, cornerR * cornerR - dy * dy));
+            }
+            if (std::abs(cmd.pos.x - xLeftExpected) > 0.05f || cmd.pos.x + cmd.size.x > xRightExpected + 0.05f) {
+                gripValid = false;
+                break;
+            }
+        }
+        SHADOW_TEST_CHECK(r, gripValid);
+    }
+
+    inline void Test_DrawListPrimitivesAndStacks(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::ShadowDrawList dl;
+        // AddGrid: step <= 1 应忽略，有效步长生成横竖线
+        dl.AddGrid({ 0.f, 0.f }, { 100.f, 100.f }, 1.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.empty());
+        dl.AddGrid({ 0.f, 0.f }, { 100.f, 100.f }, 25.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 6);
+
+        // AddArc: 极小角度忽略，整圆转闭环，部分圆为开环
+        dl.Clear();
+        dl.AddArc({ 50.f, 50.f }, 20.f, 0.f, 0.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.empty());
+        dl.AddArc({ 50.f, 50.f }, 20.f, 0.f, 1.0f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 1 && !dl.CmdBuffer[0].closed);
+        dl.AddArc({ 50.f, 50.f }, 20.f, 0.f, Shadow::SHADOW_TWO_PI, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 2 && dl.CmdBuffer[1].closed);
+
+        // AddPieFilled: <= PI 为凸多边形，> PI 为凹多边形，整圆为 CircleFilled
+        dl.Clear();
+        dl.AddPieFilled({ 50.f, 50.f }, 20.f, 0.f, 1.0f, { 1.f, 1.f, 1.f, 1.f });
+        dl.AddPieFilled({ 50.f, 50.f }, 20.f, 0.f, 4.0f, { 1.f, 1.f, 1.f, 1.f });
+        dl.AddPieFilled({ 50.f, 50.f }, 20.f, 0.f, Shadow::SHADOW_TWO_PI, { 1.f, 1.f, 1.f, 1.f });
+        dl.AddPieFilled({ 50.f, 50.f }, 20.f, 0.f, 0.f, { 1.f, 1.f, 1.f, 1.f });
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 3);
+        if (dl.CmdBuffer.size() == 3) {
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[0].type == Shadow::ShadowDrawCmdType::ConvexPolyFilled);
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[1].type == Shadow::ShadowDrawCmdType::ConcavePolyFilled);
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[2].type == Shadow::ShadowDrawCmdType::CircleFilled);
+        }
+
+        // AddPolyline 逐顶点颜色 + 闭合尾点去重时 colors 与 points 长度一致
+        dl.Clear();
+        const Shadow::Vec2 pts[5] = { { 0.f, 0.f },{ 30.f, 0.f },{ 30.f, 30.f },{ 0.f, 30.f },{ 0.01f, 0.01f } };
+        const Shadow::Color cols[5] = {
+            { 1.f, 0.f, 0.f, 1.f },{ 0.f, 1.f, 0.f, 1.f },
+            { 0.f, 0.f, 1.f, 1.f },{ 1.f, 1.f, 0.f, 1.f },{ 1.f, 1.f, 1.f, 1.f }
+        };
+        dl.AddPolyline(pts, cols, 5, 2.f, Shadow::ShadowDrawFlags_Closed);
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 1);
+        if (dl.CmdBuffer.size() == 1) {
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[0].points.size() == 4 && dl.CmdBuffer[0].colors.size() == 4);
+        }
+
+        // AddBezier 显式段数
+        dl.Clear();
+        dl.AddBezierCubic({ 0.f, 0.f }, { 10.f, 20.f }, { 20.f, -20.f }, { 30.f, 0.f }, { 1.f, 1.f, 1.f, 1.f }, 1.f, 8);
+        dl.AddBezierQuadratic({ 0.f, 0.f }, { 15.f, 30.f }, { 30.f, 0.f }, { 1.f, 1.f, 1.f, 1.f }, 1.f, 6);
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 2);
+        if (dl.CmdBuffer.size() == 2) {
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[0].points.size() == 9);
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[1].points.size() == 7);
+        }
+
+        // TextPixelSnap / TextOutline / Gamma / Texture 栈传递
+        dl.Clear();
+        const Shadow::ShadowTexture dummyTex(reinterpret_cast<void*>(static_cast<uintptr_t>(0x42)));
+        Shadow::PushTexture(dummyTex);
+        Shadow::PushGamma(2.2f);
+        Shadow::PushTextOutline(Shadow::Color{ 0.1f, 0.2f, 0.3f, 1.f });
+        Shadow::PushTextPixelSnap(true);
+        dl.AddText({ 10.4f, 20.6f }, { 1.f, 1.f, 1.f, 1.f }, "Snap");
+        Shadow::PopTextPixelSnap();
+        Shadow::PushTextPixelSnap(false);
+        dl.AddText({ 10.4f, 20.6f }, { 1.f, 1.f, 1.f, 1.f }, "Free");
+        Shadow::PopTextPixelSnap();
+        Shadow::PopTextOutline();
+        Shadow::PopGamma();
+        dl.AddRectFilled({ 0.f, 0.f }, { 10.f, 10.f }, { 1.f, 1.f, 1.f, 1.f });
+        Shadow::PopTexture();
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == 3);
+        if (dl.CmdBuffer.size() == 3) {
+            SHADOW_TEST_CHECK_NEAR(r, dl.CmdBuffer[0].pos.x, 10.f, 1e-4f);
+            SHADOW_TEST_CHECK_NEAR(r, dl.CmdBuffer[0].pos.y, 21.f, 1e-4f);
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[0].textOutline);
+            SHADOW_TEST_CHECK_NEAR(r, dl.CmdBuffer[0].gamma, 2.2f, 1e-4f);
+            SHADOW_TEST_CHECK_NEAR(r, dl.CmdBuffer[1].pos.x, 10.4f, 1e-4f);
+            SHADOW_TEST_CHECK_NEAR(r, dl.CmdBuffer[1].pos.y, 20.6f, 1e-4f);
+            SHADOW_TEST_CHECK(r, dl.CmdBuffer[2].texture == dummyTex);
+        }
+    }
+
+    inline void Test_WindowCondAndFlags(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        // ShadowCond_Once 与 ShadowCond_Always
+        auto runCond = [&](Shadow::Vec2 pos, Shadow::ShadowCond cond) {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos(pos, cond);
+            Shadow::SetNextWindowSize({ 240.f, 180.f }, cond);
+            Shadow::Begin("CondWin");
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+        const size_t condId = Shadow::GetID("CondWin");
+        runCond({ 40.f, 50.f }, Shadow::ShadowCond_Once);
+        runCond({ 300.f, 300.f }, Shadow::ShadowCond_Once);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[condId].Pos.x, 40.f, 1e-3f);
+        runCond({ 300.f, 300.f }, Shadow::ShadowCond_Always);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[condId].Pos.x, 300.f, 1e-3f);
+
+        // NoMove / NoResize / NoScrollbar / NoTitleBar / TextAlign
+        const Shadow::ShadowWindowFlags fStatic = Shadow::ShadowWindowFlags_NoMove | Shadow::ShadowWindowFlags_NoResize | Shadow::ShadowWindowFlags_NoScrollbar | Shadow::ShadowWindowFlags_NoTitleBar;
+        auto runStatic = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 50.f, 50.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 240.f, 160.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("FlagStaticWin", fStatic);
+            Shadow::Dummy({ 20.f, 400.f });
+            Shadow::End();
+
+            Shadow::SetNextWindowPos({ 350.f, 50.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 260.f, 160.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("AlignC", Shadow::ShadowWindowFlags_TextAlignCenter);
+            Shadow::End();
+
+            Shadow::SetNextWindowPos({ 650.f, 50.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 260.f, 160.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("AlignR", Shadow::ShadowWindowFlags_TextAlignRight);
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        runStatic();
+        const auto& sWin = sb.Ctx->Windows[Shadow::GetID("FlagStaticWin")];
+        SHADOW_TEST_CHECK_NEAR(r, sWin.ContentStartY, 50.f + Shadow::GetStyle().WindowPadding.y, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, sWin.CurrentScrollbarWidth, 0.f, 1e-4f);
+
+        // 尝试拖拽和缩放应均无效
+        sb.ClickAt({ 100.f, 100.f });
+        runStatic();
+        Shadow::AddMousePosEvent(200.f, 200.f);
+        runStatic();
+        sb.ReleaseAt({ 200.f, 200.f });
+        SHADOW_TEST_CHECK_NEAR(r, sWin.Pos.x, 50.f, 0.5f);
+
+        sb.ClickAt({ 288.f, 208.f });
+        runStatic();
+        Shadow::AddMousePosEvent(450.f, 350.f);
+        runStatic();
+        sb.ReleaseAt({ 450.f, 350.f });
+        SHADOW_TEST_CHECK_NEAR(r, sWin.Size.x, 240.f, 0.5f);
+
+        // 标题居中与右对齐坐标验证
+        float titleCenterX = -1.f, titleRightX = -1.f;
+        for (const auto& cmd : sb.Ctx->Windows[Shadow::GetID("AlignC")].DrawList.CmdBuffer) {
+            if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "AlignC") titleCenterX = cmd.pos.x;
+        }
+        for (const auto& cmd : sb.Ctx->Windows[Shadow::GetID("AlignR")].DrawList.CmdBuffer) {
+            if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "AlignR") titleRightX = cmd.pos.x;
+        }
+        SHADOW_TEST_CHECK(r, titleCenterX > 420.f && titleCenterX < 500.f);
+        SHADOW_TEST_CHECK(r, titleRightX > 800.f);
+    }
+
+    inline void Test_WindowScrollAndScrollbar(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        float cursorLocalY = -1.f;
+        float cursorScreenY = -1.f;
+        float cursorAfterSetY = -1.f;
+        auto drawFrame = [&](bool openBlockPopup) {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 40.f, 40.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 260.f, 180.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("ScrollWin");
+            cursorLocalY = Shadow::GetCursorPosY();
+            cursorScreenY = Shadow::GetCursorScreenPos().y;
+            Shadow::SetCursorPosY(30.f);
+            cursorAfterSetY = Shadow::GetCursorPosY();
+            Shadow::SetCursorPosY(0.f);
+            Shadow::Dummy({ 100.f, 1200.f });
+            if (openBlockPopup) {
+                Shadow::OpenPopup("BlockPop");
+                Shadow::SetNextWindowPos({ 400.f, 40.f });
+            }
+            if (Shadow::BeginPopup("BlockPop")) {
+                Shadow::Dummy({ 80.f, 40.f });
+            }
+            Shadow::EndPopup();
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        const size_t id = Shadow::GetID("ScrollWin");
+        drawFrame(false); // 预热填充 ContentHeight
+        const auto& win = sb.Ctx->Windows[id];
+        const float scroll0ScreenY = cursorScreenY;
+        SHADOW_TEST_CHECK_NEAR(r, cursorLocalY, 0.f, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, cursorAfterSetY, 30.f, 1e-3f);
+        SHADOW_TEST_CHECK(r, win.CurrentScrollbarWidth > 0.f);
+
+        // 滚轮向下滚动
+        Shadow::AddMousePosEvent(120.f, 120.f);
+        Shadow::AddMouseWheelEvent(-3.f);
+        drawFrame(false);
+        const float expectedWheel = 3.f * Shadow::GetStyle().ScrollSpeed;
+        SHADOW_TEST_CHECK_NEAR(r, win.ScrollY, expectedWheel, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, cursorLocalY, 0.f, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, cursorScreenY, scroll0ScreenY - expectedWheel, 0.5f);
+
+        // 滚动条轨道向下翻页 + 向上翻页
+        Shadow::Vec2 trackPos{}, trackSize{};
+        Shadow::GetWindowScrollbarTrackRect(win.Pos, win.Size, win.ContentStartY, Shadow::CalcEffectiveRounding(Shadow::GetStyle().WindowRounding, win.Size), trackPos, trackSize);
+        const float scrollBeforePage = win.ScrollY;
+        sb.ClickAt({ trackPos.x + trackSize.x * 0.5f, trackPos.y + trackSize.y - 4.f });
+        drawFrame(false);
+        sb.ReleaseAt({ trackPos.x + trackSize.x * 0.5f, trackPos.y + trackSize.y - 4.f });
+        SHADOW_TEST_CHECK(r, win.ScrollY > scrollBeforePage + 20.f);
+
+        const float scrollAfterDown = win.ScrollY;
+        sb.ClickAt({ trackPos.x + trackSize.x * 0.5f, trackPos.y + 2.f });
+        drawFrame(false);
+        sb.ReleaseAt({ trackPos.x + trackSize.x * 0.5f, trackPos.y + 2.f });
+        SHADOW_TEST_CHECK(r, win.ScrollY < scrollAfterDown);
+
+        // 拖拽滚动条滑块到底
+        drawFrame(false);
+        const float thumbH = std::min(trackSize.y, std::max(Shadow::GetStyle().ScrollbarThumbMinSize, ((win.Pos.y + win.Size.y - win.ContentStartY - Shadow::GetStyle().WindowScrollBottomPadding) / win.ContentHeight) * trackSize.y));
+        const float maxScroll = win.ContentHeight - ((win.Pos.y + win.Size.y) - win.ContentStartY - Shadow::GetStyle().WindowScrollBottomPadding);
+        const float thumbY = trackPos.y + (maxScroll > 0.f ? (win.ScrollY / maxScroll) * (trackSize.y - thumbH) : 0.f);
+        sb.ClickAt({ trackPos.x + trackSize.x * 0.5f, thumbY + thumbH * 0.5f });
+        drawFrame(false);
+        Shadow::AddMousePosEvent(trackPos.x + trackSize.x * 0.5f, trackPos.y + trackSize.y + 50.f);
+        drawFrame(false);
+        sb.ReleaseAt({ trackPos.x + trackSize.x * 0.5f, trackPos.y + trackSize.y + 50.f });
+        SHADOW_TEST_CHECK_NEAR(r, win.ScrollY, maxScroll, 2.0f);
+
+        // 弹窗打开时应屏蔽背景滚轮
+        drawFrame(true);
+        const float beforePopWheel = win.ScrollY;
+        Shadow::AddMousePosEvent(120.f, 120.f);
+        Shadow::AddMouseWheelEvent(5.f);
+        drawFrame(false);
+        SHADOW_TEST_CHECK_NEAR(r, win.ScrollY, beforePopWheel, 1e-3f);
+    }
+
+    inline void Test_WindowOcclusionAndDragExclusivity(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::Vec2 bgBtnCenter{};
+        bool bgClicked = false;
+        bool bgHovered = false;
+        auto drawTwo = [&](bool showBg, bool showFg) {
+            Shadow::NewFrame();
+            if (showBg) {
+                Shadow::SetNextWindowPos({ 40.f, 40.f }, Shadow::ShadowCond_Once);
+                Shadow::SetNextWindowSize({ 260.f, 200.f }, Shadow::ShadowCond_Once);
+                Shadow::Begin("OccBg");
+                bgClicked = Shadow::Button("HiddenBtn");
+                bgHovered = Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNone);
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                bgBtnCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                Shadow::End();
+            }
+            if (showFg) {
+                Shadow::SetNextWindowPos({ 40.f, 40.f }, Shadow::ShadowCond_Once);
+                Shadow::SetNextWindowSize({ 260.f, 200.f }, Shadow::ShadowCond_Once);
+                Shadow::Begin("OccFg");
+                Shadow::End();
+            }
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawTwo(true, true);
+        sb.ClickAt(bgBtnCenter);
+        drawTwo(true, true);
+        sb.ReleaseAt(bgBtnCenter);
+        SHADOW_TEST_CHECK(r, !bgClicked);
+        SHADOW_TEST_CHECK(r, !bgHovered);
+
+        // 拖拽互斥：拖拽 OccFg 时经过 OccBg 不得带动 OccBg
+        drawTwo(true, false);
+        drawTwo(true, false); // 隐藏 2 帧后重开 OccFg
+        drawTwo(true, true);
+        const size_t fgId = Shadow::GetID("OccFg");
+        SHADOW_TEST_CHECK(r, sb.Ctx->WindowDisplayOrder.back() == fgId);
+        SHADOW_TEST_CHECK(r, sb.Ctx->FocusedWindowId == fgId);
+
+        // 移动 OccBg 到左侧露出一部分，开始拖拽 OccFg 后移动到 OccBg 上方
+        sb.Ctx->Windows[Shadow::GetID("OccBg")].Pos = { 40.f, 40.f };
+        sb.Ctx->Windows[fgId].Pos = { 260.f, 40.f };
+        drawTwo(true, true);
+        sb.ClickAt({ 320.f, 100.f });
+        drawTwo(true, true);
+        Shadow::AddMousePosEvent(120.f, 120.f);
+        drawTwo(true, true);
+        sb.ReleaseAt({ 120.f, 120.f });
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[Shadow::GetID("OccBg")].Pos.x, 40.f, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[fgId].Pos.x, 60.f, 0.5f);
+    }
+
+    inline void Test_ItemLifecycleAndVisibility(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::Vec2 btnCenter{};
+        bool active = false, activated = false, deactivated = false, visOk = false, visClipped = true;
+        bool chk = false, sw = false, sel = false;
+        bool disBtnClick = false;
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 30.f, 30.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 320.f, 200.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("LifeWin");
+            Shadow::Button("Probe");
+            active = Shadow::IsItemActive();
+            activated = Shadow::IsItemActivated();
+            deactivated = Shadow::IsItemDeactivated();
+            visOk = Shadow::IsItemVisible();
+            const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+            btnCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+
+            Shadow::BeginDisabled(true);
+            disBtnClick = Shadow::Button("DisBtn");
+            Shadow::Checkbox("DisChk", &chk);
+            Shadow::Switch("DisSw", &sw);
+            Shadow::Selectable("DisSel", &sel);
+            Shadow::EndDisabled();
+
+            Shadow::Dummy({ 10.f, 400.f });
+            Shadow::Button("OffScreen");
+            visClipped = Shadow::IsItemVisible();
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame();
+        SHADOW_TEST_CHECK(r, !active && !activated && !deactivated);
+        SHADOW_TEST_CHECK(r, visOk && !visClipped);
+
+        sb.ClickAt(btnCenter);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, active && activated && !deactivated);
+
+        drawFrame(); // 持续按住
+        SHADOW_TEST_CHECK(r, active && !activated && !deactivated);
+
+        sb.ReleaseAt(btnCenter);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, !active && !activated && deactivated);
+
+        // 禁用控件拦截点击
+        sb.ClickAt({ btnCenter.x, btnCenter.y + 30.f });
+        drawFrame();
+        sb.ReleaseAt({ btnCenter.x, btnCenter.y + 30.f });
+        SHADOW_TEST_CHECK(r, !disBtnClick && !chk && !sw && !sel);
+    }
+
+    inline void Test_LayoutSameLineIndentWrap(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::NewFrame();
+        Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+        Shadow::SetNextWindowSize({ 360.f, 260.f }, Shadow::ShadowCond_Once);
+        Shadow::Begin("LayoutWin");
+
+        const float startX = Shadow::GetCursorScreenPos().x;
+        Shadow::Button("Tall", { 50.f, 40.f });
+        const float tallTop = Shadow::GetItemRectMin().y;
+        Shadow::SameLine();
+        Shadow::Button("Short", { 50.f, 20.f });
+        const float shortRight = Shadow::GetItemRectMax().x;
+        Shadow::SameLine(200.f);
+        Shadow::Button("At200", { 40.f, 20.f });
+        const float at200X = Shadow::GetItemRectMin().x;
+        const float nextRowY = Shadow::GetCursorScreenPos().y;
+
+        Shadow::Indent(16.f);
+        const float indentX = Shadow::GetCursorPosX();
+        Shadow::Unindent(50.f); // 应钳制到 0
+        const float clampedIndentX = Shadow::GetCursorPosX();
+
+        // PushTextWrapPos 嵌套只能收窄
+        Shadow::PushTextWrapPos(200.f);
+        const float wrap1 = sb.Ctx->TextWrapPosStack.back();
+        Shadow::PushTextWrapPos(350.f);
+        const float wrap2 = sb.Ctx->TextWrapPosStack.back();
+        Shadow::PushTextWrapPos(80.f);
+        const float wrap3 = sb.Ctx->TextWrapPosStack.back();
+        Shadow::PopTextWrapPos();
+        Shadow::PopTextWrapPos();
+        Shadow::PopTextWrapPos();
+
+        // TextWrapped 显式换行 + 超长 UTF-8 不截断码点
+        const size_t beforeWrapCmds = sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size();
+        Shadow::TextWrapped({ 1.f, 1.f, 1.f, 1.f }, "L1\n一二三四五六七八九十", { 40.f, 0.f });
+        bool validUtf8Lines = true;
+        size_t wrapLines = 0;
+        for (size_t i = beforeWrapCmds; i < sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size(); ++i) {
+            const auto& cmd = sb.Ctx->CurrentWindow->DrawList.CmdBuffer[i];
+            if (cmd.type == Shadow::ShadowDrawCmdType::Text) {
+                ++wrapLines;
+                size_t p = 0;
+                while (p < cmd.text.size()) {
+                    size_t np = p;
+                    const uint32_t cp = Shadow::DecodeUTF8Codepoint(cmd.text, p, np);
+                    if (cp == Shadow::UNICODE_REPLACEMENT_CHAR) {
+                        validUtf8Lines = false;
+                        break;
+                    }
+                    p = np;
+                }
+            }
+        }
+        Shadow::End();
+        Shadow::Render();
+
+        SHADOW_TEST_CHECK_NEAR(r, at200X, startX + 200.f, 0.5f);
+        SHADOW_TEST_CHECK(r, shortRight > startX + 100.f);
+        SHADOW_TEST_CHECK_NEAR(r, nextRowY, tallTop + 40.f + Shadow::GetStyle().ItemSpacing.y, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, indentX, 16.f, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, clampedIndentX, 0.f, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, wrap2, wrap1, 1e-3f);
+        SHADOW_TEST_CHECK(r, wrap3 < wrap1);
+        SHADOW_TEST_CHECK(r, wrapLines >= 3 && validUtf8Lines);
+    }
+
+    inline void Test_MenuBarAndMenuBehavior(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::Vec2 fileCenter{}, toggleCenter{}, disCenter{}, sub1Center{}, sub2Center{};
+        size_t fileId = 0, sub1Id = 0, sub2Id = 0;
+        bool chk = false;
+
+        auto drawFrame = [&](bool capture) {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 30.f, 30.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 420.f, 260.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("MBWin", Shadow::ShadowWindowFlags_MenuBar);
+            if (Shadow::BeginMenuBar()) {
+                if (Shadow::BeginMenu("File")) {
+                    Shadow::MenuItem("Toggle", "", &chk);
+                    if (capture || toggleCenter.x == 0.f) {
+                        const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                        toggleCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                    }
+                    Shadow::MenuItem("Disabled", "", nullptr, false);
+                    if (capture || disCenter.x == 0.f) {
+                        const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                        disCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                    }
+                    if (Shadow::BeginMenu("Sub1")) {
+                        Shadow::MenuItem("S1Item");
+                    }
+                    Shadow::EndMenu();
+                    sub1Id = Shadow::GetItemID();
+                    {
+                        const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                        sub1Center = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                    }
+                    if (Shadow::BeginMenu("Sub2")) {
+                        Shadow::MenuItem("S2Item");
+                    }
+                    Shadow::EndMenu();
+                    sub2Id = Shadow::GetItemID();
+                    {
+                        const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                        sub2Center = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                    }
+                }
+                Shadow::EndMenu();
+                fileId = Shadow::GetItemID();
+                if (capture) {
+                    const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                    fileCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                }
+            }
+            Shadow::EndMenuBar();
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame(true);
+        // 打开 File，再点击 File 应关闭并复位 MenuBarClickedThisFrame
+        sb.ClickAt(fileCenter);
+        drawFrame(false);
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(fileId) && sb.Ctx->MenuBarClickedThisFrame);
+        sb.ReleaseAt(fileCenter);
+        sb.ClickAt(fileCenter);
+        drawFrame(false);
+        SHADOW_TEST_CHECK(r, !Shadow::IsPopupOpen(fileId) && !sb.Ctx->MenuBarClickedThisFrame);
+
+        // 再次打开 File，悬停 Sub1 再切到 Sub2
+        sb.ReleaseAt(fileCenter);
+        sb.ClickAt(fileCenter);
+        drawFrame(false);
+        sb.ReleaseAt(fileCenter);
+        Shadow::AddMousePosEvent(sub1Center.x, sub1Center.y);
+        drawFrame(false);
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(sub1Id));
+        Shadow::AddMousePosEvent(sub2Center.x, sub2Center.y);
+        drawFrame(false);
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(sub2Id) && !Shadow::IsPopupOpen(sub1Id));
+
+        // 点击禁用项不应关闭弹窗
+        sb.ClickAt(disCenter);
+        drawFrame(false);
+        sb.ReleaseAt(disCenter);
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(fileId) && !chk);
+
+        // 点击勾选菜单项应翻转布尔值并关闭弹窗
+        sb.ClickAt(toggleCenter);
+        drawFrame(false);
+        sb.ReleaseAt(toggleCenter);
+        SHADOW_TEST_CHECK(r, chk && !Shadow::IsPopupOpen(fileId) && !sb.Ctx->MenuBarClickedThisFrame);
+    }
+
+    inline void Test_TabBarScrollAndPinning(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        float tabOriginY0 = 0.f, tabOriginYScrolled = 0.f;
+        bool inactiveBodyRan = false;
+        Shadow::Vec2 tab2Center{};
+
+        auto drawFrame = [&](bool checkInactive) {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 240.f, 180.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("TBPinWin");
+            if (Shadow::BeginTabBar("ScrollTB", Shadow::ShadowTabBarFlags_Reorderable | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
+                tabOriginY0 = sb.Ctx->TabBarOrigin.y;
+                for (int i = 0; i < 6; ++i) {
+                    const std::string lbl = std::format("TabItem{}", i);
+                    const bool open = Shadow::BeginTabItem(lbl);
+                    if (i == 1) {
+                        const float x0 = sb.Ctx->TabBarOrigin.x + sb.Ctx->TabWidthCache[Shadow::GetID("TabItem0")] + Shadow::GetStyle().TabBarTabSpacing;
+                        tab2Center = { x0 + sb.Ctx->TabWidthCache[Shadow::GetID("TabItem1")] * 0.5f, sb.Ctx->TabBarOrigin.y + sb.Ctx->ItemHeight * 0.5f };
+                        if (checkInactive && open) inactiveBodyRan = true;
+                    }
+                    if (open) {
+                        Shadow::Dummy({ 40.f, 400.f });
+                    }
+                    Shadow::EndTabItem();
+                }
+                Shadow::EndTabBar();
+            }
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        const size_t tbId = Shadow::GetID("ScrollTB");
+        const size_t winId = Shadow::GetID("TBPinWin");
+        drawFrame(true);
+        drawFrame(true); // 预热出现水平滚动条
+        SHADOW_TEST_CHECK(r, !inactiveBodyRan);
+        SHADOW_TEST_CHECK(r, sb.Ctx->TabBarNeedsScrollbar);
+        const float baseOriginY = tabOriginY0;
+
+        // 窗口纵向滚动后 TabBarOrigin.y 应保持固定
+        sb.Ctx->Windows[winId].ScrollY = 80.f;
+        drawFrame(true);
+        tabOriginYScrolled = tabOriginY0;
+        SHADOW_TEST_CHECK_NEAR(r, tabOriginYScrolled, baseOriginY, 0.5f);
+
+        // TabBar 水平滚轮滚动
+        Shadow::AddMousePosEvent(sb.Ctx->TabBarOrigin.x + 20.f, sb.Ctx->TabBarOrigin.y + 5.f);
+        Shadow::AddMouseWheelEvent(-2.f);
+        drawFrame(false);
+        SHADOW_TEST_CHECK(r, sb.Ctx->TabBarScrollX[tbId] > 0.f);
+
+        // 切换标签页应重置 ScrollY / ActiveInputId / FocusedSliderId
+        sb.Ctx->TabBarScrollX[tbId] = 0.f;
+        sb.Ctx->ActiveInputId = 0x1234;
+        sb.Ctx->FocusedSliderId = 0x5678;
+        sb.Ctx->Windows[winId].ScrollY = 60.f;
+        drawFrame(false);
+        sb.ClickAt(tab2Center);
+        drawFrame(false);
+        sb.ReleaseAt(tab2Center);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ActiveTabIdMap[tbId] == Shadow::GetID("TabItem1"));
+        SHADOW_TEST_CHECK(r, sb.Ctx->ActiveInputId == 0 && sb.Ctx->FocusedSliderId == 0);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, 0.f, 1e-3f);
+
+        // 从右向左拖拽重排 TabItem1 到 TabItem0 左侧
+        sb.ClickAt(tab2Center);
+        drawFrame(false);
+        Shadow::AddMousePosEvent(sb.Ctx->TabBarOrigin.x + 5.f, tab2Center.y);
+        drawFrame(false);
+        sb.ReleaseAt({ sb.Ctx->TabBarOrigin.x + 5.f, tab2Center.y });
+        const auto& order = sb.Ctx->TabOrderMap[tbId];
+        SHADOW_TEST_CHECK(r, order.size() == 6 && order[0] == Shadow::GetID("TabItem1"));
+    }
+
+    inline void Test_ListBoxScrollAndNesting(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::Vec2 savedWinPos{}, savedWinSize{};
+        Shadow::Vec2 afterWinPos{}, afterWinSize{};
+        float savedScrollY = 0.f, afterScrollY = 0.f;
+        Shadow::Vec2 savedPad{}, afterPad{};
+        Shadow::Vec2 mainLbCenter{};
+        float beforeSkipY = 0.f, afterSkipY = 0.f;
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 30.f, 30.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 360.f, 240.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("LBHostWin");
+            savedWinPos = Shadow::GetWindowPos();
+            savedWinSize = Shadow::GetWindowSize();
+            savedScrollY = Shadow::GetScrollY();
+            savedPad = Shadow::GetStyle().WindowPadding;
+
+            if (Shadow::BeginListBox("MainLB", { 200.f, 100.f })) {
+                for (int i = 0; i < 20; ++i) {
+                    Shadow::Dummy({ 80.f, 20.f });
+                }
+            }
+            Shadow::EndListBox();
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                mainLbCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+            }
+
+            afterWinPos = Shadow::GetWindowPos();
+            afterWinSize = Shadow::GetWindowSize();
+            afterScrollY = Shadow::GetScrollY();
+            afterPad = Shadow::GetStyle().WindowPadding;
+
+            // 离屏 ListBox (Skipped = true) 仍应推进父光标且保持栈平衡
+            Shadow::Dummy({ 20.f, 400.f });
+            beforeSkipY = Shadow::GetCursorPosY();
+            const bool openedSkipped = Shadow::BeginListBox("OffLB", { 120.f, 60.f });
+            SHADOW_TEST_CHECK(r, !openedSkipped);
+            Shadow::EndListBox();
+            afterSkipY = Shadow::GetCursorPosY();
+
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        const size_t hostId = Shadow::GetID("LBHostWin");
+        const size_t lbId = Shadow::GetID("MainLB");
+        drawFrame(); // 预热填充高度
+        SHADOW_TEST_CHECK_NEAR(r, afterWinPos.x, savedWinPos.x, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, afterWinSize.x, savedWinSize.x, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, afterScrollY, savedScrollY, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, afterPad.x, savedPad.x, 1e-3f);
+        const float expectedSkipAdvance = (sb.Ctx->ItemHeight + Shadow::GetStyle().ItemSpacing.y) + (60.f + Shadow::GetStyle().ItemSpacing.y);
+        SHADOW_TEST_CHECK_NEAR(r, afterSkipY - beforeSkipY, expectedSkipAdvance, 0.5f);
+        SHADOW_TEST_CHECK(r, sb.Ctx->StyleVarStack.empty() && sb.Ctx->ClipStack.empty());
+
+        // 悬停 ListBox 滚动应作用于 ListBox 而非父窗口
+        sb.Ctx->Windows[hostId].ScrollY = 0.f;
+        Shadow::AddMousePosEvent(mainLbCenter.x, mainLbCenter.y);
+        drawFrame(); // 让 HoveredListBoxIdPreviousFrame 生效
+        Shadow::AddMouseWheelEvent(-2.f);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, sb.Ctx->ListBoxScrollY[lbId] > 0.f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[hostId].ScrollY, 0.f, 1e-3f);
+    }
+
+    inline void Test_TreeNodeStates(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        bool openDefault = false;
+        float indentInside = 0.f, indentAfter = -1.f;
+        float noIndentInside = -1.f;
+        float fitWidth = 0.f, fullWidth = 0.f;
+        Shadow::Vec2 defCenter{};
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 360.f, 240.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("TreeWin");
+
+            openDefault = Shadow::TreeNode("DefNode", Shadow::ShadowTreeNodeFlags_DefaultOpen | Shadow::ShadowTreeNodeFlags_Framed);
+            indentInside = sb.Ctx->IndentX;
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                defCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                fullWidth = mx.x - mn.x;
+            }
+            Shadow::TreePop();
+            indentAfter = sb.Ctx->IndentX;
+
+            Shadow::TreeNode("NoIndNode", Shadow::ShadowTreeNodeFlags_NoIndent);
+            noIndentInside = sb.Ctx->IndentX;
+            Shadow::TreePop();
+
+            Shadow::TreeNode("Fit", Shadow::ShadowTreeNodeFlags_Framed | Shadow::ShadowTreeNodeFlags_FitText);
+            fitWidth = Shadow::GetItemRectSize().x;
+            Shadow::TreePop();
+
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame();
+        SHADOW_TEST_CHECK(r, openDefault);
+        SHADOW_TEST_CHECK_NEAR(r, indentInside, Shadow::GetStyle().TreeNodeIndent, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, indentAfter, 0.f, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, noIndentInside, 0.f, 1e-3f);
+        SHADOW_TEST_CHECK(r, fitWidth < fullWidth - 50.f);
+
+        // 点击收起并保持记住状态
+        sb.ClickAt(defCenter);
+        drawFrame();
+        sb.ReleaseAt(defCenter);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, !openDefault);
+    }
+
+    inline void Test_TooltipIsolationAndCache(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        size_t winCmdsBefore = 0, winCmdsAfter = 0;
+        Shadow::Vec2 posBefore{}, posAfter{}, sizeBefore{}, sizeAfter{}, curBefore{}, curAfter{};
+        bool matchedCachedBg = false;
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 30.f, 30.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 320.f, 200.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("TipHost");
+            winCmdsBefore = sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size();
+            posBefore = Shadow::GetWindowPos();
+            sizeBefore = Shadow::GetWindowSize();
+            curBefore = Shadow::GetCursorScreenPos();
+
+            Shadow::BeginTooltip();
+            Shadow::Text("Tip 1");
+            Shadow::Text("Tip 2 Longer");
+            Shadow::EndTooltip();
+
+            winCmdsAfter = sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size();
+            posAfter = Shadow::GetWindowPos();
+            sizeAfter = Shadow::GetWindowSize();
+            curAfter = Shadow::GetCursorScreenPos();
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        Shadow::AddMousePosEvent(100.f, 100.f);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, winCmdsAfter == winCmdsBefore);
+        SHADOW_TEST_CHECK(r, !sb.Ctx->TooltipDrawList.CmdBuffer.empty());
+        SHADOW_TEST_CHECK_NEAR(r, posAfter.x, posBefore.x, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, sizeAfter.x, sizeBefore.x, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, curAfter.y, curBefore.y, 1e-3f);
+
+        const Shadow::Vec2 cached = sb.Ctx->TooltipSizeCache[0];
+        SHADOW_TEST_CHECK(r, cached.x > 40.f && cached.y > 20.f);
+
+        drawFrame(); // 第二帧应使用缓存尺寸绘制 Tooltip 背景
+        for (const auto& cmd : sb.Ctx->TooltipDrawList.CmdBuffer) {
+            if (cmd.type == Shadow::ShadowDrawCmdType::RectFilled &&
+                std::abs(cmd.size.x - cached.x) < 0.5f &&
+                std::abs(cmd.size.y - cached.y) < 0.5f) {
+                matchedCachedBg = true;
+                break;
+            }
+        }
+        SHADOW_TEST_CHECK(r, matchedCachedBg);
+    }
+
+    inline void Test_PopupRoundingAndTextCompaction(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::SetBackendSupportsTextPixelClipping(false);
+        Shadow::GetStyle().PopupRounding = 8.f;
+
+        bool parentRestored = false;
+        auto drawFrame = [&](bool openPop, bool closeInside, bool noMove) {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 460.f, 320.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("PopCompHost");
+            const Shadow::Vec2 pPos = Shadow::GetWindowPos();
+            const Shadow::Vec2 pSize = Shadow::GetWindowSize();
+            if (openPop) {
+                Shadow::OpenPopup("CompPop");
+                Shadow::SetNextWindowPos({ 60.f, 60.f });
+            }
+            if (Shadow::BeginPopup("CompPop", noMove ? Shadow::ShadowWindowFlags_NoMove : Shadow::ShadowWindowFlags_None)) {
+                Shadow::Text("KeepMe");
+                const Shadow::Vec2 saved = Shadow::GetCursorScreenPos();
+                // 故意不经过 ItemSize，使 EndPopup 在回填 trueClipMax 时将其压缩剔除
+                Shadow::GetWindowDrawList()->AddText({ saved.x + 250.f, saved.y }, { 1.f, 1.f, 1.f, 1.f }, "DropMe");
+                if (closeInside) {
+                    Shadow::CloseCurrentPopup();
+                }
+            }
+            Shadow::EndPopup();
+            parentRestored = (std::abs(Shadow::GetWindowPos().x - pPos.x) < 1e-3f &&
+                std::abs(Shadow::GetWindowSize().x - pSize.x) < 1e-3f);
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame(true, false, false);
+        const size_t popId = Shadow::GetID("CompPop");
+        const auto& win = sb.Ctx->Windows[popId];
+        SHADOW_TEST_CHECK(r, parentRestored);
+        SHADOW_TEST_CHECK(r, win.DrawList.CmdBuffer.size() >= 2);
+        if (win.DrawList.CmdBuffer.size() >= 2) {
+            SHADOW_TEST_CHECK(r, win.DrawList.CmdBuffer[0].type == Shadow::ShadowDrawCmdType::Rect);
+            SHADOW_TEST_CHECK_NEAR(r, win.DrawList.CmdBuffer[0].size.x, win.Size.x, 0.1f);
+        }
+        bool foundKeep = false, foundDrop = false;
+        for (const auto& cmd : win.DrawList.CmdBuffer) {
+            if (cmd.type == Shadow::ShadowDrawCmdType::Text) {
+                if (cmd.text == "KeepMe") foundKeep = true;
+                if (cmd.text == "DropMe") foundDrop = true;
+            }
+        }
+        SHADOW_TEST_CHECK(r, foundKeep && !foundDrop);
+
+        // 拖拽弹窗移动
+        sb.ClickAt({ win.Pos.x + 10.f, win.Pos.y + 10.f });
+        drawFrame(false, false, false);
+        Shadow::AddMousePosEvent(win.Pos.x + 50.f, win.Pos.y + 40.f);
+        drawFrame(false, false, false);
+        sb.ReleaseAt({ win.Pos.x + 50.f, win.Pos.y + 40.f });
+        SHADOW_TEST_CHECK_NEAR(r, win.Pos.x, 100.f, 0.5f);
+
+        // 内部提前关闭仍应完整恢复父窗口状态
+        const Shadow::Vec2 savedPopSize = win.Size;
+        drawFrame(false, true, false);
+        SHADOW_TEST_CHECK(r, !Shadow::IsPopupOpen(popId) && parentRestored);
+        SHADOW_TEST_CHECK_NEAR(r, win.Size.x, savedPopSize.x, 1e-3f);
+    }
+
+    inline void Test_SliderInteractionAndInput(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        float val = 50.f;
+        Shadow::Vec2 trackStart{}, trackSize{}, valBoxCenter{};
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 30.f, 30.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 420.f, 180.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("SliderIntWin");
+            Shadow::Slider("Vol", &val, 0.f, 100.f, 5.f);
+            const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+            Shadow::PushID("Vol");
+            const size_t sid = Shadow::GetID("##SliderInput");
+            Shadow::PopID();
+            const float boxW = sb.Ctx->SliderInputWidthCache[sid];
+            trackStart = { Shadow::GetWindowPos().x + Shadow::GetControlOffsetX(), mn.y };
+            trackSize = { (mx.x - boxW - Shadow::GetStyle().ItemSpacing.x) - trackStart.x, mx.y - mn.y };
+            valBoxCenter = { mx.x - boxW * 0.5f, (mn.y + mx.y) * 0.5f };
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        const size_t winId = Shadow::GetID("SliderIntWin");
+        drawFrame();
+        // 点击 75% 处 -> 75.0，向右拖出边界应钳制到 100.0 且不移动父窗口
+        sb.ClickAt({ trackStart.x + trackSize.x * 0.75f, trackStart.y + trackSize.y * 0.5f });
+        drawFrame();
+        SHADOW_TEST_CHECK_NEAR(r, val, 75.f, 0.1f);
+        Shadow::AddMousePosEvent(trackStart.x + trackSize.x + 120.f, trackStart.y + trackSize.y * 0.5f);
+        drawFrame();
+        SHADOW_TEST_CHECK_NEAR(r, val, 100.f, 0.1f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].Pos.x, 30.f, 0.5f);
+        sb.ReleaseAt({ trackStart.x + trackSize.x + 120.f, trackStart.y + trackSize.y * 0.5f });
+        drawFrame();
+
+        // 聚焦状态方向键步进
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftArrow, true);
+        drawFrame();
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftArrow, false);
+        SHADOW_TEST_CHECK_NEAR(r, val, 95.f, 0.1f);
+
+        // 右侧输入框输入超范围数值自动钳制
+        sb.ClickAt(valBoxCenter);
+        drawFrame();
+        sb.ReleaseAt(valBoxCenter);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, true);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_A, true);
+        drawFrame();
+        Shadow::AddKeyEvent(Shadow::ShadowKey_A, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, false);
+        Shadow::AddInputCharactersUTF8("999");
+        drawFrame();
+        SHADOW_TEST_CHECK_NEAR(r, val, 100.f, 0.1f);
+    }
+
+    inline void Test_ComboBehavior(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        int sel = 0;
+        int emptySel = -1;
+        const std::vector<std::string> items = { "One", "Two", "Three" };
+        const std::vector<std::string> emptyItems;
+        int fitShort = 0, fitLong = 1;
+        const std::vector<std::string> fitItems = { "Hi", "VeryLongOptionName" };
+        Shadow::Vec2 comboClick{};
+        bool changed = false;
+        float wShort = 0.f, wLong = 0.f;
+        bool sawUnknown = false;
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 420.f, 260.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("ComboBehWin");
+
+            auto findComboBoxWidth = [&]() -> float {
+                float w = 0.f;
+                if (sb.Ctx->CurrentWindow) {
+                    const float yMin = Shadow::GetItemRectMin().y - 1.f;
+                    const float yMax = Shadow::GetItemRectMax().y + 1.f;
+                    for (const auto& cmd : sb.Ctx->CurrentWindow->DrawList.CmdBuffer) {
+                        if (cmd.type == Shadow::ShadowDrawCmdType::RectFilled && cmd.pos.y > yMin && cmd.pos.y < yMax) {
+                            w = cmd.size.x;
+                        }
+                    }
+                }
+                return w;
+                };
+
+            changed = Shadow::Combo("Pick", &sel, items);
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                comboClick = { mx.x - 12.f, (mn.y + mx.y) * 0.5f };
+            }
+            Shadow::Combo("Empty", &emptySel, emptyItems);
+            Shadow::Combo("FitS", &fitShort, fitItems, Shadow::ShadowComboFlags_FitText);
+            wShort = findComboBoxWidth();
+            Shadow::Combo("FitL", &fitLong, fitItems, Shadow::ShadowComboFlags_FitText);
+            wLong = findComboBoxWidth();
+
+            sawUnknown = false;
+            if (sb.Ctx->CurrentWindow) {
+                for (const auto& cmd : sb.Ctx->CurrentWindow->DrawList.CmdBuffer) {
+                    if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "Unknown") {
+                        sawUnknown = true;
+                        break;
+                    }
+                }
+            }
+
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame();
+        SHADOW_TEST_CHECK(r, sawUnknown);
+        SHADOW_TEST_CHECK(r, wShort > 0.f && wLong > wShort);
+
+        // 打开下拉并选择第 3 项 ("Three")
+        sb.ClickAt(comboClick);
+        drawFrame();
+        sb.ReleaseAt(comboClick);
+        Shadow::PushID("Pick");
+        const size_t popId = Shadow::GetID("##ComboPopup");
+        Shadow::PopID();
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(popId));
+        const auto& popWin = sb.Ctx->Windows[popId];
+        sb.ClickAt({ popWin.Pos.x + 20.f, popWin.Pos.y + sb.Ctx->ItemHeight * 2.5f });
+        drawFrame();
+        sb.ReleaseAt({ popWin.Pos.x + 20.f, popWin.Pos.y + sb.Ctx->ItemHeight * 2.5f });
+        SHADOW_TEST_CHECK(r, changed && sel == 2 && !Shadow::IsPopupOpen(popId));
+    }
+
+    inline void Test_ColorPickerInteraction(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        float cr = 0.f, cg = 0.f, cb = 0.f, ca = 1.f;
+        float rNoA = 0.5f, gNoA = 0.5f, bNoA = 0.5f;
+        Shadow::Vec2 swatchCenter{};
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 420.f, 360.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("CPWin");
+            Shadow::ColorPicker("Col", &cr, &cg, &cb, &ca);
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                swatchCenter = { mx.x - 8.f, (mn.y + mx.y) * 0.5f };
+            }
+            Shadow::ColorPicker("NoAlpha", &rNoA, &gNoA, &bNoA, nullptr);
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame();
+        sb.ClickAt(swatchCenter);
+        drawFrame(); // 打开弹窗
+        sb.ReleaseAt(swatchCenter);
+        Shadow::PushID("Col");
+        const size_t popId = Shadow::GetID("##ColorPickerPopup");
+        const size_t hexId = Shadow::GetID("##HexInput");
+        Shadow::PopID();
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(popId));
+
+        const auto& st = Shadow::GetStyle();
+        const auto popPos = sb.Ctx->Windows[popId].Pos;
+        const float svSize = st.CPSVSize;
+        const float pad = std::max(st.CPPadding, Shadow::CalcRoundedCornerSafePadding(sb.Ctx->CurrentWindowRounding));
+        const Shadow::Vec2 svPos = { popPos.x + pad, popPos.y + pad };
+        const Shadow::Vec2 huePos = { svPos.x + svSize + st.CPSpacing, svPos.y };
+        const Shadow::Vec2 alphaPos = { huePos.x + st.CPHueWidth + st.CPSpacing, svPos.y };
+
+        // 拖拽 SV 到右上角 -> S=1, V=1
+        sb.ClickAt({ svPos.x + svSize - 1.f, svPos.y + 1.f });
+        drawFrame();
+        sb.ReleaseAt({ svPos.x + svSize - 1.f, svPos.y + 1.f });
+        SHADOW_TEST_CHECK(r, sb.Ctx->ColorPickerS > 0.95f && sb.Ctx->ColorPickerV > 0.95f);
+
+        // 拖拽 Hue 到中段
+        sb.ClickAt({ huePos.x + st.CPHueWidth * 0.5f, huePos.y + svSize * 0.5f });
+        drawFrame();
+        sb.ReleaseAt({ huePos.x + st.CPHueWidth * 0.5f, huePos.y + svSize * 0.5f });
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->ColorPickerH, 0.5f, 0.05f);
+
+        // 拖拽 Alpha 到底部 -> A ~= 0
+        sb.ClickAt({ alphaPos.x + st.CPAlphaWidth * 0.5f, alphaPos.y + svSize - 1.f });
+        drawFrame();
+        sb.ReleaseAt({ alphaPos.x + st.CPAlphaWidth * 0.5f, alphaPos.y + svSize - 1.f });
+        SHADOW_TEST_CHECK(r, ca < 0.05f);
+
+        // 8 位 Hex 与非法 Hex
+        sb.Ctx->InputBuffers[hexId] = "11223344";
+        Shadow::ApplyHexInput(hexId);
+        SHADOW_TEST_CHECK_NEAR(r, cr, 0x11 / 255.f, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, cg, 0x22 / 255.f, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, cb, 0x33 / 255.f, 1e-3f);
+        SHADOW_TEST_CHECK_NEAR(r, ca, 0x44 / 255.f, 1e-3f);
+
+        sb.Ctx->InputBuffers[hexId] = "ZZZZZZ";
+        Shadow::ApplyHexInput(hexId);
+        SHADOW_TEST_CHECK_NEAR(r, cr, 0x11 / 255.f, 1e-3f);
+
+        // NaN 通道安全格式化为 "00"
+        cr = std::nanf("");
+        drawFrame();
+        SHADOW_TEST_CHECK(r, sb.Ctx->InputBuffers[hexId].starts_with("00"));
+    }
+
+    inline void Test_HotKeyCaptureAndModePopup(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        int simpleKey = Shadow::ShadowKey_None;
+        int advKey = Shadow::ShadowKey_G;
+        bool advActive = false;
+        Shadow::HotkeyMode advMode = Shadow::HotkeyMode::HoldOn;
+        bool simpleRet = false;
+        Shadow::Vec2 simpleCenter{}, advCenter{};
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 420.f, 220.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("HKWin");
+            simpleRet = Shadow::HotKey("Simple", &simpleKey);
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                simpleCenter = { mx.x - 16.f, (mn.y + mx.y) * 0.5f };
+            }
+            Shadow::HotKey("Adv", &advKey, &advActive, &advMode);
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                advCenter = { mx.x - 40.f, (mn.y + mx.y) * 0.5f };
+            }
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame();
+        // 左键进入绑定并捕获鼠标侧键 MouseX1（不应穿透触发点击）
+        sb.ClickAt(simpleCenter);
+        drawFrame();
+        sb.ReleaseAt(simpleCenter);
+        SHADOW_TEST_CHECK(r, sb.Ctx->AssigningHotkey == &simpleKey);
+        Shadow::AddMouseButtonEvent(3, true);
+        SHADOW_TEST_CHECK(r, simpleKey == Shadow::ShadowKey_MouseX1 && sb.Ctx->AssigningHotkey == nullptr);
+        drawFrame();
+        // 绑定瞬间的那次按键被 TryAssignKey 吞掉，不应立即激活热键
+        SHADOW_TEST_CHECK(r, !simpleRet);
+        Shadow::AddMouseButtonEvent(3, false);
+        Shadow::AddMouseButtonEvent(3, true);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, simpleRet);
+        Shadow::AddMouseButtonEvent(3, false);
+
+        // 右键打开模式弹窗并切换到 AlwaysOn
+        sb.ClickAt(advCenter, Shadow::ShadowMouseButton_Right);
+        drawFrame();
+        sb.ReleaseAt(advCenter, Shadow::ShadowMouseButton_Right);
+        Shadow::PushID("Adv");
+        const size_t popId = Shadow::GetID("##HotkeyModePopup");
+        Shadow::PopID();
+        SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen(popId));
+        const auto popPos = sb.Ctx->Windows[popId].Pos;
+        sb.ClickAt({ popPos.x + 20.f, popPos.y + sb.Ctx->ItemHeight * 4.5f });
+        drawFrame();
+        sb.ReleaseAt({ popPos.x + 20.f, popPos.y + sb.Ctx->ItemHeight * 4.5f });
+        SHADOW_TEST_CHECK(r, advMode == Shadow::HotkeyMode::AlwaysOn && advActive);
+
+        // 未绘制控件帧调用 UpdateAllHotkeyStates 仍应更新
+        advMode = Shadow::HotkeyMode::None;
+        Shadow::UpdateAllHotkeyStates();
+        SHADOW_TEST_CHECK(r, !advActive);
+    }
+
+    inline void Test_InputTextEditingAndScroll(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        std::string txt = "A中B";
+        std::string decTxt, hexTxt, nbTxt;
+        std::string longTxt(60, 'M');
+        std::string hintTxt;
+        std::string pwdLong(60, 'P');
+        float fEmpty = 0.f;
+        Shadow::Vec2 txtCenter{}, decCenter{}, hexCenter{}, nbCenter{}, longCenter{}, hintCenter{}, pwdCenter{}, fCenter{};
+        Shadow::Vec2 longBoxMin{}, longBoxMax{}, pwdBoxMin{}, pwdBoxMax{};
+        bool sawHint = false;
+        bool imeVisibleWhenActive = false;
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 460.f, 420.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("ITEWin");
+            Shadow::InputText("##t", txt, Shadow::ShadowInputTextFlags_NoName);
+            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); txtCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; }
+            Shadow::InputText("##d", decTxt, Shadow::ShadowInputTextFlags_NoName | Shadow::ShadowInputTextFlags_CharsDecimal);
+            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); decCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; }
+            Shadow::InputText("##h", hexTxt, Shadow::ShadowInputTextFlags_NoName | Shadow::ShadowInputTextFlags_CharsHexadecimal | Shadow::ShadowInputTextFlags_CharsUppercase);
+            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); hexCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; }
+            Shadow::InputText("##n", nbTxt, Shadow::ShadowInputTextFlags_NoName | Shadow::ShadowInputTextFlags_CharsNoBlank);
+            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); nbCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; }
+            Shadow::InputText("##l", longTxt, Shadow::ShadowInputTextFlags_NoName, { 100.f, 0.f });
+            { longBoxMin = Shadow::GetItemRectMin(); longBoxMax = Shadow::GetItemRectMax(); longCenter = { (longBoxMin.x + longBoxMax.x) * 0.5f, (longBoxMin.y + longBoxMax.y) * 0.5f }; }
+            Shadow::InputTextWithHint("##hint", "PLACEHOLDER", hintTxt, Shadow::ShadowInputTextFlags_NoName);
+            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); hintCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; }
+            Shadow::InputText("##pl", pwdLong, Shadow::ShadowInputTextFlags_NoName | Shadow::ShadowInputTextFlags_Password, { 100.f, 0.f });
+            { pwdBoxMin = Shadow::GetItemRectMin(); pwdBoxMax = Shadow::GetItemRectMax(); pwdCenter = { (pwdBoxMin.x + pwdBoxMax.x) * 0.5f, (pwdBoxMin.y + pwdBoxMax.y) * 0.5f }; }
+            Shadow::InputFloat("EF", &fEmpty, 0.f, 0.f, "{:.2f}", Shadow::ShadowInputTextFlags_DisplayEmptyRefVal | Shadow::ShadowInputTextFlags_ParseEmptyRefVal);
+            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); fCenter = { mx.x - 20.f, (mn.y + mx.y) * 0.5f }; }
+
+            sawHint = false;
+            for (const auto& cmd : sb.Ctx->CurrentWindow->DrawList.CmdBuffer) {
+                if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "PLACEHOLDER") sawHint = true;
+            }
+            imeVisibleWhenActive = sb.Ctx->ImeDataPending.WantVisible;
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame();
+        SHADOW_TEST_CHECK(r, sawHint && !imeVisibleWhenActive);
+
+        // Shift+Left 选中“中”并替换为“!”，再 Home + Shift+End + Ctrl+X
+        sb.ClickAt(txtCenter); drawFrame(); sb.ReleaseAt(txtCenter);
+        SHADOW_TEST_CHECK(r, imeVisibleWhenActive);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftArrow, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_LeftArrow, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftShift, true);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftArrow, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_LeftArrow, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftShift, false);
+        Shadow::AddInputCharactersUTF8("!"); drawFrame();
+        SHADOW_TEST_CHECK_MSG(r, txt == "A!B", std::format("got='{}'", txt));
+
+        Shadow::AddKeyEvent(Shadow::ShadowKey_Home, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_Home, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftShift, true);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_End, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_End, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftShift, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, true);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_X, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_X, false);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, false);
+        SHADOW_TEST_CHECK(r, txt.empty() && MockGetClipboard() == "A!B");
+
+        // Ctrl+V 过滤粘贴
+        auto pasteInto = [&](Shadow::Vec2 center, std::string_view clip) {
+            MockSetClipboard(clip);
+            sb.ClickAt(center); drawFrame(); sb.ReleaseAt(center);
+            Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, true);
+            Shadow::AddKeyEvent(Shadow::ShadowKey_V, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_V, false);
+            Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, false);
+            };
+        pasteInto(decCenter, "1a2.3 b");
+        pasteInto(hexCenter, "g1f a");
+        pasteInto(nbCenter, "a b\tc");
+        SHADOW_TEST_CHECK_MSG(r, decTxt == "12.3", std::format("dec='{}'", decTxt));
+        SHADOW_TEST_CHECK_MSG(r, hexTxt == "1FA", std::format("hex='{}'", hexTxt));
+        SHADOW_TEST_CHECK_MSG(r, nbTxt == "abc", std::format("nb='{}'", nbTxt));
+
+        // 聚焦空提示框后应隐藏 hint
+        sb.ClickAt(hintCenter); drawFrame(); sb.ReleaseAt(hintCenter);
+        SHADOW_TEST_CHECK(r, !sawHint);
+
+        // 长文本与密码框横向滚动后 IME 光标坐标保持在框内
+        sb.ClickAt(longCenter); drawFrame(); sb.ReleaseAt(longCenter);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ImeDataPending.InputPos.x >= longBoxMin.x && sb.Ctx->ImeDataPending.InputPos.x <= longBoxMax.x + 0.5f);
+        sb.ClickAt(pwdCenter); drawFrame(); sb.ReleaseAt(pwdCenter);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ImeDataPending.InputPos.x >= pwdBoxMin.x && sb.Ctx->ImeDataPending.InputPos.x <= pwdBoxMax.x + 0.5f);
+
+        // InputFloat 空值解析
+        sb.ClickAt(fCenter); drawFrame(); sb.ReleaseAt(fCenter);
+        Shadow::AddInputCharactersUTF8("5"); drawFrame();
+        SHADOW_TEST_CHECK_NEAR(r, fEmpty, 5.f, 1e-3f);
+        Shadow::AddKeyEvent(Shadow::ShadowKey_Backspace, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_Backspace, false);
+        SHADOW_TEST_CHECK_NEAR(r, fEmpty, 0.f, 1e-3f);
+    }
+
+    inline void Test_ContextIsolationAndErrors(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::GuiContext* child = Shadow::CreateContext(sb.Ctx);
+        SHADOW_TEST_CHECK(r, child->DefaultFont == sb.Ctx->DefaultFont);
+        SHADOW_TEST_CHECK(r, child->TextSizeFn == sb.Ctx->TextSizeFn);
+        SHADOW_TEST_CHECK(r, child->SetClipboardTextCallback == sb.Ctx->SetClipboardTextCallback);
+
+        Shadow::SetCurrentContext(child);
+        Shadow::NewFrame();
+        Shadow::Begin("ChildOnlyWin");
+        Shadow::End();
+        Shadow::Render();
+        SHADOW_TEST_CHECK(r, child->Windows.size() == 1);
+        SHADOW_TEST_CHECK(r, sb.Ctx->Windows.empty());
+
+        // 销毁非当前上下文时不应清空 g_CurrentContext
+        Shadow::SetCurrentContext(sb.Ctx);
+        Shadow::DestroyContext(child);
+        SHADOW_TEST_CHECK(r, Shadow::GetCurrentContext() == sb.Ctx);
+
+        // 销毁当前上下文时应将 g_CurrentContext 置空
+        Shadow::GuiContext* temp = Shadow::CreateContext();
+        Shadow::SetCurrentContext(temp);
+        Shadow::DestroyContext();
+        SHADOW_TEST_CHECK(r, Shadow::GetCurrentContext() == nullptr);
+        Shadow::SetCurrentContext(sb.Ctx);
+
+        // CheckAndDrawErrors 栈失衡报告
+        sb.Ctx->BackgroundDrawList.Clear();
+        sb.Ctx->BeginStack = 1;
+        Shadow::CheckAndDrawErrors();
+        sb.Ctx->BeginStack = 0;
+        bool sawErr = false;
+        for (const auto& cmd : sb.Ctx->BackgroundDrawList.CmdBuffer) {
+            if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text.starts_with("ERROR:")) {
+                sawErr = true;
+            }
+        }
+        SHADOW_TEST_CHECK(r, sawErr);
+        sb.Ctx->BackgroundDrawList.Clear();
+    }
+
+    inline void Test_FailedTestsClipboardReport(TestRunner& r, Shadow::GuiContext*) {
+        std::vector<TestEntry> fake = {
+            { "Core", "OkTest", nullptr, TestStatus::Pass, 3, 0, 0.12, "" },
+            { "Reg",  "BadTest", nullptr, TestStatus::Fail, 5, 2, 1.25, "L42: a == b" },
+            { "Core", "IdleTest", nullptr, TestStatus::NotRun, 0, 0, 0.0, "" }
+        };
+        const std::string report = FormatFailedTestsReport(fake);
+        SHADOW_TEST_CHECK(r, report.find("BadTest") != std::string::npos);
+        SHADOW_TEST_CHECK(r, report.find("L42: a == b") != std::string::npos);
+        SHADOW_TEST_CHECK(r, report.find("OkTest") == std::string::npos);
+        SHADOW_TEST_CHECK(r, report.find("IdleTest") == std::string::npos);
+
+        std::vector<TestEntry> allPass = {
+            { "Core", "OkTest", nullptr, TestStatus::Pass, 3, 0, 0.12, "" }
+        };
+        SHADOW_TEST_CHECK(r, FormatFailedTestsReport(allPass).empty());
+    }
+
+    inline void Test_Reg_DeepNestedPopupStack(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        auto drawFrame = [&](bool openAll) {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ 400.f, 300.f }, Shadow::ShadowCond_Once);
+            Shadow::Begin("DeepHost");
+            const char* names[5] = { "P0", "P1", "P2", "P3", "P4" };
+            int opened = 0;
+            for (int i = 0; i < 5; ++i) {
+                if (openAll) {
+                    Shadow::OpenPopup(names[i]);
+                    Shadow::SetNextWindowPos({ 40.f + i * 20.f, 40.f + i * 20.f });
+                }
+                if (Shadow::BeginPopup(names[i])) {
+                    Shadow::Dummy({ 40.f, 20.f });
+                    ++opened;
+                }
+                else {
+                    break;
+                }
+            }
+            for (int i = 0; i < 5; ++i) {
+                Shadow::EndPopup();
+            }
+            (void)opened;
+            Shadow::End();
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        drawFrame(true);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ActivePopups.size() == 5);
+        SHADOW_TEST_CHECK(r, sb.Ctx->PopupStack.empty() && !sb.Ctx->InPopup && sb.Ctx->ClipStack.empty());
+        for (int i = 0; i < 5; ++i) {
+            Shadow::CloseCurrentPopup();
+        }
+        drawFrame(false);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ActivePopups.empty() && !sb.Ctx->InPopup);
+    }
+
+    inline void Test_Reg_MenuBarSubmenuRightAlignBackpatch(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        Shadow::NewFrame();
+        Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+        Shadow::SetNextWindowSize({ 500.f, 360.f }, Shadow::ShadowCond_Once);
+        Shadow::Begin("RAHost");
+        Shadow::OpenPopup("RAPop");
+        Shadow::SetNextWindowPos({ 40.f, 40.f });
+        if (Shadow::BeginPopup("RAPop")) {
+            Shadow::MenuItem("Short", "Ctrl+Shift+Alt+X");
+            if (Shadow::BeginMenu("Sub")) {
+                Shadow::MenuItem("Inner");
+            }
+            Shadow::EndMenu();
+            Shadow::Selectable("Wide Selectable Item Here");
+        }
+        Shadow::EndPopup();
+        Shadow::End();
+        Shadow::Render();
+
+        const auto& win = sb.Ctx->Windows[Shadow::GetID("RAPop")];
+        bool shortcutOk = false;
+        bool arrowOk = false;
+        for (const auto& cmd : win.DrawList.CmdBuffer) {
+            if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "Ctrl+Shift+Alt+X") {
+                shortcutOk = (cmd.pos.x > win.Pos.x + 60.f) && (cmd.pos.x + cmd.size.x <= win.Pos.x + win.Size.x + 0.1f);
+            }
+            if (cmd.type == Shadow::ShadowDrawCmdType::TriangleFilled) {
+                arrowOk = (cmd.p2.x <= win.Pos.x + win.Size.x + 0.1f) && (cmd.p2.x > win.Pos.x + win.Size.x * 0.5f);
+            }
+        }
+        SHADOW_TEST_CHECK(r, shortcutOk);
+        SHADOW_TEST_CHECK(r, arrowOk);
+    }
+
     inline std::vector<TestEntry>& GetTests() {
         static std::vector<TestEntry> s_Tests = {
             { "Core", "HashString",                   &Test_HashString },
@@ -1557,28 +3074,51 @@ namespace Shadow_Test {
             { "Core", "FilterInputCodepoint",         &Test_FilterInputCodepoint },
             { "Core", "Color RGB/HSV",                &Test_ColorHSV },
             { "Core", "Geometry Rounding",            &Test_GeometryMath },
+            { "Core", "Rounded Geometry Helpers",     &Test_RoundedGeometryHelpers },
             { "Core", "Bezier Tessellation",          &Test_BezierTessellation },
             { "Core", "ClipRect Math",                &Test_ClipRectMath },
             { "Core", "ClipText & PixelClip",         &Test_ClipTextAndPixelClip },
             { "Core", "ClipRect & State Stacks",      &Test_ClipAndStacks },
+            { "Core", "Style & Alpha Stacks",         &Test_StyleAndAlphaStacks },
             { "Core", "DrawList Commands",            &Test_DrawListCmds },
+            { "Core", "DrawList Primitives & Stacks", &Test_DrawListPrimitivesAndStacks },
             { "Core", "Polyline & Polygon Rules",     &Test_PolylineAndPolygonRules },
             { "Core", "Hotkey Modes",                 &Test_HotkeyModes },
+            { "Core", "HotKey Capture & ModePopup",   &Test_HotKeyCaptureAndModePopup },
             { "Core", "KeyRepeat Pulse",              &Test_KeyRepeat },
             { "Core", "InputText Ops",                &Test_InputTextOps },
             { "Core", "InputText Modes",              &Test_InputTextModes },
+            { "Core", "InputText Editing & Scroll",   &Test_InputTextEditingAndScroll },
             { "Core", "IsItemHovered Delays",         &Test_IsItemHoveredDelays },
+            { "Core", "Item Lifecycle & Visibility",  &Test_ItemLifecycleAndVisibility },
+            { "Core", "Layout SameLine/Indent/Wrap",  &Test_LayoutSameLineIndentWrap },
             { "Core", "ListClipper Accuracy",         &Test_ListClipperAccuracy },
+            { "Core", "ListBox Scroll & Nesting",     &Test_ListBoxScrollAndNesting },
+            { "Core", "TreeNode States",              &Test_TreeNodeStates },
+            { "Core", "Tooltip Isolation & Cache",    &Test_TooltipIsolationAndCache },
             { "Core", "EndPopup Backpatch",           &Test_EndPopupBackpatch },
+            { "Core", "Popup Rounding & Compaction",  &Test_PopupRoundingAndTextCompaction },
             { "Core", "Window Z-Order & Drag",        &Test_WindowZOrderAndDrag },
+            { "Core", "Window Cond & Flags",          &Test_WindowCondAndFlags },
+            { "Core", "Window Scroll & Scrollbar",    &Test_WindowScrollAndScrollbar },
+            { "Core", "Window Occlusion & DragLock",  &Test_WindowOcclusionAndDragExclusivity },
             { "Core", "ResizeGrip & Constraints",     &Test_WindowResizeGripAndConstraints },
+            { "Core", "MenuBar & Menu Behavior",      &Test_MenuBarAndMenuBehavior },
             { "Core", "TabBar Reorder",               &Test_TabBarReorder },
+            { "Core", "TabBar Scroll & Pinning",      &Test_TabBarScrollAndPinning },
+            { "Core", "Slider Interaction & Input",   &Test_SliderInteractionAndInput },
+            { "Core", "Combo Behavior",               &Test_ComboBehavior },
+            { "Core", "ColorPicker Interaction",      &Test_ColorPickerInteraction },
             { "Core", "Nested Popup ClickMiddle",     &Test_NestedPopupClickMiddle },
             { "Core", "Window NoMouseInputs",         &Test_WindowNoMouseInputs },
+            { "Core", "Context Isolation & Errors",   &Test_ContextIsolationAndErrors },
+            { "Core", "Failed Report Formatting",     &Test_FailedTestsClipboardReport },
             { "Reg",  "MenuBar Hover Switch",         &Test_Reg_MenuBarSwitch },
+            { "Reg",  "MenuBar Submenu RightAlign",   &Test_Reg_MenuBarSubmenuRightAlignBackpatch },
             { "Reg",  "Multi TabBar Width",           &Test_Reg_MultiTabBarWidth },
             { "Reg",  "Popup ClickOutside",           &Test_Reg_PopupClickOutside },
             { "Reg",  "Nested Popup Close",           &Test_Reg_NestedPopupClose },
+            { "Reg",  "Deep Nested Popup Stack",      &Test_Reg_DeepNestedPopupStack },
             { "Reg",  "Popup Input Focus Steal",      &Test_Reg_PopupInputFocusSteal },
             { "Reg",  "Slider Min == Max",            &Test_Reg_SliderMinEqMax },
             { "Reg",  "Slider Width Cache",           &Test_Reg_SliderWidthCache },
@@ -1621,12 +3161,30 @@ namespace Shadow_Test {
         }
     }
 
+    inline size_t CopyFailedTestsToClipboard() {
+        const auto& tests = GetTests();
+        std::string report = FormatFailedTestsReport(tests);
+        if (report.empty()) {
+            return 0;
+        }
+        size_t failedCount = 0;
+        for (const auto& t : tests) {
+            if (t.Status == TestStatus::Fail) {
+                ++failedCount;
+            }
+        }
+        Shadow::SetClipboardText(report);
+        return failedCount;
+    }
+
     // 3. 测试面板状态
     struct TestState {
         // Test runner UI
         bool AutoRanOnce = false;
         int TestFilter = 0; // 0=All, 1=Fail, 2=Pass
         int SelectedTest = -1;
+        int LastCopiedFailedCount = -1;
+        double LastCopiedTime = -10.0;
 
         // Auxiliary windows
         bool ShowFlagsWindow = false;
@@ -1768,11 +3326,21 @@ namespace Shadow_Test {
 
         if (Shadow::Button("Run All")) {
             RunAllTests(ctx);
+            st.LastCopiedFailedCount = -1;
         }
         Shadow::SameLine();
         if (Shadow::Button("Reset")) {
             ResetAllTests();
+            st.LastCopiedFailedCount = -1;
         }
+        Shadow::SameLine();
+        Shadow::BeginDisabled(failed == 0);
+        if (Shadow::Button("Copy Failed")) {
+            const size_t copied = CopyFailedTestsToClipboard();
+            st.LastCopiedFailedCount = static_cast<int>(copied);
+            st.LastCopiedTime = ctx->RealTimeSeconds;
+        }
+        Shadow::EndDisabled();
         Shadow::SameLine();
         Shadow::Combo("##Filter", &st.TestFilter, { "All", "Fail", "Pass" }, Shadow::ShadowComboFlags_NoText | Shadow::ShadowComboFlags_FitText | Shadow::ShadowComboFlags_NoRightAlign);
         Shadow::SameLine();
@@ -1780,6 +3348,10 @@ namespace Shadow_Test {
             failed > 0 ? Shadow::Color{ 1.f, 0.35f, 0.35f, 1.f } : Shadow::Color{ 0.35f, 1.f, 0.45f, 1.f },
             std::format("P:{} F:{} N:{}", passed, failed, notRun)
         );
+        if (st.LastCopiedFailedCount > 0 && (ctx->RealTimeSeconds - st.LastCopiedTime) < 2.0) {
+            Shadow::SameLine();
+            Shadow::TextColored({ 0.35f, 0.95f, 0.45f, 1.f }, std::format("Copied {}", st.LastCopiedFailedCount));
+        }
 
         Shadow::Separator();
 

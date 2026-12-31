@@ -2174,6 +2174,8 @@ namespace Shadow {
         dst->IO.PlatformHandle = src->IO.PlatformHandle;
     }
 
+    inline void UpdateItemHeight();
+
     inline GuiContext* CreateContext(const GuiContext* sharedBackendCtx = nullptr) {
         GuiContext* prevCtx = g_CurrentContext;
         GuiContext* ctx = new GuiContext();
@@ -2183,6 +2185,7 @@ namespace Shadow {
         g_CurrentContext = ctx;
         StyleColorsOcean();
         ctx->StyleInitialized = true;
+        UpdateItemHeight();
         if (prevCtx != nullptr) {
             g_CurrentContext = prevCtx;
         }
@@ -4266,6 +4269,28 @@ namespace Shadow {
         }
     }
 
+    inline void ResetDragStates(GuiContext* ctx) noexcept {
+        if (!ctx) return;
+        ctx->IsDragging = false;
+        ctx->IsResizing = false;
+        ctx->IsDraggingScrollbar = false;
+        ctx->DraggingSliderId = 0;
+        ctx->DraggingTabId = 0;
+        ctx->DraggingTabBarId = 0;
+        ctx->DraggingTabDisplayInfo.id = 0;
+        ctx->DraggingTabBarScrollId = 0;
+        ctx->DraggingListBoxScrollId = 0;
+        ctx->ActiveDragWindowId = 0;
+        ctx->IsDraggingSV = false;
+        ctx->IsDraggingHue = false;
+        ctx->IsDraggingAlpha = false;
+        for (auto& pair : ctx->Windows) {
+            pair.second.IsDragging = false;
+            pair.second.IsResizing = false;
+            pair.second.IsDraggingScrollbar = false;
+        }
+    }
+
     inline void AddMouseButtonEvent(ShadowMouseButton button, bool down) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
@@ -4304,8 +4329,7 @@ namespace Shadow {
             }
             if (button == ShadowMouseButton_Left) {
                 ctx->MouseDown = false;
-                ctx->IsDragging = false;
-                ctx->IsResizing = false;
+                ResetDragStates(ctx);
             }
             else if (button == ShadowMouseButton_Right) {
                 ctx->RightMouseDown = false;
@@ -4726,19 +4750,7 @@ namespace Shadow {
         ctx->MouseCursor = ShadowMouseCursor_Arrow;
 
         if (!ctx->MouseDown) {
-            ctx->IsDragging = false;
-            ctx->IsResizing = false;
-            ctx->IsDraggingScrollbar = false;
-            ctx->DraggingSliderId = 0;
-            ctx->DraggingTabId = 0;
-            ctx->DraggingTabBarId = 0;
-            ctx->DraggingTabDisplayInfo.id = 0;
-            ctx->DraggingTabBarScrollId = 0;
-            ctx->DraggingListBoxScrollId = 0;
-            ctx->ActiveDragWindowId = 0;
-            ctx->IsDraggingSV = false;
-            ctx->IsDraggingHue = false;
-            ctx->IsDraggingAlpha = false;
+            ResetDragStates(ctx);
         }
 
         ctx->ActiveIdPreviousFrame = ctx->ActiveId;
@@ -4796,7 +4808,7 @@ namespace Shadow {
 
         for (auto& pair : ctx->Windows) {
             pair.second.DrawList.Clear();
-            if (!ctx->MouseDown || (ctx->FrameCount - pair.second.LastAccessedFrame > 1)) {
+            if (ctx->FrameCount - pair.second.LastAccessedFrame > 1) {
                 pair.second.IsDragging = false;
                 pair.second.IsResizing = false;
                 pair.second.IsDraggingScrollbar = false;
