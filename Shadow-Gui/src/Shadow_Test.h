@@ -2409,6 +2409,7 @@ namespace Shadow_Test {
         const float winW = std::max(st.WindowMinSize.x, desiredViewW + padX * 2.f);
 
         Shadow::Vec2 savedTabBarOrigin{};
+        bool tabBarNeedsScrollbar = false;
         float tabOriginY0 = 0.f, tabOriginYScrolled = 0.f;
         bool inactiveBodyRan = false;
         Shadow::Vec2 tab2Center{};
@@ -2420,6 +2421,7 @@ namespace Shadow_Test {
             Shadow::Begin("TBPinWin");
             if (Shadow::BeginTabBar("ScrollTB", Shadow::ShadowTabBarFlags_Reorderable | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
                 savedTabBarOrigin = sb.Ctx->TabBarOrigin;
+                tabBarNeedsScrollbar = sb.Ctx->TabBarNeedsScrollbar;
                 tabOriginY0 = savedTabBarOrigin.y;
                 for (size_t i = 0; i < tabLabels.size(); ++i) {
                     const bool open = Shadow::BeginTabItem(tabLabels[i]);
@@ -2445,7 +2447,7 @@ namespace Shadow_Test {
         drawFrame(true);
         drawFrame(true); // 预热出现水平滚动条
         SHADOW_TEST_CHECK(r, !inactiveBodyRan);
-        SHADOW_TEST_CHECK(r, sb.Ctx->TabBarNeedsScrollbar);
+        SHADOW_TEST_CHECK(r, tabBarNeedsScrollbar);
         const float baseOriginY = tabOriginY0;
 
         // 窗口纵向滚动后 TabBarOrigin.y 应保持固定
