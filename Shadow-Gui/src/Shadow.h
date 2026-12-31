@@ -1109,7 +1109,7 @@ namespace Shadow {
 
         Vec2 TabBarOrigin = { 0.f, 0.f };
         float TabBarViewWidth = 0.f;
-        float TabBarContentWidth = 0.f;
+        std::unordered_map<size_t, float> TabBarContentWidth;
         float TabBarContentWidthAccum = 0.f;
         bool TabBarNeedsScrollbar = false;
 
@@ -3927,7 +3927,9 @@ namespace Shadow {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return 0.f;
         if (ctx->CurrentTabBarId != 0) {
-            return std::max(0.f, ctx->TabBarContentWidth - ctx->TabBarViewWidth);
+            auto it = ctx->TabBarContentWidth.find(ctx->CurrentTabBarId);
+            float contentWidth = (it != ctx->TabBarContentWidth.end()) ? it->second : 0.f;
+            return std::max(0.f, contentWidth - ctx->TabBarViewWidth);
         }
         return 0.f;
     }
@@ -3965,7 +3967,7 @@ namespace Shadow {
     }
 
     inline bool IsMouseHoveringResizeGrip(Vec2 windowPos, Vec2 windowSize, float effectiveGripSize, float cornerRadius) noexcept {
-        GuiContext* ctx = GetCurrentContext(); 
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
 
         if (effectiveGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
@@ -4062,7 +4064,7 @@ namespace Shadow {
     }
 
     inline bool IsAnyOtherWindowDragging(size_t selfId) noexcept {
-        GuiContext* ctx = GetCurrentContext(); 
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
 
         if (ctx->DraggingSliderId != 0 || ctx->IsDraggingSV || ctx->IsDraggingHue ||
@@ -4126,7 +4128,7 @@ namespace Shadow {
     }
 
     inline bool HandleKeyDown(ShadowKey key, bool isRepeat = false) {
-        GuiContext* ctx = GetCurrentContext(); 
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
 
         if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
@@ -4165,7 +4167,7 @@ namespace Shadow {
 
     // 更新所有已注册热键的 is_active 状态（每帧调用，无论菜单是否打开）
     inline void UpdateAllHotkeyStates() {
-        GuiContext* ctx = GetCurrentContext(); 
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
 
         for (auto& info : ctx->RegisteredHotkeyInfos) {
@@ -4215,19 +4217,19 @@ namespace Shadow {
     }
 
     inline ShadowMouseCursor GetMouseCursor() {
-        GuiContext* ctx = GetCurrentContext(); 
+        GuiContext* ctx = GetCurrentContext();
         return ctx ? ctx->MouseCursor : ShadowMouseCursor_Arrow;
     }
 
     inline void SetMouseCursor(ShadowMouseCursor cursor_type) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            ctx->MouseCursor = cursor_type; 
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->MouseCursor = cursor_type;
         }
     }
 
     inline void AddMousePosEvent(float x, float y) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            ctx->MousePos.x = x; ctx->MousePos.y = y; 
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->MousePos.x = x; ctx->MousePos.y = y;
         }
     }
 
@@ -4282,8 +4284,8 @@ namespace Shadow {
     }
 
     inline void AddMouseWheelEvent(float wheelY) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            ctx->MouseWheel += wheelY; 
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->MouseWheel += wheelY;
         }
     }
 
@@ -4299,15 +4301,15 @@ namespace Shadow {
     }
 
     inline void AddInputCharacter(unsigned int c) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            if (IsValidInputCodepoint(static_cast<uint32_t>(c))) { 
-                ctx->InputChars.push_back(static_cast<uint32_t>(c)); 
-            } 
+        if (GuiContext* ctx = GetCurrentContext()) {
+            if (IsValidInputCodepoint(static_cast<uint32_t>(c))) {
+                ctx->InputChars.push_back(static_cast<uint32_t>(c));
+            }
         }
     }
 
     inline void AddInputCharacterUTF16(unsigned short c) {
-        GuiContext* ctx = GetCurrentContext(); 
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
 
         uint32_t cp = static_cast<uint32_t>(c);
@@ -4802,6 +4804,8 @@ namespace Shadow {
         ctx->BeginStack = 0;
         ctx->TabBarStack = 0;
         ctx->TabItemStack = 0;
+        ctx->CurrentTabBarId = 0;
+        ctx->CurrentTabBarFlags = ShadowTabBarFlags_None;
         ctx->TreeNodeStack = 0;
         ctx->ListBoxStack = 0;
         ctx->IDStack.clear();
@@ -6057,7 +6061,8 @@ namespace Shadow {
         bool fittingScroll = (flags & ShadowTabBarFlags_FittingPolicyScroll) != 0;
         bool noScrollbar = (flags & ShadowTabBarFlags_NoScrollbar) != 0;
 
-        float prevContentWidth = ctx->TabBarContentWidth;
+        auto itContentWidth = ctx->TabBarContentWidth.find(id);
+        float prevContentWidth = (itContentWidth != ctx->TabBarContentWidth.end()) ? itContentWidth->second : 0.f;
         float viewWidth = ctx->WindowSize.x - (GetEffectiveWindowPaddingX() * 2.f);
         ctx->TabBarViewWidth = viewWidth;
         bool needsScrollbar = fittingScroll && !noScrollbar && (prevContentWidth > viewWidth);
@@ -6121,7 +6126,8 @@ namespace Shadow {
         // 在绘制 TabBar 自身的水平滚动条和拖拽头部前，先弹出它专属的内容剪裁框
         PopClipRect();
 
-        ctx->TabBarContentWidth = ctx->TabBarContentWidthAccum;
+        float contentWidth = ctx->TabBarContentWidthAccum;
+        ctx->TabBarContentWidth[tabBarId] = contentWidth;
 
         float viewWidth = ctx->TabBarViewWidth;
         float maxScrollX = GetScrollMaxX();
@@ -6227,7 +6233,9 @@ namespace Shadow {
 
             GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), ctx->Style.ScrollbarRounding);
 
-            float thumbWidth = std::max(ctx->Style.ScrollbarThumbMinSize, (viewWidth / ctx->TabBarContentWidth) * trackSize.x);
+            float thumbWidth = (contentWidth > 0.f)
+                ? std::min(trackSize.x, std::max(ctx->Style.ScrollbarThumbMinSize, (viewWidth / contentWidth) * trackSize.x))
+                : trackSize.x;
             float thumbX = trackPos.x + (maxScrollX > 0.f ? (scrollX / maxScrollX) * (trackSize.x - thumbWidth) : 0.f);
             Vec2 thumbPos = { thumbX, trackPos.y };
             Vec2 thumbSize = { thumbWidth, barHeight };
@@ -6297,6 +6305,8 @@ namespace Shadow {
         Vec2 fullTabBarRectSize = { viewWidth, unionBottom - unionTop };
         ctx->TabBarHoverRectsPending.push_back({ fullTabBarRectPos, fullTabBarRectSize });
 
+        ctx->CurrentTabBarId = 0;
+        ctx->CurrentTabBarFlags = ShadowTabBarFlags_None;
         ctx->TabBarStack--;
     }
 

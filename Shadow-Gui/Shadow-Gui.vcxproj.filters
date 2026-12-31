@@ -185,5 +185,8 @@
     <ClInclude Include="examples\legacy\Example_Nav.h">
       <Filter>Shadow-Gui\examples\legacy</Filter>
     </ClInclude>
+    <ClInclude Include="src\Shadow_Test.h">
+      <Filter>Shadow-Gui\src</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>
