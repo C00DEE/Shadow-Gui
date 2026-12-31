@@ -8384,7 +8384,7 @@ namespace Shadow {
 
         if (hex.size() < 6) return;
 
-        uint8_t rgba[4] = { 0, 0, 0, 255 };
+        uint8_t rgba[4] = { 0, 0, 0, 0 };
         size_t count = std::min(hex.size() / 2, size_t(4));
         for (size_t i = 0; i < count; ++i) {
             uint8_t val = 0;
@@ -8398,7 +8398,7 @@ namespace Shadow {
         *ctx->ColorPickerR = rgba[0] / 255.f;
         *ctx->ColorPickerG = rgba[1] / 255.f;
         *ctx->ColorPickerB = rgba[2] / 255.f;
-        if (ctx->ColorPickerA) *ctx->ColorPickerA = rgba[3] / 255.f;
+        if (count == 4 && ctx->ColorPickerA) *ctx->ColorPickerA = rgba[3] / 255.f;
 
         RGBtoHSV(*ctx->ColorPickerR, *ctx->ColorPickerG, *ctx->ColorPickerB,
             ctx->ColorPickerH, ctx->ColorPickerS, ctx->ColorPickerV);
@@ -8532,10 +8532,14 @@ namespace Shadow {
 
             size_t hexId = GetID("##HexInput");
             if (ctx->ActiveInputId != hexId) {
-                uint8_t r8 = static_cast<uint8_t>(*r * 255.f);
-                uint8_t g8 = static_cast<uint8_t>(*g * 255.f);
-                uint8_t b8 = static_cast<uint8_t>(*b * 255.f);
-                uint8_t a8 = a ? static_cast<uint8_t>(*a * 255.f) : 255;
+                auto toByte = [](float v) noexcept -> uint8_t {
+                    if (std::isnan(v)) return 0;
+                    return static_cast<uint8_t>(std::round(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+                    };
+                uint8_t r8 = toByte(*r);
+                uint8_t g8 = toByte(*g);
+                uint8_t b8 = toByte(*b);
+                uint8_t a8 = a ? toByte(*a) : 255;
                 ctx->InputBuffers[hexId] = std::format("{:02X}{:02X}{:02X}{:02X}", r8, g8, b8, a8);
             }
 
