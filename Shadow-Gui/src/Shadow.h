@@ -8217,7 +8217,7 @@ namespace Shadow {
             else if (!str.empty()) {
                 float parsed;
                 auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), parsed);
-                if (ec == std::errc()) {
+                if (ec == std::errc() && ptr == str.data() + str.size()) {
                     *v = parsed;
                     valueChanged = true;
                 }
