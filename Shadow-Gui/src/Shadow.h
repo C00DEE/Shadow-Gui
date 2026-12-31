@@ -7522,6 +7522,7 @@ namespace Shadow {
 
         bool isReadOnly = (flags & ShadowInputTextFlags_ReadOnly) != 0;
         bool isPassword = (flags & ShadowInputTextFlags_Password) != 0;
+        bool alignCenter = (flags & ShadowInputTextFlags_AlignCenter) != 0;
 
         if (ctx->MouseClicked) {
             if (hovered && !disabled) {
@@ -7717,18 +7718,26 @@ namespace Shadow {
         if (text.empty()) {
             if (!isActive && !hint.empty()) {
                 Color hintColor = GetColor(GuiCol_TextDisabled);
-                GetWindowDrawList()->AddText({ textXBase, textY }, hintColor, hint);
+                float hintX = textXBase;
+                if (alignCenter) {
+                    float hintW = MeasureTextSize(hint).x;
+                    if (hintW < maxTextWidth) {
+                        hintX = textXBase + (maxTextWidth - hintW) * 0.5f;
+                    }
+                }
+                GetWindowDrawList()->AddText({ hintX, textY }, hintColor, hint);
             }
             if (isActive) {
+                float cursorX = alignCenter ? (textXBase + maxTextWidth * 0.5f) : textXBase;
                 if (!isReadOnly) {
                     ctx->ImeDataPending.WantVisible = true;
-                    ctx->ImeDataPending.InputPos = { textXBase, textY };
+                    ctx->ImeDataPending.InputPos = { cursorX, textY };
                     ctx->ImeDataPending.InputLineHeight = size.y;
                 }
                 uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
                 if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
                     Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                    GetWindowDrawList()->AddRectFilled({ textXBase, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+                    GetWindowDrawList()->AddRectFilled({ cursorX, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
                 }
             }
             PopClipRect();
@@ -7748,8 +7757,15 @@ namespace Shadow {
                 size_t drawCount = Utf8CountCodepointsUpTo(text, text.size(), maxBoxStars);
                 if (drawCount > 0 && textXBase < visClipMaxX) {
                     std::string stars(drawCount, '*');
+                    float drawX = textXBase;
+                    if (alignCenter) {
+                        float starsW = MeasureTextSize(stars).x;
+                        if (starsW < maxTextWidth) {
+                            drawX = textXBase + (maxTextWidth - starsW) * 0.5f;
+                        }
+                    }
                     Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                    GetWindowDrawList()->AddText({ textXBase, textY }, textColor, stars);
+                    GetWindowDrawList()->AddText({ drawX, textY }, textColor, stars);
                 }
                 PopClipRect();
                 return valueChanged;
@@ -7790,14 +7806,39 @@ namespace Shadow {
             size_t visEndChar = cursorChars + afterCount;
 
             std::string visStars(visEndChar - visStartChar, '*');
-            if (!visStars.empty() && visStartX < visClipMaxX) {
-                size_t origSize = visStars.size();
-                size_t visEndInStars = FindUtf8PrefixEndByWidth(visStars, 0, visClipMaxX - visStartX, MeasureSliceFn);
-                if (visEndInStars < origSize) {
+            if (alignCenter && visStartChar == 0 && curWOrLeftW <= maxTextWidth) {
+                size_t maxBoxCheckStars = static_cast<size_t>(std::max(0.0f, std::ceil(maxTextWidth / starWStep))) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
+                size_t afterBoxCheck = remainingBytes > 0
+                    ? Utf8CountCodepointsUpTo(std::string_view(text).substr(cursorByte), remainingBytes, maxBoxCheckStars + 1)
+                    : 0;
+                if (afterBoxCheck <= maxBoxCheckStars) {
+                    size_t totalChars = cursorChars + afterBoxCheck;
+                    std::string allStars(totalChars, '*');
+                    float fullW = curWOrLeftW + MeasureTextSize(std::string_view(allStars).substr(cursorChars)).x;
+                    if (fullW <= maxTextWidth) {
+                        visStartX = textXBase + (maxTextWidth - fullW) * 0.5f;
+                        cursorScreenX = visStartX + curWOrLeftW;
+                        reachedTextEnd = true;
+                        visStars = std::move(allStars);
+                        visEndChar = totalChars;
+                    }
+                }
+            }
+            if (!visStars.empty()) {
+                if (visStartX >= visClipMaxX) {
+                    visStars.clear();
+                    visEndChar = visStartChar;
                     reachedTextEnd = false;
                 }
-                visEndChar = visStartChar + visEndInStars;
-                visStars.resize(visEndInStars);
+                else {
+                    size_t origSize = visStars.size();
+                    size_t visEndInStars = FindUtf8PrefixEndByWidth(visStars, 0, visClipMaxX - visStartX, MeasureSliceFn);
+                    if (visEndInStars < origSize) {
+                        reachedTextEnd = false;
+                    }
+                    visEndChar = visStartChar + visEndInStars;
+                    visStars.resize(visEndInStars);
+                }
             }
 
             if (!isReadOnly) {
@@ -7854,6 +7895,15 @@ namespace Shadow {
         if (!isActive) {
             visStartByte = 0;
             visStartX = textXBase;
+            if (alignCenter) {
+                size_t fitEnd = FindUtf8PrefixEndByWidth(sv, 0, maxTextWidth, MeasureSliceFn);
+                if (fitEnd == sv.size()) {
+                    float fullW = MeasureTextSize(sv).x;
+                    if (fullW <= maxTextWidth) {
+                        visStartX = textXBase + (maxTextWidth - fullW) * 0.5f;
+                    }
+                }
+            }
             visEndByte = (visStartX < visClipMaxX) ? FindUtf8PrefixEndByWidth(sv, 0, visClipMaxX - visStartX, MeasureSliceFn) : 0;
         }
         else {
@@ -7863,8 +7913,18 @@ namespace Shadow {
             visStartByte = FindUtf8SuffixStartByWidth(sv, cursorByte, needLeftWidth, curWOrLeftW, MeasureSliceFn);
 
             if (visStartByte == 0 && curWOrLeftW <= maxTextWidth) {
-                cursorScreenX = textXBase + curWOrLeftW;
                 visStartX = textXBase;
+                if (alignCenter) {
+                    float rightMaxW = maxTextWidth - curWOrLeftW;
+                    size_t rightEndByte = FindUtf8PrefixEndByWidth(sv, cursorByte, rightMaxW, MeasureSliceFn);
+                    if (rightEndByte == sv.size()) {
+                        float fullW = curWOrLeftW + MeasureTextSize(sv.substr(cursorByte)).x;
+                        if (fullW <= maxTextWidth) {
+                            visStartX = textXBase + (maxTextWidth - fullW) * 0.5f;
+                        }
+                    }
+                }
+                cursorScreenX = visStartX + curWOrLeftW;
             }
             else {
                 cursorScreenX = textXBase + maxTextWidth;
