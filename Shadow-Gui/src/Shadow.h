@@ -1234,42 +1234,77 @@ namespace Shadow {
         return hash;
     }
 
+    inline uint32_t DecodeUTF8Codepoint(std::string_view text, size_t pos, size_t& nextPos) noexcept {
+        if (pos >= text.size()) {
+            nextPos = text.size();
+            return 0;
+        }
+        const unsigned char b0 = static_cast<unsigned char>(text[pos]);
+        if (b0 < 0x80) {
+            nextPos = pos + 1;
+            return b0;
+        }
+        if ((b0 & 0xE0) == 0xC0 && pos + 1 < text.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
+            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
+                uint32_t cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+                if (cp >= 0x80) {
+                    nextPos = pos + 2;
+                    return cp;
+                }
+            }
+        }
+        else if ((b0 & 0xF0) == 0xE0 && pos + 2 < text.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(text[pos + 2]);
+            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
+                (b2 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
+                uint32_t cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+                if (cp >= 0x800 && !(cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_LOW_MAX)) {
+                    nextPos = pos + 3;
+                    return cp;
+                }
+            }
+        }
+        else if ((b0 & 0xF8) == 0xF0 && pos + 3 < text.size()) {
+            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(text[pos + 2]);
+            const unsigned char b3 = static_cast<unsigned char>(text[pos + 3]);
+            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
+                (b2 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
+                (b3 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
+                uint32_t cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                if (cp >= UNICODE_BMP_SUPPLEMENT_BASE && cp <= UNICODE_MAX_CODEPOINT) {
+                    nextPos = pos + 4;
+                    return cp;
+                }
+            }
+        }
+        nextPos = pos + 1;
+        return UNICODE_REPLACEMENT_CHAR;
+    }
+
     inline std::wstring ToWString(std::string_view utf8_str) {
         if (utf8_str.empty()) return L"";
         std::wstring result;
         result.reserve(utf8_str.size());
-        const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8_str.data());
-        const unsigned char* end = p + utf8_str.size();
-        while (p < end) {
-            uint32_t cp = 0;
-            unsigned char c = *p++;
-            if (c < 0x80) {
-                cp = c;
-            }
-            else if ((c & 0xE0) == 0xC0 && p < end) {
-                cp = ((c & 0x1F) << 6) | (*p++ & 0x3F);
-            }
-            else if ((c & 0xF0) == 0xE0 && p + 1 < end) {
-                cp = ((c & 0x0F) << 12) | ((*p++ & 0x3F) << 6);
-                cp |= (*p++ & 0x3F);
-            }
-            else if ((c & 0xF8) == 0xF0 && p + 2 < end) {
-                cp = ((c & 0x07) << 18) | ((*p++ & 0x3F) << 12);
-                cp |= ((*p++ & 0x3F) << 6);
-                cp |= (*p++ & 0x3F);
-            }
-            else {
-                cp = UNICODE_REPLACEMENT_CHAR;
-            }
+        size_t pos = 0;
+        while (pos < utf8_str.size()) {
+            size_t nextPos = pos;
+            uint32_t cp = DecodeUTF8Codepoint(utf8_str, pos, nextPos);
+            pos = nextPos;
 
             if constexpr (sizeof(wchar_t) == 2) {
                 if (cp <= 0xFFFF) {
                     result.push_back(static_cast<wchar_t>(cp));
                 }
-                else if (cp <= 0x10FFFF) {
-                    cp -= 0x10000;
-                    result.push_back(static_cast<wchar_t>(0xD800 + (cp >> 10)));
-                    result.push_back(static_cast<wchar_t>(0xDC00 + (cp & 0x3FF)));
+                else if (cp <= UNICODE_MAX_CODEPOINT) {
+                    cp -= UNICODE_BMP_SUPPLEMENT_BASE;
+                    result.push_back(static_cast<wchar_t>(UNICODE_SURROGATE_HIGH_MIN + (cp >> 10)));
+                    result.push_back(static_cast<wchar_t>(UNICODE_SURROGATE_LOW_MIN + (cp & 0x3FF)));
+                }
+                else {
+                    result.push_back(static_cast<wchar_t>(UNICODE_REPLACEMENT_CHAR));
                 }
             }
             else {
@@ -1343,56 +1378,6 @@ namespace Shadow {
             out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
             out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
         }
-    }
-
-    inline uint32_t DecodeUTF8Codepoint(std::string_view text, size_t pos, size_t& nextPos) noexcept {
-        if (pos >= text.size()) {
-            nextPos = text.size();
-            return 0;
-        }
-        const unsigned char b0 = static_cast<unsigned char>(text[pos]);
-        if (b0 < 0x80) {
-            nextPos = pos + 1;
-            return b0;
-        }
-        if ((b0 & 0xE0) == 0xC0 && pos + 1 < text.size()) {
-            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
-            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
-                uint32_t cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
-                if (cp >= 0x80) {
-                    nextPos = pos + 2;
-                    return cp;
-                }
-            }
-        }
-        else if ((b0 & 0xF0) == 0xE0 && pos + 2 < text.size()) {
-            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
-            const unsigned char b2 = static_cast<unsigned char>(text[pos + 2]);
-            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
-                (b2 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
-                uint32_t cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
-                if (cp >= 0x800 && !(cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_LOW_MAX)) {
-                    nextPos = pos + 3;
-                    return cp;
-                }
-            }
-        }
-        else if ((b0 & 0xF8) == 0xF0 && pos + 3 < text.size()) {
-            const unsigned char b1 = static_cast<unsigned char>(text[pos + 1]);
-            const unsigned char b2 = static_cast<unsigned char>(text[pos + 2]);
-            const unsigned char b3 = static_cast<unsigned char>(text[pos + 3]);
-            if ((b1 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
-                (b2 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE &&
-                (b3 & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
-                uint32_t cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
-                if (cp >= UNICODE_BMP_SUPPLEMENT_BASE && cp <= UNICODE_MAX_CODEPOINT) {
-                    nextPos = pos + 4;
-                    return cp;
-                }
-            }
-        }
-        nextPos = pos + 1;
-        return UNICODE_REPLACEMENT_CHAR;
     }
 
     inline bool Utf8IsContinuationByte(char c) noexcept {
