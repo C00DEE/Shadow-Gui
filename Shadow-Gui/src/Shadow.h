@@ -658,6 +658,21 @@ namespace Shadow {
         bool noSDF = false;
     };
 
+    struct TabBarState {
+        size_t ParentTabBarId = 0;
+        ShadowTabBarFlags ParentTabBarFlags = ShadowTabBarFlags_None;
+        Vec2 ParentTabBarOrigin = { 0.f, 0.f };
+        float ParentTabBarViewWidth = 0.f;
+        float ParentTabBarContentWidthAccum = 0.f;
+        bool ParentTabBarNeedsScrollbar = false;
+        bool ParentInActiveTab = true;
+        bool ParentIsScrollApplied = true;
+        bool IsTopLevelTabBar = false;
+        bool Skipped = false;
+        Vec2 BodyClipMin = { 0.f, 0.f };
+        Vec2 BodyClipMax = { 0.f, 0.f };
+    };
+
     struct FontContext {
         ShadowFont Font{};
         float Scale = 1.0f;
@@ -1116,6 +1131,7 @@ namespace Shadow {
         ShadowWindowFlags CurrentWindowFlags = ShadowWindowFlags_None;
         ShadowTabBarFlags CurrentTabBarFlags = ShadowTabBarFlags_None;
         size_t CurrentTabBarId = 0;
+        std::vector<TabBarState> TabBarStateStack;
 
         std::unordered_map<size_t, std::vector<size_t>> TabOrderMap;
         std::unordered_map<size_t, std::vector<size_t>> TabAppearedThisFrame;
@@ -4857,8 +4873,13 @@ namespace Shadow {
         ctx->BeginStack = 0;
         ctx->TabBarStack = 0;
         ctx->TabItemStack = 0;
+        ctx->TabBarStateStack.clear();
         ctx->CurrentTabBarId = 0;
         ctx->CurrentTabBarFlags = ShadowTabBarFlags_None;
+        ctx->TabBarOrigin = { 0.f, 0.f };
+        ctx->TabBarViewWidth = 0.f;
+        ctx->TabBarContentWidthAccum = 0.f;
+        ctx->TabBarNeedsScrollbar = false;
         ctx->TreeNodeStack = 0;
         ctx->ListBoxStack = 0;
         ctx->IDStack.clear();
@@ -6170,6 +6191,29 @@ namespace Shadow {
 
         std::string_view display; size_t id; ParseLabel(name, display, id);
         ctx->TabBarStack++;
+
+        TabBarState state{};
+        state.ParentTabBarId = ctx->CurrentTabBarId;
+        state.ParentTabBarFlags = ctx->CurrentTabBarFlags;
+        state.ParentTabBarOrigin = ctx->TabBarOrigin;
+        state.ParentTabBarViewWidth = ctx->TabBarViewWidth;
+        state.ParentTabBarContentWidthAccum = ctx->TabBarContentWidthAccum;
+        state.ParentTabBarNeedsScrollbar = ctx->TabBarNeedsScrollbar;
+        state.ParentInActiveTab = ctx->InActiveTab;
+        state.ParentIsScrollApplied = ctx->IsScrollApplied;
+
+        if (!ctx->InActiveTab) {
+            state.Skipped = true;
+            ctx->TabBarStateStack.push_back(state);
+            return false;
+        }
+
+        const bool isTopLevelTabBar = ctx->TabBarStateStack.empty() &&
+            ctx->ListBoxStateStack.empty() &&
+            !ctx->InTooltip &&
+            (ctx->Cursor.y + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f) <= ctx->ContentStartY + 0.5f);
+        state.IsTopLevelTabBar = isTopLevelTabBar;
+
         ctx->CurrentTabBarFlags = flags;
         ctx->CurrentTabBarId = id;
 
@@ -6179,8 +6223,10 @@ namespace Shadow {
             ctx->DraggingTabDisplayInfo.id = 0;
         }
 
-        // 暂时撤销滚动：TabBar 作为固定在顶部的头组件，不应当跟随页面内容滚动
-        SetCursorPosY(GetCursorPosY() + ctx->ScrollY);
+        if (isTopLevelTabBar && ctx->IsScrollApplied) {
+            // 暂时撤销滚动：TabBar 作为固定在顶部的头组件，不应当跟随页面内容滚动
+            SetCursorPosY(GetCursorPosY() + ctx->ScrollY);
+        }
 
         ctx->TabCursor = ctx->Cursor;
         ctx->TabBarOrigin = ctx->Cursor;
@@ -6190,7 +6236,11 @@ namespace Shadow {
 
         auto itContentWidth = ctx->TabBarContentWidth.find(id);
         float prevContentWidth = (itContentWidth != ctx->TabBarContentWidth.end()) ? itContentWidth->second : 0.f;
-        float viewWidth = ctx->WindowSize.x - (GetEffectiveWindowPaddingX() * 2.f);
+        float rightEdgeX = ctx->WindowPos.x + ctx->WindowSize.x - GetEffectiveWindowPaddingX();
+        if (!isTopLevelTabBar && ctx->CurrentScrollbarWidth > 0.f) {
+            rightEdgeX -= (ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin);
+        }
+        float viewWidth = std::max(0.f, rightEdgeX - ctx->Cursor.x);
         ctx->TabBarViewWidth = viewWidth;
         bool needsScrollbar = fittingScroll && !noScrollbar && (prevContentWidth > viewWidth);
         ctx->TabBarNeedsScrollbar = needsScrollbar;
@@ -6224,19 +6274,39 @@ namespace Shadow {
         float scrollbarReserve = needsScrollbar ? (ctx->Style.ScrollbarSize + ctx->Style.TabBarScrollbarReserve) : 0.f;
         SetCursorPosY(GetCursorPosY() + scrollbarReserve);
 
-        DrawRectFilledClippedToRoundedRect(GetWindowDrawList(), { ctx->WindowPos.x, ctx->Cursor.y }, { ctx->WindowSize.x, ctx->Style.TabBarSeparatorHeight }, ctx->WindowPos, ctx->WindowSize, ctx->CurrentWindowRounding, GetColor(GuiCol_Separator));
+        if (isTopLevelTabBar) {
+            DrawRectFilledClippedToRoundedRect(GetWindowDrawList(), { ctx->WindowPos.x, ctx->Cursor.y }, { ctx->WindowSize.x, ctx->Style.TabBarSeparatorHeight }, ctx->WindowPos, ctx->WindowSize, ctx->CurrentWindowRounding, GetColor(GuiCol_Separator));
+        }
+        else {
+            GetWindowDrawList()->AddRectFilled({ ctx->TabBarOrigin.x, ctx->Cursor.y }, { viewWidth, ctx->Style.TabBarSeparatorHeight }, GetColor(GuiCol_Separator));
+        }
         SetCursorPosY(GetCursorPosY() + ctx->Style.TabBarSeparatorHeight + ctx->Style.WindowPadding.y);
 
-        ctx->ContentStartY = ctx->Cursor.y;
+        if (isTopLevelTabBar) {
+            ctx->ContentStartY = ctx->Cursor.y;
+            GetWindowContentClipRect(state.BodyClipMin, state.BodyClipMax);
+        }
+        else {
+            Vec2 winClipMin, winClipMax;
+            GetWindowContentClipRect(winClipMin, winClipMax, ctx->CurrentScrollbarWidth);
+            state.BodyClipMin = { winClipMin.x, std::max(winClipMin.y, ctx->Cursor.y) };
+            state.BodyClipMax = { winClipMax.x, std::max(state.BodyClipMin.y, winClipMax.y) };
+        }
+
+        ctx->TabBarStateStack.push_back(state);
 
         // 压入 TabBar 专属的内容剪裁框，阻断内部控件越界
-        Vec2 contentClipMin, contentClipMax;
-        GetWindowContentClipRect(contentClipMin, contentClipMax);
-        PushClipRect(contentClipMin, contentClipMax);
+        PushClipRect(state.BodyClipMin, state.BodyClipMax);
 
-        // 重新应用滚动，使 TabBar 内部的子控件开始滚动
-        SetCursorPosY(GetCursorPosY() - ctx->ScrollY);
-        ctx->IsScrollApplied = true;
+        if (isTopLevelTabBar && state.ParentIsScrollApplied) {
+            // 重新应用滚动，使 TabBar 内部的子控件开始滚动
+            SetCursorPosY(GetCursorPosY() - ctx->ScrollY);
+            ctx->IsScrollApplied = true;
+        }
+
+        ctx->LineStartY = ctx->Cursor.y;
+        ctx->LineMaxY = ctx->Cursor.y;
+        ctx->SameLineActive = false;
 
         return true;
     }
@@ -6244,6 +6314,23 @@ namespace Shadow {
     inline void EndTabBar() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
+
+        ctx->TabBarStack--;
+        if (ctx->TabBarStateStack.empty()) return;
+
+        TabBarState state = ctx->TabBarStateStack.back();
+        if (state.Skipped) {
+            ctx->TabBarStateStack.pop_back();
+            ctx->CurrentTabBarId = state.ParentTabBarId;
+            ctx->CurrentTabBarFlags = state.ParentTabBarFlags;
+            ctx->TabBarOrigin = state.ParentTabBarOrigin;
+            ctx->TabBarViewWidth = state.ParentTabBarViewWidth;
+            ctx->TabBarContentWidthAccum = state.ParentTabBarContentWidthAccum;
+            ctx->TabBarNeedsScrollbar = state.ParentTabBarNeedsScrollbar;
+            ctx->InActiveTab = state.ParentInActiveTab;
+            ctx->IsScrollApplied = state.ParentIsScrollApplied;
+            return;
+        }
 
         size_t tabBarId = ctx->CurrentTabBarId;
         bool fittingScroll = (ctx->CurrentTabBarFlags & ShadowTabBarFlags_FittingPolicyScroll) != 0;
@@ -6432,17 +6519,29 @@ namespace Shadow {
         Vec2 fullTabBarRectSize = { viewWidth, unionBottom - unionTop };
         ctx->TabBarHoverRectsPending.push_back({ fullTabBarRectPos, fullTabBarRectSize });
 
-        ctx->CurrentTabBarId = 0;
-        ctx->CurrentTabBarFlags = ShadowTabBarFlags_None;
-        ctx->TabBarStack--;
+        ctx->TabBarStateStack.pop_back();
+        ctx->CurrentTabBarId = state.ParentTabBarId;
+        ctx->CurrentTabBarFlags = state.ParentTabBarFlags;
+        ctx->TabBarOrigin = state.ParentTabBarOrigin;
+        ctx->TabBarViewWidth = state.ParentTabBarViewWidth;
+        ctx->TabBarContentWidthAccum = state.ParentTabBarContentWidthAccum;
+        ctx->TabBarNeedsScrollbar = state.ParentTabBarNeedsScrollbar;
+        ctx->InActiveTab = state.ParentInActiveTab;
+        ctx->IsScrollApplied = state.ParentIsScrollApplied;
     }
 
     inline bool BeginTabItem(std::string_view name) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
 
-        std::string_view display; size_t id; ParseLabel(name, display, id);
         ctx->TabItemStack++;
+        if (ctx->TabBarStateStack.empty() || ctx->TabBarStateStack.back().Skipped) {
+            ctx->InActiveTab = false;
+            return false;
+        }
+
+        const TabBarState& tabBar = ctx->TabBarStateStack.back();
+        std::string_view display; size_t id; ParseLabel(name, display, id);
 
         size_t tabBarId = ctx->CurrentTabBarId;
         bool reorderable = (ctx->CurrentTabBarFlags & ShadowTabBarFlags_Reorderable) != 0;
@@ -6561,14 +6660,15 @@ namespace Shadow {
         }
 
         // Header 画完了，恢复压入 BeginTabBar 的内容剪裁框
-        Vec2 tabBarClipMin, tabBarClipMax;
-        GetWindowContentClipRect(tabBarClipMin, tabBarClipMax);
-        PushClipRect(tabBarClipMin, tabBarClipMax);
+        PushClipRect(tabBar.BodyClipMin, tabBar.BodyClipMax);
 
         if (isActive) {
             float activeScrollbarWidth = ctx->CurrentScrollbarWidth;
-            Vec2 tabItemClipMin, tabItemClipMax;
-            GetWindowContentClipRect(tabItemClipMin, tabItemClipMax, activeScrollbarWidth);
+            Vec2 tabItemClipMin = tabBar.BodyClipMin;
+            Vec2 tabItemClipMax = tabBar.BodyClipMax;
+            if (tabBar.IsTopLevelTabBar && activeScrollbarWidth > 0.f) {
+                GetWindowContentClipRect(tabItemClipMin, tabItemClipMax, activeScrollbarWidth);
+            }
             PushClipRect(tabItemClipMin, tabItemClipMax);
         }
 
@@ -6579,12 +6679,19 @@ namespace Shadow {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
 
+        ctx->TabItemStack--;
+        if (ctx->TabBarStateStack.empty() || ctx->TabBarStateStack.back().Skipped) {
+            if (!ctx->TabBarStateStack.empty()) {
+                ctx->InActiveTab = ctx->TabBarStateStack.back().ParentInActiveTab;
+            }
+            return;
+        }
+
         if (ctx->InActiveTab) {
             PopClipRect(); // 当前页结束，弹出页面内部专用的剪裁区域
         }
 
-        ctx->TabItemStack--;
-        ctx->InActiveTab = true;
+        ctx->InActiveTab = ctx->TabBarStateStack.back().ParentInActiveTab;
     }
 
     // 列表框与虚拟列表裁剪
