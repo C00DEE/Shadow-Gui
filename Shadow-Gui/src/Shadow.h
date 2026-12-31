@@ -4374,21 +4374,6 @@ namespace Shadow {
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = (size_arg.x > 0.f)
-                ? (pos.x + size_arg.x)
-                : (((flags & ShadowTreeNodeFlags_Framed) && !(flags & ShadowTreeNodeFlags_FitText)) ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin()) : pos.x);
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            if (!noIndent) {
-                g_Ctx.IndentX += g_Ctx.Style.TreeNodeIndent;
-                SetCursorPosX(g_Ctx.IndentX);
-            }
-            ItemAdd(min, max, id, disabled);
-            return isOpen;
-        }
-
         float arrowSize = itemHeight * g_Ctx.Style.TreeNodeArrowSizeRatio;
         float textWidth = (isFramed && !isFitText && size_arg.x <= 0.f) ? 0.f : MeasureTextSize(display).x;
         Vec2 interactSize = { arrowSize + g_Ctx.Style.LabelSpacing + textWidth, itemHeight };
@@ -5655,17 +5640,7 @@ namespace Shadow {
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float itemWidth = size_arg.x > 0.f ? size_arg.x : 0.f;
-            Vec2 min = pos;
-            Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, ++g_Ctx.WidgetCount, disabled);
-            return;
-        }
-
-        Vec2 size = MeasureTextSize(text);
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
 
         Vec2 min = pos;
         Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
@@ -5684,14 +5659,6 @@ namespace Shadow {
         if (!g_Ctx.InActiveTab) return;
 
         bool disabled = IsDisabled();
-        if (size_arg.y > 0.f && IsItemVerticallyClipped(size_arg.y)) {
-            Vec2 pos = g_Ctx.Cursor;
-            Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + size_arg.y };
-            ItemSize(min, max);
-            ItemAdd(min, max, ++g_Ctx.WidgetCount, disabled);
-            return;
-        }
 
         Color drawColor = GetColor(color);
 
@@ -5892,17 +5859,7 @@ namespace Shadow {
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float itemWidth = size_arg.x > 0.f ? size_arg.x : 0.f;
-            Vec2 min = pos;
-            Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, ++g_Ctx.WidgetCount, disabled);
-            return;
-        }
-
-        Vec2 size = MeasureTextSize(text);
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
 
         Vec2 min = pos;
         Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
@@ -5923,17 +5880,7 @@ namespace Shadow {
         float itemHeight = size_arg.y > 0.f ? size_arg.y : g_Ctx.ItemHeight;
         Vec2 pos = g_Ctx.Cursor;
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float itemWidth = size_arg.x > 0.f ? size_arg.x : 0.f;
-            Vec2 min = pos;
-            Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, ++g_Ctx.WidgetCount, true);
-            return;
-        }
-
-        Vec2 size = MeasureTextSize(text);
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : size.x;
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
 
         Vec2 min = pos;
         Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
@@ -7199,18 +7146,6 @@ namespace Shadow {
         bool fitText = (flags & ShadowComboFlags_FitText) != 0;
 
         Vec2 pos = g_Ctx.Cursor;
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = (size_arg.x > 0.f)
-                ? ((fitText && !noRightAlign) ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin()) : (!noRightAlign ? std::max(pos.x, g_Ctx.WindowPos.x + GetControlOffsetX()) + size_arg.x : pos.x + size_arg.x))
-                : ((!fitText || !noRightAlign) ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin()) : pos.x);
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            bool toggled = IsPopupOpen("##ComboPopup") ? RenderComboPopup(current_item, items, size_arg.x) : false;
-            PopID();
-            return toggled;
-        }
 
         float textWidth = 0.f;
         if (!noText && noRightAlign) {
@@ -7324,14 +7259,6 @@ namespace Shadow {
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            Vec2 min = pos;
-            Vec2 max = { pos.x + boxSize.x, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            return false;
-        }
-
         float textWidth = MeasureTextSize(display).x;
         Vec2 interactSize = { boxSize.x + g_Ctx.Style.LabelSpacing + textWidth, itemHeight };
 
@@ -7382,14 +7309,6 @@ namespace Shadow {
         Vec2 boxSize = { width, itemHeight };
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
-
-        if (IsItemVerticallyClipped(itemHeight)) {
-            Vec2 min = pos;
-            Vec2 max = { pos.x + boxSize.x, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            return false;
-        }
 
         float textWidth = MeasureTextSize(display).x;
         Vec2 interactSize = { textWidth + g_Ctx.Style.LabelSpacing + boxSize.x, itemHeight };
@@ -7640,14 +7559,6 @@ namespace Shadow {
         bool disabled = IsDisabled();
         Vec2 pos = g_Ctx.Cursor;
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            Vec2 min = pos;
-            Vec2 max = { pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f), pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            return false;
-        }
-
         Vec2 size = { size_arg.x > 0.f ? size_arg.x : (MeasureTextSize(display).x + g_Ctx.Style.FramePadding.x * 2.f), itemHeight };
 
         Vec2 min = pos;
@@ -7743,17 +7654,6 @@ namespace Shadow {
         bool noRightAlign = (flags & ShadowSliderFlags_NoRightAlign) != 0;
 
         Vec2 pos = g_Ctx.Cursor;
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = (size_arg.x <= 0.f)
-                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
-                : ((!noRightAlign ? std::max(pos.x, g_Ctx.WindowPos.x + GetControlOffsetX()) : pos.x) + size_arg.x);
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            PopID();
-            return;
-        }
 
         float textWidth = 0.f;
         if (!noText && noRightAlign) {
@@ -8074,21 +7974,6 @@ namespace Shadow {
         Vec2 pos = g_Ctx.Cursor;
         Vec2 boxSize = { size_arg.x > 0.f ? size_arg.x : itemHeight, itemHeight };
 
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = !noRightAlign
-                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
-                : (pos.x + boxSize.x);
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            if (IsPopupOpen("##ColorPickerPopup")) {
-                RenderColorPickerPopup(r, g, b, a);
-            }
-            PopID();
-            return;
-        }
-
         float textWidth = 0.f;
         if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
@@ -8221,17 +8106,6 @@ namespace Shadow {
         bool noRightAlign = (flags & ShadowHotkeyFlags_NoRightAlign) != 0;
 
         Vec2 pos = g_Ctx.Cursor;
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = !noRightAlign
-                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
-                : (pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f));
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && g_Ctx.KeyStates[*hotkey];
-        }
-
         float textWidth = 0.f;
         if (!noText && noRightAlign) {
             textWidth = MeasureTextSize(display).x;
@@ -8256,7 +8130,7 @@ namespace Shadow {
 
         ItemSize(min, max);
         if (!ItemAdd(min, max, id, disabled)) {
-            return false;
+            return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && g_Ctx.KeyStates[*hotkey];
         }
 
         Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
@@ -8332,20 +8206,6 @@ namespace Shadow {
         bool noStateDisplay = (flags & ShadowHotkeyFlags_NoStateDisplay) != 0;
 
         Vec2 pos = g_Ctx.Cursor;
-        if (IsItemVerticallyClipped(itemHeight)) {
-            float clippedMaxX = !noRightAlign
-                ? std::max(pos.x, g_Ctx.WindowPos.x + g_Ctx.WindowSize.x - GetRightMargin())
-                : (pos.x + (size_arg.x > 0.f ? size_arg.x : 0.f));
-            Vec2 min = pos;
-            Vec2 max = { clippedMaxX, pos.y + itemHeight };
-            ItemSize(min, max);
-            ItemAdd(min, max, id, disabled);
-            if (IsPopupOpen("##HotkeyModePopup")) {
-                RenderHotkeyModePopup(hotkey_mode);
-            }
-            PopID();
-            return;
-        }
 
         float textWidth = 0.f;
         if (!noText && noRightAlign) {
