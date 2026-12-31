@@ -1111,6 +1111,7 @@ namespace Shadow {
 
         std::unordered_map<size_t, float> SliderInputWidthCache;
         std::unordered_map<size_t, size_t> SliderInputLengthCache;
+        std::unordered_map<size_t, SliderInputWidthKey> SliderInputWidthKeyCache;
 
         ShadowWindowFlags CurrentWindowFlags = ShadowWindowFlags_None;
         ShadowTabBarFlags CurrentTabBarFlags = ShadowTabBarFlags_None;
@@ -8265,13 +8266,23 @@ namespace Shadow {
             }
         }
 
+        const ShadowFont curFont = !ctx->FontStack.empty() ? ctx->FontStack.back().Font : ctx->DefaultFont;
+        const float curFontScale = !ctx->FontStack.empty() ? ctx->FontStack.back().Scale : 1.0f;
+        const bool curNoSDF = !ctx->FontStack.empty() ? ctx->FontStack.back().NoSDF : false;
+        const SliderInputWidthKey widthKey{
+            min_val, max_val, prec, curFont, curFontScale, curNoSDF,
+            ctx->Style.FramePadding.x, ctx->Style.SliderInputExtraWidth
+        };
+
         auto it_width = ctx->SliderInputWidthCache.find(sliderInputId);
-        if (it_width == ctx->SliderInputWidthCache.end()) {
+        auto it_key = ctx->SliderInputWidthKeyCache.find(sliderInputId);
+        if (it_width == ctx->SliderInputWidthCache.end() || it_key == ctx->SliderInputWidthKeyCache.end() || it_key->second != widthKey) {
             std::string minStr = std::format("{:.{}f}", min_val, prec);
             std::string maxStr = std::format("{:.{}f}", max_val, prec);
             float wMin = MeasureTextSize(minStr).x;
             float wMax = MeasureTextSize(maxStr).x;
             ctx->SliderInputWidthCache[sliderInputId] = std::max(wMin, wMax) + ctx->Style.FramePadding.x * 2.f + ctx->Style.SliderInputExtraWidth;
+            ctx->SliderInputWidthKeyCache[sliderInputId] = widthKey;
         }
         float valBoxWidth = ctx->SliderInputWidthCache[sliderInputId];
 
@@ -8375,7 +8386,7 @@ namespace Shadow {
             float newVal;
             auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), newVal);
 
-            if (ec == std::errc() && ptr > str.data()) {
+            if (ec == std::errc() && ptr == str.data() + str.size()) {
                 if (step > 0.f) newVal = std::round(newVal / step) * step;
                 *value = std::clamp(newVal, min_val, max_val);
             }
