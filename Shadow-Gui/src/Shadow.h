@@ -5254,7 +5254,7 @@ namespace Shadow {
                 ? GetColor(GuiCol_ResizeGripActive)
                 : (ctx->IsHoveringResize ? GetColor(GuiCol_ResizeGripHovered) : GetColor(GuiCol_ResizeGrip));
 
-            DrawResizeGripFilled(GetWindowDrawList(), { x, y }, ctx->WindowSize, effectiveGripSize, ctx->Style.WindowRounding, triColor);
+            DrawResizeGripFilled(GetWindowDrawList(), { x, y }, ctx->WindowSize, effectiveGripSize, ctx->CurrentWindowRounding, triColor);
         }
 
         if (!ctx->MouseDown) ctx->IsResizing = false;
