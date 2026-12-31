@@ -25,6 +25,7 @@ Credit:
 #include <format>
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cfloat>
 #include <cstring>
 #include <vector>
@@ -2208,12 +2209,20 @@ namespace Shadow {
         return MixID(HashString(str_id));
     }
 
+    inline size_t GetID(const char* str_id) {
+        return GetID(str_id ? std::string_view(str_id) : std::string_view{});
+    }
+
     inline size_t GetID(int int_id) {
         return MixID(std::hash<int>()(int_id));
     }
 
     inline size_t GetID(const void* ptr_id) {
         return MixID(std::hash<const void*>()(ptr_id));
+    }
+
+    inline size_t GetID(std::nullptr_t) {
+        return GetID(static_cast<const void*>(nullptr));
     }
 
     inline void PushID(int int_id) {
@@ -2230,11 +2239,25 @@ namespace Shadow {
         ctx->IDStack.push_back(GetID(str_id));
     }
 
+    inline void PushID(const char* str_id) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->IDStack.push_back(GetID(str_id));
+    }
+
     inline void PushID(const void* ptr_id) {
         GuiContext* ctx = GetCurrentContext();
 
         if (!ctx) return;
         ctx->IDStack.push_back(GetID(ptr_id));
+    }
+
+    inline void PushID(std::nullptr_t) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->IDStack.push_back(GetID(static_cast<const void*>(nullptr)));
     }
 
     inline void PopID() {
