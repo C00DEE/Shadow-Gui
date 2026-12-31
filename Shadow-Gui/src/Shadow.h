@@ -4746,10 +4746,6 @@ namespace Shadow {
             ctx->ActiveId = 0;
         }
 
-        ctx->MouseClickedThisFrame = ctx->MouseClicked;
-        ctx->RightMouseClickedThisFrame = ctx->RightMouseClicked;
-        ctx->MiddleMouseClickedThisFrame = ctx->MiddleMouseClicked;
-
         ctx->MenuBarClickPending = false;
         if (ctx->ActivePopups.empty()) {
             ResetMenuBarState();
@@ -4793,6 +4789,10 @@ namespace Shadow {
                 }
             }
         }
+
+        ctx->MouseClickedThisFrame = ctx->MouseClicked;
+        ctx->RightMouseClickedThisFrame = ctx->RightMouseClicked;
+        ctx->MiddleMouseClickedThisFrame = ctx->MiddleMouseClicked;
 
         for (auto& pair : ctx->Windows) {
             pair.second.DrawList.Clear();
