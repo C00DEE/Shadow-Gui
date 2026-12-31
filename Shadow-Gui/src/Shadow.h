@@ -7000,8 +7000,10 @@ namespace Shadow {
         if (size_arg.x > 0.f) maxLineWidth = size_arg.x;
         if (maxLineWidth <= 1.0f) maxLineWidth = 1.0f;
 
-        float startY = ctx->Cursor.y;
-        float maxLineX = ctx->Cursor.x;
+        const float startX = ctx->Cursor.x;
+        const float startY = ctx->Cursor.y;
+        float minLineX = startX;
+        float maxLineX = startX;
 
         size_t lineStart = 0;
         size_t lineEnd = 0;
@@ -7017,6 +7019,7 @@ namespace Shadow {
                 if (IsRectVisible(ctx->Cursor, { currentLineWidth, ctx->ItemHeight })) {
                     GetWindowDrawList()->AddText({ ctx->Cursor.x, ctx->Cursor.y + ctx->Style.FramePadding.y }, drawColor, lineView);
                 }
+                minLineX = std::min(minLineX, ctx->Cursor.x);
                 maxLineX = std::max(maxLineX, ctx->Cursor.x + currentLineWidth);
             }
             if (addSpacing) {
@@ -7131,19 +7134,17 @@ namespace Shadow {
             SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
         }
 
-        float finalY = ctx->Cursor.y - ctx->Style.ItemSpacing.y;
+        float finalY = (ctx->Cursor.y > startY) ? (ctx->Cursor.y - ctx->Style.ItemSpacing.y) : startY;
         float blockHeight = finalY - startY;
         if (size_arg.y > 0.f && size_arg.y > blockHeight) {
-            ctx->Cursor.y += (size_arg.y - blockHeight);
             finalY = startY + size_arg.y;
         }
 
-        SetLastItemInfo({ ctx->WindowPos.x + GetEffectiveWindowPaddingX() + ctx->IndentX, startY }, { maxLineX, finalY }, ++ctx->WidgetCount, disabled);
-        ctx->LastItemMaxX = maxLineX;
-        if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
-            ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, maxLineX);
-        }
-        SetCursorPosX(ctx->IndentX);
+        Vec2 min = { minLineX, startY };
+        Vec2 max = { maxLineX, finalY };
+        SetCursorScreenPos({ startX, startY });
+        ItemSize(min, max);
+        ItemAdd(min, max, ++ctx->WidgetCount, disabled);
     }
 
     inline void HelpMarker(std::string_view desc, std::string_view text = "(?)", float textWrap = 200.f, bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
