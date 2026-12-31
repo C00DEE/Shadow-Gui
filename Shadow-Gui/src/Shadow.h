@@ -1020,6 +1020,10 @@ namespace Shadow {
         int MenuStack = 0;
         std::vector<MenuState> MenuStateStack;
         bool MenuBarClickedThisFrame = false;
+        bool MenuBarClickPending = false;
+        size_t ActiveMenuBarWindowId = 0;
+        Vec2 ActiveMenuBarMin = { 0.f, 0.f };
+        Vec2 ActiveMenuBarMax = { 0.f, 0.f };
 
         Vec2 BackupMenuBarCursor = { 0.f, 0.f };
         float BackupMenuBarLastItemMaxX = 0.f;
@@ -3995,12 +3999,29 @@ namespace Shadow {
             return false;
         }
 
+        bool allowMenuBarHover = false;
+
         // 弹窗存在且当前正在绘制背景控件时屏蔽交互（弹窗优先级最高，多层级弹窗互相遮挡判定）
         if (!ctx->ActivePopups.empty()) {
             if (!ctx->InPopup) {
-                return false; // 不是任何弹窗内的控件，直接屏蔽
+                if (ctx->MenuBarStack > 0 && ctx->MenuBarClickedThisFrame &&
+                    ctx->CurrentWindow && ctx->CurrentWindow->Id == ctx->ActiveMenuBarWindowId) {
+                    allowMenuBarHover = true;
+                    for (size_t pid : ctx->ActivePopups) {
+                        auto it = ctx->Windows.find(pid);
+                        if (it != ctx->Windows.end() && it->second.Id != 0) {
+                            if (IsMouseHoveringRaw(it->second.Pos, it->second.Size)) {
+                                allowMenuBarHover = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!allowMenuBarHover) {
+                    return false; // 不是任何弹窗内的控件，直接屏蔽
+                }
             }
-            if (!ctx->PopupStack.empty()) {
+            else if (!ctx->PopupStack.empty()) {
                 size_t currentPopupId = ctx->PopupStack.back().Id;
                 bool foundCurrent = false;
                 for (size_t pid : ctx->ActivePopups) {
@@ -4021,7 +4042,7 @@ namespace Shadow {
         }
 
         // 窗口 Z 轴遮挡处理：不属于当前悬停窗口的背景元素直接屏蔽交互（排除当前窗口内的拖拽操作本身）
-        if (!ctx->InPopup && !ctx->InTooltip && ctx->CurrentWindow) {
+        if (!ctx->InPopup && !ctx->InTooltip && ctx->CurrentWindow && !allowMenuBarHover) {
             if (ctx->HoveredWindowId != ctx->CurrentWindow->Id) {
                 if (!allowWhileActive) {
                     return false;
@@ -4322,6 +4343,17 @@ namespace Shadow {
     }
 
     // 弹窗状态控制
+    inline void ResetMenuBarState() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->MenuBarClickedThisFrame = false;
+        ctx->MenuBarClickPending = false;
+        ctx->ActiveMenuBarWindowId = 0;
+        ctx->ActiveMenuBarMin = { 0.f, 0.f };
+        ctx->ActiveMenuBarMax = { 0.f, 0.f };
+    }
+
     inline void OpenPopup(size_t id) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
@@ -4360,6 +4392,9 @@ namespace Shadow {
         }
 
         ctx->ActivePopups.pop_back();
+        if (ctx->ActivePopups.empty()) {
+            ResetMenuBarState();
+        }
     }
 
     // 控件布局与状态查询
@@ -4672,6 +4707,17 @@ namespace Shadow {
         ctx->RightMouseClickedThisFrame = ctx->RightMouseClicked;
         ctx->MiddleMouseClickedThisFrame = ctx->MiddleMouseClicked;
 
+        ctx->MenuBarClickPending = false;
+        if (ctx->ActivePopups.empty()) {
+            ResetMenuBarState();
+        }
+        else if (ctx->ActiveMenuBarWindowId != 0) {
+            auto itWin = ctx->Windows.find(ctx->ActiveMenuBarWindowId);
+            if (itWin == ctx->Windows.end() || (ctx->FrameCount - itWin->second.LastAccessedFrame > 1)) {
+                ResetMenuBarState();
+            }
+        }
+
         if (ctx->MouseClicked && !ctx->ActivePopups.empty()) {
             bool clickedInsideAny = false;
             for (int i = (int)ctx->ActivePopups.size() - 1; i >= 0; --i) {
@@ -4687,15 +4733,22 @@ namespace Shadow {
                 }
             }
             if (!clickedInsideAny) {
-                ctx->ActivePopups.clear();
-                ctx->ActiveInputId = 0;
-                ctx->MouseClicked = false;
-                ctx->MenuBarClickedThisFrame = false;
+                bool clickedInsideMenuBar = ctx->MenuBarClickedThisFrame &&
+                    ctx->ActiveMenuBarWindowId != 0 &&
+                    ctx->ActiveMenuBarMax.x > ctx->ActiveMenuBarMin.x &&
+                    ctx->ActiveMenuBarMax.y > ctx->ActiveMenuBarMin.y &&
+                    ctx->MousePos.x >= ctx->ActiveMenuBarMin.x && ctx->MousePos.x <= ctx->ActiveMenuBarMax.x &&
+                    ctx->MousePos.y >= ctx->ActiveMenuBarMin.y && ctx->MousePos.y <= ctx->ActiveMenuBarMax.y;
+                if (clickedInsideMenuBar) {
+                    ctx->MenuBarClickPending = true;
+                }
+                else {
+                    ctx->ActivePopups.clear();
+                    ctx->ActiveInputId = 0;
+                    ctx->MouseClicked = false;
+                    ResetMenuBarState();
+                }
             }
-        }
-
-        if (ctx->ActivePopups.empty()) {
-            ctx->MenuBarClickedThisFrame = false;
         }
 
         for (auto& pair : ctx->Windows) {
@@ -5708,6 +5761,24 @@ namespace Shadow {
         ctx->MenuStateStack.pop_back();
 
         if (state.IsOpen) {
+            if (ctx->CurrentWindow && ctx->CurrentWindow->Id == ctx->ActiveMenuBarWindowId) {
+                if (ctx->MenuBarClickPending) {
+                    ctx->MenuBarClickPending = false;
+                    if (ctx->MouseClicked) {
+                        ctx->ActivePopups.clear();
+                        ResetMenuBarState();
+                        ctx->MouseClicked = false;
+                    }
+                }
+                if (ctx->CurrentWindow->Id == ctx->ActiveMenuBarWindowId) {
+                    float titleBarHeight = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoTitleBar) ? 0.f : std::max(ctx->Style.TitleBarMinHeight, ctx->ItemHeight + ctx->Style.TitleBarPaddingY);
+                    float menuBarHeight = ctx->ItemHeight;
+                    float menuBarInsetX = std::max(GetEffectiveWindowPaddingX(), CalcRoundedCornerInsetAtOffset(ctx->CurrentWindowRounding, titleBarHeight));
+                    ctx->ActiveMenuBarMin = { ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.y + titleBarHeight };
+                    ctx->ActiveMenuBarMax = { ctx->LastItemMaxX, ctx->WindowPos.y + titleBarHeight + menuBarHeight };
+                }
+            }
+
             PopClipRect();
             SetCursorScreenPos(ctx->BackupMenuBarCursor);
             ctx->LastItemMaxX = ctx->BackupMenuBarLastItemMaxX;
@@ -5766,11 +5837,25 @@ namespace Shadow {
         bool clicked = hovered && ctx->MouseClicked;
         bool is_open = IsPopupOpen(id);
 
-        if (hovered && !is_open) {
-            if (clicked || (in_menubar && ctx->MenuBarClickedThisFrame)) {
+        if (hovered && is_open && clicked && in_menubar) {
+            ctx->ActivePopups.clear();
+            ResetMenuBarState();
+            ctx->MouseClicked = false;
+            ctx->IsDragging = false;
+            is_open = false;
+        }
+        else if (hovered && !is_open) {
+            if (clicked || (in_menubar && ctx->MenuBarClickedThisFrame &&
+                ctx->CurrentWindow && ctx->CurrentWindow->Id == ctx->ActiveMenuBarWindowId)) {
                 if (in_menubar) {
                     ctx->ActivePopups.clear();
                     ctx->MenuBarClickedThisFrame = true;
+                    ctx->MenuBarClickPending = false;
+                    ctx->ActiveMenuBarWindowId = ctx->CurrentWindow ? ctx->CurrentWindow->Id : 0;
+                    if (clicked) {
+                        ctx->MouseClicked = false;
+                        ctx->IsDragging = false;
+                    }
                 }
                 OpenPopup(id);
                 is_open = true;
@@ -5906,7 +5991,7 @@ namespace Shadow {
         if (clicked) {
             if (p_selected) *p_selected = !*p_selected;
             ctx->ActivePopups.clear();
-            ctx->MenuBarClickedThisFrame = false;
+            ResetMenuBarState();
             ctx->MouseClicked = false;
         }
 
