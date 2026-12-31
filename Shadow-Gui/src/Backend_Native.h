@@ -2162,23 +2162,30 @@ namespace Shadow {
 
     // 后端生命周期绑定
     inline void Native_RegisterBackendCallbacks() {
-        Shadow::g_Ctx.TextSizeFn = &Native_MeasureText;
-        Shadow::g_Ctx.LoadTextureFromBufferCallback = &Native_LoadTextureFromBuffer;
-        Shadow::g_Ctx.LoadTextureFromFileCallback = &Native_LoadTextureFromFile;
-        Shadow::g_Ctx.LoadFontFromFileCallback = &Native_LoadFontFromFile;
-        Shadow::g_Ctx.LoadFontFromBufferCallback = &Native_LoadFontFromBuffer;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->TextSizeFn = &Native_MeasureText;
+            ctx->LoadTextureFromBufferCallback = &Native_LoadTextureFromBuffer;
+            ctx->LoadTextureFromFileCallback = &Native_LoadTextureFromFile;
+            ctx->LoadFontFromFileCallback = &Native_LoadFontFromFile;
+            ctx->LoadFontFromBufferCallback = &Native_LoadFontFromBuffer;
+        }
     }
 
     inline void Native_NewFrame(UCanvas* Canvas, FViewport* Viewport = nullptr) {
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) {
+            return;
+        }
+
         s_NativeCurrentCanvas = Canvas;
 
         // 使用 FApp 单调高精度时钟，杜绝受游戏 World 暂停或时间膨胀影响导致 UI 连发与光标闪烁停滞
         s_NativeRealTimeSeconds = FApp::GetCurrentTime();
         s_NativeDeltaTime = FApp::GetDeltaTime();
 
-        if (!Shadow::g_Ctx.DefaultFont) {
+        if (!ctx->DefaultFont) {
             if (GEngine) {
-                Shadow::g_Ctx.DefaultFont = ShadowFont{ GEngine->GetLargeFont() };
+                ctx->DefaultFont = ShadowFont{ GEngine->GetLargeFont() };
             }
         }
 
@@ -2191,40 +2198,40 @@ namespace Shadow {
         if (FSlateApplication::IsInitialized()) {
             const FModifierKeysState& ModifierKeys = FSlateApplication::Get().GetModifierKeys();
             if (ModifierKeys.IsControlDown()) {
-                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl]) {
-                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = true;
+                if (!ctx->KeyStates[ShadowKey_RightCtrl]) {
+                    ctx->KeyStates[ShadowKey_LeftCtrl] = true;
                 }
             }
             else {
-                Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = false;
-                Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl] = false;
+                ctx->KeyStates[ShadowKey_LeftCtrl] = false;
+                ctx->KeyStates[ShadowKey_RightCtrl] = false;
             }
 
             if (ModifierKeys.IsShiftDown()) {
-                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightShift]) {
-                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = true;
+                if (!ctx->KeyStates[ShadowKey_RightShift]) {
+                    ctx->KeyStates[ShadowKey_LeftShift] = true;
                 }
             }
             else {
-                Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = false;
-                Shadow::g_Ctx.KeyStates[ShadowKey_RightShift] = false;
+                ctx->KeyStates[ShadowKey_LeftShift] = false;
+                ctx->KeyStates[ShadowKey_RightShift] = false;
             }
 
             if (ModifierKeys.IsAltDown()) {
-                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt]) {
-                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = true;
+                if (!ctx->KeyStates[ShadowKey_RightAlt]) {
+                    ctx->KeyStates[ShadowKey_LeftAlt] = true;
                 }
             }
             else {
-                Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = false;
-                Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt] = false;
+                ctx->KeyStates[ShadowKey_LeftAlt] = false;
+                ctx->KeyStates[ShadowKey_RightAlt] = false;
             }
         }
 
-        Shadow::g_Ctx.RealTimeSeconds = s_NativeRealTimeSeconds;
-        Shadow::g_Ctx.DeltaTime = s_NativeDeltaTime;
+        ctx->RealTimeSeconds = s_NativeRealTimeSeconds;
+        ctx->DeltaTime = s_NativeDeltaTime;
 
-        ShadowIO& IO = Shadow::GetIO();
+        ShadowIO& IO = ctx->IO;
         IO.DisplaySize = {
             Canvas ? static_cast<float>(Canvas->SizeX) : 0.0f,
             Canvas ? static_cast<float>(Canvas->SizeY) : 0.0f
@@ -2453,6 +2460,11 @@ namespace Shadow {
 
     // 原生统一输入处理实现
     inline bool Native_InputKey(const FInputKeyEventArgs& EventArgs, bool bMenuOpen) {
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) {
+            return false;
+        }
+
         ShadowKey key = Native_GetShadowKey(EventArgs.Key);
 
         // 菜单关闭时，响应已注册的全局热键状态更新并放行给游戏
@@ -2472,33 +2484,33 @@ namespace Shadow {
         if (FSlateApplication::IsInitialized()) {
             const FModifierKeysState& ModifierKeys = FSlateApplication::Get().GetModifierKeys();
             if (ModifierKeys.IsControlDown()) {
-                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl]) {
-                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = true;
+                if (!ctx->KeyStates[ShadowKey_RightCtrl]) {
+                    ctx->KeyStates[ShadowKey_LeftCtrl] = true;
                 }
             }
             else {
-                Shadow::g_Ctx.KeyStates[ShadowKey_LeftCtrl] = false;
-                Shadow::g_Ctx.KeyStates[ShadowKey_RightCtrl] = false;
+                ctx->KeyStates[ShadowKey_LeftCtrl] = false;
+                ctx->KeyStates[ShadowKey_RightCtrl] = false;
             }
 
             if (ModifierKeys.IsShiftDown()) {
-                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightShift]) {
-                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = true;
+                if (!ctx->KeyStates[ShadowKey_RightShift]) {
+                    ctx->KeyStates[ShadowKey_LeftShift] = true;
                 }
             }
             else {
-                Shadow::g_Ctx.KeyStates[ShadowKey_LeftShift] = false;
-                Shadow::g_Ctx.KeyStates[ShadowKey_RightShift] = false;
+                ctx->KeyStates[ShadowKey_LeftShift] = false;
+                ctx->KeyStates[ShadowKey_RightShift] = false;
             }
 
             if (ModifierKeys.IsAltDown()) {
-                if (!Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt]) {
-                    Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = true;
+                if (!ctx->KeyStates[ShadowKey_RightAlt]) {
+                    ctx->KeyStates[ShadowKey_LeftAlt] = true;
                 }
             }
             else {
-                Shadow::g_Ctx.KeyStates[ShadowKey_LeftAlt] = false;
-                Shadow::g_Ctx.KeyStates[ShadowKey_RightAlt] = false;
+                ctx->KeyStates[ShadowKey_LeftAlt] = false;
+                ctx->KeyStates[ShadowKey_RightAlt] = false;
             }
         }
 
@@ -2535,7 +2547,7 @@ namespace Shadow {
                     return true;
                 }
 
-                if (Shadow::g_Ctx.ActiveInputId == 0 && Native_IsKeyAllowed(key)) {
+                if (ctx->ActiveInputId == 0 && Native_IsKeyAllowed(key)) {
                     return false;
                 }
                 return true;
@@ -2543,7 +2555,7 @@ namespace Shadow {
             else if (EventArgs.Event == IE_Released) {
                 Shadow::AddKeyEvent(key, false);
 
-                if (Shadow::g_Ctx.ActiveInputId == 0 && Native_IsKeyAllowed(key)) {
+                if (ctx->ActiveInputId == 0 && Native_IsKeyAllowed(key)) {
                     return false;
                 }
                 return true;

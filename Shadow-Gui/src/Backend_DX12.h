@@ -760,12 +760,14 @@ namespace Shadow {
     }
 
     inline void DX12_RegisterBackendCallbacks() {
-        Shadow::g_Ctx.TextSizeFn = &DX12_MeasureText;
-        Shadow::g_Ctx.LoadTextureFromBufferCallback = &DX12_LoadTextureFromBuffer;
-        Shadow::g_Ctx.LoadTextureFromFileCallback = &DX12_LoadTextureFromFile;
-        Shadow::g_Ctx.LoadFontFromFileCallback = &DX12_LoadFontFromFile;
-        Shadow::g_Ctx.LoadFontFromBufferCallback = &DX12_LoadFontFromBuffer;
-        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->TextSizeFn = &DX12_MeasureText;
+            ctx->LoadTextureFromBufferCallback = &DX12_LoadTextureFromBuffer;
+            ctx->LoadTextureFromFileCallback = &DX12_LoadTextureFromFile;
+            ctx->LoadFontFromFileCallback = &DX12_LoadFontFromFile;
+            ctx->LoadFontFromBufferCallback = &DX12_LoadFontFromBuffer;
+            ctx->BackendSupportsTextPixelClipping = true;
+        }
     }
 
     // 创建管线与设备对象 (完全移除 CPU 阻塞等待，改为随主帧平滑上传)
@@ -1085,13 +1087,13 @@ namespace Shadow {
         ShadowIO& io = Shadow::GetIO();
         io.BackendRenderer = BackendRenderer::DX12;
 
-        if (!Shadow::g_Ctx.DefaultFont) {
-            Shadow::g_Ctx.DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", DEFAULT_FALLBACK_FONT_SIZE);
+        if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && !ctx->DefaultFont) {
+            ctx->DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", DEFAULT_FALLBACK_FONT_SIZE);
             }
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = DX12_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", DEFAULT_FALLBACK_FONT_SIZE);
             }
         }
     }

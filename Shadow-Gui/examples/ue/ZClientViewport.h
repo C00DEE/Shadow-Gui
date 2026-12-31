@@ -6,6 +6,10 @@
 
 class UCanvas;
 
+namespace Shadow {
+    struct GuiContext;
+}
+
 UCLASS()
 class WORLDLESS_API UZClientViewport : public UGameViewportClient
 {
@@ -21,11 +25,15 @@ public:
 
     void SetMenuVisible(bool bVisible);
     bool IsMenuVisible() const { return bShowMenu; }
+    void SetSecondaryMenuVisible(bool bVisible);
+    bool IsSecondaryMenuVisible() const { return bShowSecondaryMenu; }
 
 private:
     void EnsureWin32BackendInitialized();
+    void EnsureContextsInitialized();
     void UpdateMouseCursorState();
     void RenderShadowUI();
+    void RenderSecondaryShadowUI();
 
 private:
     // 性能统计计时
@@ -38,6 +46,11 @@ private:
 
     // 菜单开闭状态
     bool bShowMenu = true;
+
+    bool bShowSecondaryMenu = true;
+
+    Shadow::GuiContext* PrimaryCtx = nullptr;
+    Shadow::GuiContext* SecondaryCtx = nullptr;
 
     // 当前菜单激活时生效的 Shadow 光标样式（由每帧渲染确定，防止被 NewFrame 重置冲刷）
     int32 CurrentShadowCursorType = 0; // 对应 ShadowMouseCursor_Arrow

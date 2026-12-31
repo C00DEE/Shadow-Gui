@@ -536,7 +536,9 @@ namespace Shadow {
         InitCpuHardwareInfo(perf);
         if (perf.paused) return;
 
-        const double now = Shadow::g_Ctx.RealTimeSeconds;
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+        const double now = ctx->RealTimeSeconds;
         const double interval = perf.has_first_live_sample ? PERF_SAMPLE_INTERVAL_SEC : 0.20;
         if (perf.has_prev_core_sample && (now - perf.last_sample_time) < interval) {
             return;
@@ -725,16 +727,40 @@ namespace Shadow {
 
         bool show_perf_window = false;
         CpuPerformanceState perf_panel;
+
+        uint64_t last_frame_count = 0;
     };
 
-    inline DemoWindowState g_DemoState;
+    inline std::unordered_map<const GuiContext*, DemoWindowState> g_DemoStates;
+
+    inline DemoWindowState* GetCurrentDemoState() {
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return nullptr;
+        DemoWindowState& state = g_DemoStates[ctx];
+        if (ctx->FrameCount < state.last_frame_count) {
+            state = DemoWindowState{};
+        }
+        state.last_frame_count = ctx->FrameCount;
+        return &state;
+    }
+
+    inline void DestroyDemoState(const GuiContext* ctx = nullptr) {
+        if (!ctx) {
+            ctx = Shadow::GetCurrentContext();
+        }
+        if (ctx) {
+            g_DemoStates.erase(ctx);
+        }
+    }
 
     inline void RenderDrawListOrbitalArcs(DrawListAnimDemoState& anim) {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
         Vec2 boxPos = Shadow::GetCursorScreenPos();
-        float boxW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - boxPos.x);
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+        float boxW = std::max(260.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - boxPos.x);
         float boxH = 155.0f;
         Shadow::Dummy({ boxW, boxH });
 
@@ -827,6 +853,10 @@ namespace Shadow {
     inline void RenderDrawListSnakeEffect(DrawListAnimDemoState& anim, float dt) {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
+
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         auto& snk = anim.snake;
 
         static const std::vector<std::string> snakeModes = {
@@ -855,7 +885,7 @@ namespace Shadow {
         }
 
         Vec2 arenaPos = Shadow::GetCursorScreenPos();
-        float arenaW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - arenaPos.x);
+        float arenaW = std::max(260.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - arenaPos.x);
         float arenaH = 210.0f;
         Shadow::Dummy({ arenaW, arenaH });
 
@@ -878,7 +908,7 @@ namespace Shadow {
             Vec2 targetRel = snk.foodRelPos;
             if (snk.mode == 1) {
                 if (Shadow::IsMouseHovering(arenaPos, { arenaW, arenaH })) {
-                    targetRel = { Shadow::g_Ctx.MousePos.x - arenaPos.x, Shadow::g_Ctx.MousePos.y - arenaPos.y };
+                    targetRel = { ctx->MousePos.x - arenaPos.x, ctx->MousePos.y - arenaPos.y };
                 }
                 else {
                     targetRel = {
@@ -1411,10 +1441,13 @@ namespace Shadow {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         // 顶部画布：3 种经典雷达样式
         {
             Vec2 rowPos = Shadow::GetCursorScreenPos();
-            float rowW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+            float rowW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
             float rowH = 175.0f;
             Shadow::Dummy({ rowW, rowH });
 
@@ -1566,9 +1599,9 @@ namespace Shadow {
 
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(380.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(380.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             // 随窗口高度动态放大，确保呈现大型全景 ATC 管制雷达视野
-            float atcH = std::clamp(Shadow::g_Ctx.WindowSize.y - 120.0f, 440.0f, 820.0f);
+            float atcH = std::clamp(ctx->WindowSize.y - 120.0f, 440.0f, 820.0f);
             Shadow::Dummy({ availW, atcH });
 
             if (!Shadow::IsRectVisible(cPos, { availW, atcH })) return;
@@ -1691,8 +1724,8 @@ namespace Shadow {
                 symCol = Shadow::GetColor(symCol);
 
                 if (insideScope) {
-                    float mx = Shadow::g_Ctx.MousePos.x - sp.x;
-                    float my = Shadow::g_Ctx.MousePos.y - sp.y;
+                    float mx = ctx->MousePos.x - sp.x;
+                    float my = ctx->MousePos.y - sp.y;
                     float md2 = mx * mx + my * my;
                     if (md2 < bestHoverDistSq) {
                         bestHoverDistSq = md2;
@@ -1795,6 +1828,9 @@ namespace Shadow {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         Shadow::Slider("Sim Speed##PartSpd", &anim.particle_speed, 0.2f, 2.5f, 0.05f);
         Shadow::Slider("Gravity##PartGrav", &anim.particle_gravity, -60.0f, 160.0f, 5.0f);
         Shadow::Checkbox("Mouse Interaction##PartMouse", &anim.particle_mouse_interact);
@@ -1806,7 +1842,7 @@ namespace Shadow {
 
         const float simDt = dt * anim.particle_speed;
         const float gap = 10.0f;
-        float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - Shadow::GetCursorScreenPos().x);
+        float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - Shadow::GetCursorScreenPos().x);
         float cellW = std::max(120.f, (availW - gap) * 0.5f);
         float cellH = 175.0f;
 
@@ -1867,7 +1903,7 @@ namespace Shadow {
             // 更新 1: 重力弹跳盒
             if (simDt > 0.0f) {
                 bool hoverA = anim.particle_mouse_interact && Shadow::IsMouseHovering(boxA, { cellW, cellH });
-                Vec2 mRelA = { Shadow::g_Ctx.MousePos.x - boxA.x, Shadow::g_Ctx.MousePos.y - boxA.y };
+                Vec2 mRelA = { ctx->MousePos.x - boxA.x, ctx->MousePos.y - boxA.y };
                 for (auto& pt : anim.particles) {
                     pt.vel.y += anim.particle_gravity * simDt;
                     if (hoverA) {
@@ -1898,7 +1934,7 @@ namespace Shadow {
             Vec2 attractorRel = { cellW * 0.5f, cellH * 0.54f };
             bool hoverB = anim.particle_mouse_interact && Shadow::IsMouseHovering(boxB, { cellW, cellH });
             if (hoverB) {
-                attractorRel = { Shadow::g_Ctx.MousePos.x - boxB.x, Shadow::g_Ctx.MousePos.y - boxB.y };
+                attractorRel = { ctx->MousePos.x - boxB.x, ctx->MousePos.y - boxB.y };
             }
             if (simDt > 0.0f) {
                 for (auto& vp : anim.vortex_particles) {
@@ -1976,8 +2012,8 @@ namespace Shadow {
                 };
 
             bool hoverC = Shadow::IsMouseHovering(boxC, { cellW, cellH });
-            if (hoverC && Shadow::g_Ctx.MouseClicked) {
-                SpawnBurst({ Shadow::g_Ctx.MousePos.x - boxC.x, Shadow::g_Ctx.MousePos.y - boxC.y }, std::fmod(t * 0.37f, 1.0f));
+            if (hoverC && ctx->MouseClicked) {
+                SpawnBurst({ ctx->MousePos.x - boxC.x, ctx->MousePos.y - boxC.y }, std::fmod(t * 0.37f, 1.0f));
             }
 
             // 更新 3: 烟花火箭与爆炸火花
@@ -2022,7 +2058,7 @@ namespace Shadow {
 
             // 更新 4: 磁力群聚星座网
             bool hoverD = anim.particle_mouse_interact && Shadow::IsMouseHovering(boxD, { cellW, cellH });
-            Vec2 mRelD = { Shadow::g_Ctx.MousePos.x - boxD.x, Shadow::g_Ctx.MousePos.y - boxD.y };
+            Vec2 mRelD = { ctx->MousePos.x - boxD.x, ctx->MousePos.y - boxD.y };
             if (simDt > 0.0f) {
                 for (auto& nd : anim.swarm_nodes) {
                     if (hoverD) {
@@ -2114,6 +2150,9 @@ namespace Shadow {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         Shadow::Checkbox("Use Real System Time##ClkReal", &anim.clock_use_system_time);
         Shadow::SameLine(0.f, 18.f);
         Shadow::Checkbox("Smooth Sweep Seconds##ClkSwp", &anim.clock_smooth_seconds);
@@ -2151,7 +2190,7 @@ namespace Shadow {
         // 第一画布：经典模拟表 + 极坐标同心弧环表 + 二进制 BCD 矩阵表
         {
             Vec2 rowPos = Shadow::GetCursorScreenPos();
-            float rowW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+            float rowW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
             float rowH = 178.0f;
             Shadow::Dummy({ rowW, rowH });
 
@@ -2266,7 +2305,7 @@ namespace Shadow {
         // 第二画布：赛博朋克 7 段 LED 数码管 + 24 小时日月天象地平线表
         {
             Vec2 rowPos = Shadow::GetCursorScreenPos();
-            float rowW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
+            float rowW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - rowPos.x);
             float rowH = 165.0f;
             Shadow::Dummy({ rowW, rowH });
             if (!Shadow::IsRectVisible(rowPos, { rowW, rowH })) return;
@@ -2417,6 +2456,9 @@ namespace Shadow {
         const float evalT = anim.bezier_animate_ctrl ? (0.5f + 0.5f * std::sin(t * 1.25f)) : anim.bezier_t_manual;
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         auto LerpPt = [](Vec2 a, Vec2 b, float u) -> Vec2 {
             return { a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u };
             };
@@ -2448,7 +2490,7 @@ namespace Shadow {
         // 第一画布：De Casteljau 三次贝塞尔构造动画 + UI 节点连线信号脉冲流
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             float cH = 185.0f;
             Shadow::Dummy({ availW, cH });
 
@@ -2555,7 +2597,7 @@ namespace Shadow {
         // 第二画布：二次贝塞尔构造与弦切包络（String-Art） + 二次贝塞尔极光丝带波浪
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             float cH = 185.0f;
             Shadow::Dummy({ availW, cH });
 
@@ -2657,7 +2699,7 @@ namespace Shadow {
         // 第三画布：UI 三次贝塞尔缓动曲线对比 + 谐波莲花曼陀罗（三次 + 二次贝塞尔混合）
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             float cH = 180.0f;
             Shadow::Dummy({ availW, cH });
             if (!Shadow::IsRectVisible(cPos, { availW, cH })) return;
@@ -2763,6 +2805,9 @@ namespace Shadow {
         const float t = static_cast<float>(anim.anim_time);
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         Shadow::Checkbox("Mirror Symmetry##SpecMir", &anim.spectrum_mirror);
         Shadow::Slider("Intensity##SpecInt", &anim.spectrum_intensity, 0.2f, 1.8f, 0.05f);
         float barsF = static_cast<float>(anim.spectrum_bars);
@@ -2772,7 +2817,7 @@ namespace Shadow {
         // 第一画布：经典渐变频谱柱（带峰值点与镜像反射） + 分段 LED 矩阵 VU 表
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             float cH = 170.0f;
             Shadow::Dummy({ availW, cH });
 
@@ -2882,7 +2927,7 @@ namespace Shadow {
         // 第二画布：圆形径向脉冲声波环 + 多层柔光均衡波浪线
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             float cH = 185.0f;
             Shadow::Dummy({ availW, cH });
 
@@ -2983,7 +3028,7 @@ namespace Shadow {
         // 第三画布：全宽镜像胶囊波形 + 地平线环境波与上浮微粒
         {
             Vec2 cPos = Shadow::GetCursorScreenPos();
-            float availW = std::max(300.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - cPos.x);
+            float availW = std::max(300.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - cPos.x);
             float cH = 165.0f;
             Shadow::Dummy({ availW, cH });
             if (!Shadow::IsRectVisible(cPos, { availW, cH })) return;
@@ -3054,6 +3099,9 @@ namespace Shadow {
     inline void RenderDrawListInteractiveCanvas(DrawListAnimDemoState& anim) {
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
         Shadow::ColorPicker("Brush Color##CanvCol", &anim.canvas_brush_color, Shadow::ShadowColorPickerFlags_NoRightAlign);
         Shadow::SameLine(0.f, 18.f);
         Shadow::Slider("Brush Size##CanvThk", &anim.canvas_brush_thickness, 1.0f, 14.0f, 0.5f, Shadow::ShadowSliderFlags_NoRightAlign, { 140.f, 0.f });
@@ -3071,15 +3119,15 @@ namespace Shadow {
         }
 
         Vec2 canvPos = Shadow::GetCursorScreenPos();
-        float availW = std::max(260.f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin() - canvPos.x);
+        float availW = std::max(260.f, ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin() - canvPos.x);
         float canvH = 200.0f;
         Shadow::Dummy({ availW, canvH });
 
         bool hovered = Shadow::IsMouseHovering(canvPos, { availW, canvH });
-        if (hovered && Shadow::g_Ctx.MouseDown) {
+        if (hovered && ctx->MouseDown) {
             // 阻止拖拽画布时触发窗口整体移动
-            Shadow::g_Ctx.IsDragging = false;
-            Vec2 rel = { Shadow::g_Ctx.MousePos.x - canvPos.x, Shadow::g_Ctx.MousePos.y - canvPos.y };
+            ctx->IsDragging = false;
+            Vec2 rel = { ctx->MousePos.x - canvPos.x, ctx->MousePos.y - canvPos.y };
             if (anim.canvas_snap_grid) {
                 rel.x = std::round(rel.x / 20.0f) * 20.0f;
                 rel.y = std::round(rel.y / 20.0f) * 20.0f;
@@ -3102,11 +3150,11 @@ namespace Shadow {
                 }
             }
         }
-        else if (!Shadow::g_Ctx.MouseDown) {
+        else if (!ctx->MouseDown) {
             anim.canvas_is_drawing = false;
         }
 
-        if (hovered && Shadow::g_Ctx.RightMouseClicked) {
+        if (hovered && ctx->RightMouseClicked) {
             if (!anim.canvas_strokes.empty()) {
                 anim.canvas_strokes.pop_back();
             }
@@ -3141,10 +3189,12 @@ namespace Shadow {
     }
 
     inline void ShowDrawListAnimationsWindow() {
-        if (!g_DemoState.show_drawlist_anim_window) return;
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        DemoWindowState* demo = GetCurrentDemoState();
+        if (!ctx || !demo || !demo->show_drawlist_anim_window) return;
 
-        auto& anim = g_DemoState.drawlist_anim;
-        const float dt = anim.anim_paused ? 0.0f : std::clamp(static_cast<float>(Shadow::g_Ctx.DeltaTime), 0.0f, 0.05f) * anim.anim_speed;
+        auto& anim = demo->drawlist_anim;
+        const float dt = anim.anim_paused ? 0.0f : std::clamp(static_cast<float>(ctx->DeltaTime), 0.0f, 0.05f) * anim.anim_speed;
         anim.anim_time += static_cast<double>(dt);
 
         Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
@@ -3155,7 +3205,7 @@ namespace Shadow {
             Shadow::Checkbox("Pause Animations##DLAnimPause", &anim.anim_paused);
             Shadow::SameLine(0.f, 20.f);
             if (Shadow::Button("Close##DLAnimClose")) {
-                g_DemoState.show_drawlist_anim_window = false;
+                demo->show_drawlist_anim_window = false;
             }
             Shadow::Slider("Anim Speed##DLAnimSpd", &anim.anim_speed, 0.1f, 3.0f, 0.05f);
             Shadow::Separator();
@@ -3223,9 +3273,11 @@ namespace Shadow {
     }
 
     inline void ShowPerformanceWindow() {
-        if (!g_DemoState.show_perf_window) return;
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        DemoWindowState* demo = GetCurrentDemoState();
+        if (!ctx || !demo || !demo->show_perf_window) return;
 
-        auto& perf = g_DemoState.perf_panel;
+        auto& perf = demo->perf_panel;
         SampleCpuPerformance(perf);
 
         Shadow::Vec2 screen_size = Shadow::GetIO().DisplaySize;
@@ -3234,7 +3286,7 @@ namespace Shadow {
 
         if (Shadow::Begin("Performance - CPU##PerfWindow")) {
             ShadowDrawList* dl = Shadow::GetWindowDrawList();
-            ShadowFont font = !Shadow::g_Ctx.FontStack.empty() ? Shadow::g_Ctx.FontStack.back().Font : Shadow::g_Ctx.DefaultFont;
+            ShadowFont font = !ctx->FontStack.empty() ? ctx->FontStack.back().Font : ctx->DefaultFont;
             const Color shadowCol = Shadow::GetColor(Shadow::GuiCol_TextShadow);
             const Color outlineCol = Shadow::GetColor(Shadow::GuiCol_TextOutline);
 
@@ -3248,18 +3300,18 @@ namespace Shadow {
             }
             Shadow::SameLine(0.f, 16.f);
             if (Shadow::Button("Close##PerfClose")) {
-                g_DemoState.show_perf_window = false;
+                demo->show_perf_window = false;
             }
             Shadow::Separator();
 
             const float rightMargin = Shadow::GetRightMargin();
-            const float availW = std::max(360.0f, Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - rightMargin - Shadow::GetCursorScreenPos().x);
+            const float availW = std::max(360.0f, ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - Shadow::GetCursorScreenPos().x);
 
             // 1. CPU 标题行：左侧大号 "CPU"，右侧 CPU 型号名称
             {
                 Vec2 hdrPos = Shadow::GetCursorScreenPos();
                 const float titleScale = 1.65f;
-                Vec2 cpuTitleSz = Shadow::g_Ctx.TextSizeFn && font ? Shadow::g_Ctx.TextSizeFn(font, titleScale, false, "CPU") : Vec2{ 48.f, 30.f };
+                Vec2 cpuTitleSz = ctx->TextSizeFn && font ? ctx->TextSizeFn(font, titleScale, false, "CPU") : Vec2{ 48.f, 30.f };
                 Vec2 cpuNameSz = Shadow::MeasureTextSize(perf.cpu_name);
                 float hdrH = std::max(cpuTitleSz.y, cpuNameSz.y) + 4.0f;
                 Shadow::Dummy({ availW, hdrH });
@@ -3417,7 +3469,7 @@ namespace Shadow {
                 Vec2 botPos = Shadow::GetCursorScreenPos();
                 const float lblH = Shadow::MeasureTextSize("A").y;
                 const float kpiScale = 1.18f;
-                const float kpiH = (Shadow::g_Ctx.TextSizeFn && font) ? Shadow::g_Ctx.TextSizeFn(font, kpiScale, false, "0").y : (lblH * kpiScale);
+                const float kpiH = (ctx->TextSizeFn && font) ? ctx->TextSizeFn(font, kpiScale, false, "0").y : (lblH * kpiScale);
                 const float rowStep = lblH + kpiH + 12.0f;
                 const float lineH = std::max(20.0f, lblH + 4.0f);
                 const float botH = std::max(rowStep * 3.0f, lineH * 8.0f);
@@ -3482,7 +3534,11 @@ namespace Shadow {
     inline void RenderDrawListChannelsDemo() {
         ShadowDrawList* dl = Shadow::GetWindowDrawList();
         const Vec2 startPos = Shadow::GetCursorScreenPos();
-        const float rightX = Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin();
+
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
+        const float rightX = ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin();
         const float availW = std::max(240.0f, rightX - startPos.x);
         const float gap = 12.0f;
         const bool twoCols = (availW >= 500.0f);
@@ -3593,7 +3649,11 @@ namespace Shadow {
         Shadow::ShadowTexture demoTex = Shadow::LoadTextureFromBuffer(Shadow_Titlebar::Logo, sizeof(Shadow_Titlebar::Logo));
 
         const Vec2 startPos = Shadow::GetCursorScreenPos();
-        const float rightX = Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin();
+
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) return;
+
+        const float rightX = ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin();
         const float availW = std::max(180.0f, rightX - startPos.x);
 
         const float gapX = 10.0f;
@@ -3841,7 +3901,7 @@ namespace Shadow {
 
         // 13. AddText (Full Overload: Scale + Shadow + Outline)
         if (DrawCardFrame(13, "AddText", ip, is, cp)) {
-            ShadowFont font = !Shadow::g_Ctx.FontStack.empty() ? Shadow::g_Ctx.FontStack.back().Font : Shadow::g_Ctx.DefaultFont;
+            ShadowFont font = !ctx->FontStack.empty() ? ctx->FontStack.back().Font : ctx->DefaultFont;
             dl->AddText(font, 1.25f, Shadow::GetColor({ 0.95f, 0.20f, 0.35f, 0.85f }), Shadow::GetColor({ 0.05f, 0.08f, 0.16f, 1.0f }),
                 { ip.x, ip.y + 4.0f }, Shadow::GetColor({ 0.92f, 0.97f, 1.0f, 1.0f }), "Scaled 1.25x", true, false);
             dl->AddText(font, 0.90f, Shadow::GetColor({ 0.0f, 0.0f, 0.0f, 0.9f }), Shadow::GetColor({ 0.20f, 0.72f, 1.0f, 1.0f }),
@@ -3980,6 +4040,10 @@ namespace Shadow {
 
     // ShowDemoWindow
     inline void ShowDemoWindow() {
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        DemoWindowState* demo = GetCurrentDemoState();
+        if (!ctx || !demo) return;
+
         static bool show_demo = true;
         if (!show_demo) return;
 
@@ -4057,9 +4121,9 @@ namespace Shadow {
 
                 // Page 1: All standard controls and full flag tests (with combined flag demos)
                 if (Shadow::BeginTabItem("Standard Controls")) {
-                    Shadow::Checkbox("Show DrawList Animations & Canvas Window##ToggleDLAnim", &g_DemoState.show_drawlist_anim_window);
+                    Shadow::Checkbox("Show DrawList Animations & Canvas Window##ToggleDLAnim", &demo->show_drawlist_anim_window);
                     Shadow::HelpMarker("Opens a dedicated window with Orbital Arcs, Snake Effect, Radar/Particles/Clock, Bezier/Spectrum, and Interactive Paint Canvas.");
-                    Shadow::Checkbox("Show Performance Monitor Window##TogglePerfWin", &g_DemoState.show_perf_window);
+                    Shadow::Checkbox("Show Performance Monitor Window##TogglePerfWin", &demo->show_perf_window);
                     Shadow::HelpMarker("Opens a Task Manager style dark-theme CPU performance window showing per-thread graphs, frequencies, and cache specs.");
 
                     if (Shadow::TreeNode("Text Elements")) {
@@ -4215,56 +4279,56 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Inputs (Text & Float)")) {
-                        Shadow::InputText("Standard Input", g_DemoState.txt_standard);
+                        Shadow::InputText("Standard Input", demo->txt_standard);
                         Shadow::HelpMarker("Standard text input (ShadowInputTextFlags_None).");
 
-                        Shadow::InputTextWithHint("Hint Input", "Enter your name...", g_DemoState.txt_hint);
+                        Shadow::InputTextWithHint("Hint Input", "Enter your name...", demo->txt_hint);
                         Shadow::HelpMarker("Input with background hint text.");
 
-                        Shadow::InputText("Decimal Only", g_DemoState.txt_decimal, Shadow::ShadowInputTextFlags_CharsDecimal);
+                        Shadow::InputText("Decimal Only", demo->txt_decimal, Shadow::ShadowInputTextFlags_CharsDecimal);
                         Shadow::HelpMarker("Only numbers allowed (ShadowInputTextFlags_CharsDecimal).");
 
-                        Shadow::InputText("Hexadecimal Only", g_DemoState.txt_hexadecimal, Shadow::ShadowInputTextFlags_CharsHexadecimal);
+                        Shadow::InputText("Hexadecimal Only", demo->txt_hexadecimal, Shadow::ShadowInputTextFlags_CharsHexadecimal);
                         Shadow::HelpMarker("Only hex allowed (ShadowInputTextFlags_CharsHexadecimal).");
 
-                        Shadow::InputText("Scientific Only", g_DemoState.txt_scientific, Shadow::ShadowInputTextFlags_CharsScientific);
+                        Shadow::InputText("Scientific Only", demo->txt_scientific, Shadow::ShadowInputTextFlags_CharsScientific);
                         Shadow::HelpMarker("Scientific numbers (ShadowInputTextFlags_CharsScientific).");
 
-                        Shadow::InputText("Uppercase Only", g_DemoState.txt_uppercase, Shadow::ShadowInputTextFlags_CharsUppercase);
+                        Shadow::InputText("Uppercase Only", demo->txt_uppercase, Shadow::ShadowInputTextFlags_CharsUppercase);
                         Shadow::HelpMarker("Auto converts to uppercase (ShadowInputTextFlags_CharsUppercase).");
 
-                        Shadow::InputText("No Blanks", g_DemoState.txt_noblank, Shadow::ShadowInputTextFlags_CharsNoBlank);
+                        Shadow::InputText("No Blanks", demo->txt_noblank, Shadow::ShadowInputTextFlags_CharsNoBlank);
                         Shadow::HelpMarker("Spaces restricted (ShadowInputTextFlags_CharsNoBlank).");
 
-                        Shadow::InputText("Password", g_DemoState.txt_password, Shadow::ShadowInputTextFlags_Password);
+                        Shadow::InputText("Password", demo->txt_password, Shadow::ShadowInputTextFlags_Password);
                         Shadow::HelpMarker("Text obfuscated with * (ShadowInputTextFlags_Password).");
 
-                        Shadow::InputText("Read Only", g_DemoState.txt_readonly, Shadow::ShadowInputTextFlags_ReadOnly);
+                        Shadow::InputText("Read Only", demo->txt_readonly, Shadow::ShadowInputTextFlags_ReadOnly);
                         Shadow::HelpMarker("Cannot be modified (ShadowInputTextFlags_ReadOnly).");
 
-                        Shadow::InputText("Escape Clears", g_DemoState.txt_escape, Shadow::ShadowInputTextFlags_EscapeClearsAll);
+                        Shadow::InputText("Escape Clears", demo->txt_escape, Shadow::ShadowInputTextFlags_EscapeClearsAll);
                         Shadow::HelpMarker("Press Esc to clear text (ShadowInputTextFlags_EscapeClearsAll).");
 
-                        Shadow::InputText("Auto Select All", g_DemoState.txt_autoselect, Shadow::ShadowInputTextFlags_AutoSelectAll);
+                        Shadow::InputText("Auto Select All", demo->txt_autoselect, Shadow::ShadowInputTextFlags_AutoSelectAll);
                         Shadow::HelpMarker("Highlights all text on click (ShadowInputTextFlags_AutoSelectAll).");
 
-                        Shadow::InputText("##NoNameInput", g_DemoState.txt_noname, Shadow::ShadowInputTextFlags_NoName);
+                        Shadow::InputText("##NoNameInput", demo->txt_noname, Shadow::ShadowInputTextFlags_NoName);
                         Shadow::HelpMarker("InputText with NoName flag, no label drawn (ShadowInputTextFlags_NoName).");
 
-                        Shadow::InputText("Align Center", g_DemoState.txt_align, Shadow::ShadowInputTextFlags_AlignCenter);
+                        Shadow::InputText("Align Center", demo->txt_align, Shadow::ShadowInputTextFlags_AlignCenter);
                         Shadow::HelpMarker("InputText with AlignCenter flag (ShadowInputTextFlags_AlignCenter).");
 
                         // InputText Flags combined demos
-                        Shadow::InputText("Pwd+AutoSel+EscClr", g_DemoState.txt_combo1, Shadow::ShadowInputTextFlags_Password | Shadow::ShadowInputTextFlags_AutoSelectAll | Shadow::ShadowInputTextFlags_EscapeClearsAll);
+                        Shadow::InputText("Pwd+AutoSel+EscClr", demo->txt_combo1, Shadow::ShadowInputTextFlags_Password | Shadow::ShadowInputTextFlags_AutoSelectAll | Shadow::ShadowInputTextFlags_EscapeClearsAll);
                         Shadow::HelpMarker("Combines Password, AutoSelectAll, and EscapeClearsAll.");
 
-                        Shadow::InputText("Dec+NoBlank+AutoSel", g_DemoState.txt_combo2, Shadow::ShadowInputTextFlags_CharsDecimal | Shadow::ShadowInputTextFlags_CharsNoBlank | Shadow::ShadowInputTextFlags_AutoSelectAll);
+                        Shadow::InputText("Dec+NoBlank+AutoSel", demo->txt_combo2, Shadow::ShadowInputTextFlags_CharsDecimal | Shadow::ShadowInputTextFlags_CharsNoBlank | Shadow::ShadowInputTextFlags_AutoSelectAll);
                         Shadow::HelpMarker("Combines CharsDecimal, CharsNoBlank, and AutoSelectAll.");
 
-                        Shadow::InputText("ReadOnly+AutoSel", g_DemoState.txt_combo3, Shadow::ShadowInputTextFlags_ReadOnly | Shadow::ShadowInputTextFlags_AutoSelectAll);
+                        Shadow::InputText("ReadOnly+AutoSel", demo->txt_combo3, Shadow::ShadowInputTextFlags_ReadOnly | Shadow::ShadowInputTextFlags_AutoSelectAll);
                         Shadow::HelpMarker("Combines ReadOnly and AutoSelectAll.");
 
-                        Shadow::InputText("Upper+NoBlank", g_DemoState.txt_combo4, Shadow::ShadowInputTextFlags_CharsUppercase | Shadow::ShadowInputTextFlags_CharsNoBlank);
+                        Shadow::InputText("Upper+NoBlank", demo->txt_combo4, Shadow::ShadowInputTextFlags_CharsUppercase | Shadow::ShadowInputTextFlags_CharsNoBlank);
                         Shadow::HelpMarker("Combines CharsUppercase and CharsNoBlank.");
 
                         static float f_input = 3.14f;
@@ -4430,7 +4494,7 @@ namespace Shadow {
                         Shadow::Text(std::format("MeasureCharWidth('A'): {:.1f}", char_w));
                         Shadow::Text(std::format("MeasureTextHeight: {:.1f}", text_h));
 
-                        Shadow::Vec2 test_pos = Shadow::g_Ctx.Cursor;
+                        Shadow::Vec2 test_pos = ctx->Cursor;
                         Shadow::Vec2 test_size = { 100.f, 50.f };
                         bool visible = Shadow::IsRectVisible(test_pos, test_size);
                         bool fully_visible = Shadow::IsRectFullyVisible(test_pos, test_size);
@@ -4548,18 +4612,18 @@ namespace Shadow {
                         Shadow::PopTextWrapPos();
                         Shadow::HelpMarker("PushTextWrapPos / PopTextWrapPos Demonstration.");
 
-                        Shadow::Vec2 cur = Shadow::g_Ctx.Cursor;
-                        Shadow::PushClipRect(cur, { cur.x + 100.f, cur.y + Shadow::g_Ctx.ItemHeight });
+                        Shadow::Vec2 cur = ctx->Cursor;
+                        Shadow::PushClipRect(cur, { cur.x + 100.f, cur.y + ctx->ItemHeight });
                         Shadow::Text("This long text will be physically clipped at 100px width.");
                         Shadow::PopClipRect();
                         Shadow::HelpMarker("PushClipRect / PopClipRect Demonstration.");
 
-                        Shadow::PushFont(Shadow::g_Ctx.DefaultFont, 1.5f);
+                        Shadow::PushFont(ctx->DefaultFont, 1.5f);
                         Shadow::Text("Text with Font scale 1.5x");
                         Shadow::PopFont();
                         Shadow::HelpMarker("PushFont / PopFont Demonstration.");
 
-                        Shadow::PushFont(Shadow::g_Ctx.DefaultFont, 3.f);
+                        Shadow::PushFont(ctx->DefaultFont, 3.f);
                         Shadow::Text("Text with Font scale 3.x");
                         Shadow::PopFont();
                         Shadow::HelpMarker("PushFont / PopFont Demonstration.");
@@ -4897,16 +4961,16 @@ namespace Shadow {
                             Shadow::Button("Click Me (Left / Right / Middle)##MultiClickBtn", { 250.f, 0.f });
 
                             if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Left)) {
-                                g_DemoState.last_click_btn = "Left Mouse Button";
+                                demo->last_click_btn = "Left Mouse Button";
                             }
                             else if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Right)) {
-                                g_DemoState.last_click_btn = "Right Mouse Button";
+                                demo->last_click_btn = "Right Mouse Button";
                             }
                             else if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Middle)) {
-                                g_DemoState.last_click_btn = "Middle Mouse Button";
+                                demo->last_click_btn = "Middle Mouse Button";
                             }
 
-                            Shadow::Text(std::format("Last Clicked With: {}", g_DemoState.last_click_btn));
+                            Shadow::Text(std::format("Last Clicked With: {}", demo->last_click_btn));
                             Shadow::HelpMarker("Shadow::IsItemClicked supports querying ShadowMouseButton_Left (0), Right (1), and Middle (2).");
                         }
                         Shadow::TreePop();
@@ -5002,7 +5066,7 @@ namespace Shadow {
 
                         if (Shadow::TreeNode("Backgrounds")) {
                             for (size_t i = 0; i < sizeof(bg_ids) / sizeof(bg_ids[0]); ++i) {
-                                Shadow::Color& c = Shadow::g_Ctx.Style.Colors[bg_ids[i]];
+                                Shadow::Color& c = ctx->Style.Colors[bg_ids[i]];
                                 Shadow::ColorPicker(bg_names_en[i], &c.r, &c.g, &c.b, &c.a);
                             }
                         }
@@ -5010,7 +5074,7 @@ namespace Shadow {
 
                         if (Shadow::TreeNode("Texts")) {
                             for (size_t i = 0; i < sizeof(text_ids) / sizeof(text_ids[0]); ++i) {
-                                Shadow::Color& c = Shadow::g_Ctx.Style.Colors[text_ids[i]];
+                                Shadow::Color& c = ctx->Style.Colors[text_ids[i]];
                                 Shadow::ColorPicker(text_names_en[i], &c.r, &c.g, &c.b, &c.a);
                             }
                         }
@@ -5018,7 +5082,7 @@ namespace Shadow {
 
                         if (Shadow::TreeNode("Controls & Borders")) {
                             for (size_t i = 0; i < sizeof(btn_ids) / sizeof(btn_ids[0]); ++i) {
-                                Shadow::Color& c = Shadow::g_Ctx.Style.Colors[btn_ids[i]];
+                                Shadow::Color& c = ctx->Style.Colors[btn_ids[i]];
                                 Shadow::ColorPicker(btn_names_en[i], &c.r, &c.g, &c.b, &c.a);
                             }
                         }
@@ -5026,7 +5090,7 @@ namespace Shadow {
 
                         if (Shadow::TreeNode("Color Picker Specific")) {
                             for (size_t i = 0; i < sizeof(cp_ids) / sizeof(cp_ids[0]); ++i) {
-                                Shadow::Color& c = Shadow::g_Ctx.Style.Colors[cp_ids[i]];
+                                Shadow::Color& c = ctx->Style.Colors[cp_ids[i]];
                                 Shadow::ColorPicker(cp_names_en[i], &c.r, &c.g, &c.b, &c.a);
                             }
                         }
@@ -5078,13 +5142,13 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Clipboard")) {
-                        Shadow::InputText("Clipboard Text", g_DemoState.clip_text);
+                        Shadow::InputText("Clipboard Text", demo->clip_text);
                         if (Shadow::Button("Copy to Clipboard")) {
-                            Shadow::SetClipboardText(g_DemoState.clip_text);
+                            Shadow::SetClipboardText(demo->clip_text);
                         }
                         Shadow::SameLine();
                         if (Shadow::Button("Paste from Clipboard")) {
-                            g_DemoState.clip_text = Shadow::GetClipboardText();
+                            demo->clip_text = Shadow::GetClipboardText();
                         }
                         Shadow::HelpMarker("SetClipboardText / GetClipboardText demo.");
                     }
@@ -5150,7 +5214,7 @@ namespace Shadow {
 
                         auto RenderAdaptiveRow = [&](bool is_filled) {
                             float start_x = Shadow::GetCursorScreenPos().x;
-                            float max_x = Shadow::g_Ctx.WindowPos.x + Shadow::g_Ctx.WindowSize.x - Shadow::GetRightMargin();
+                            float max_x = ctx->WindowPos.x + ctx->WindowSize.x - Shadow::GetRightMargin();
                             float cur_x = start_x;
                             float cur_y = Shadow::GetCursorScreenPos().y;
                             float current_row_h = 0.f;
@@ -5216,7 +5280,7 @@ namespace Shadow {
                     if (Shadow::TreeNode("DrawList Texture & PushTexture")) {
                         Shadow::ShadowTexture TitlebarTex = Shadow::LoadTextureFromBuffer(Shadow_Titlebar::Logo, sizeof(Shadow_Titlebar::Logo));
 
-                        Vec2 p = Shadow::g_Ctx.Cursor;
+                        Vec2 p = ctx->Cursor;
                         Shadow::Dummy({ 200.f, 80.f });
 
                         ShadowDrawList* dl = Shadow::GetWindowDrawList();
@@ -5232,10 +5296,10 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Load Texture & Font from File")) {
-                        Shadow::InputText("Texture Path", g_DemoState.tex_path);
-                        Shadow::InputText("Font Path", g_DemoState.font_path);
+                        Shadow::InputText("Texture Path", demo->tex_path);
+                        Shadow::InputText("Font Path", demo->font_path);
                         if (Shadow::Button("Load Texture")) {
-                            Shadow::ShadowTexture tex = Shadow::LoadTextureFromFile(Shadow::ToWString(g_DemoState.tex_path).c_str());
+                            Shadow::ShadowTexture tex = Shadow::LoadTextureFromFile(Shadow::ToWString(demo->tex_path).c_str());
                             if (tex) {
                                 Shadow::Text("Texture loaded!");
                             }
@@ -5245,7 +5309,7 @@ namespace Shadow {
                         }
                         Shadow::SameLine();
                         if (Shadow::Button("Load Font")) {
-                            Shadow::ShadowFont font = Shadow::LoadFontFromFile(Shadow::ToWString(g_DemoState.font_path).c_str());
+                            Shadow::ShadowFont font = Shadow::LoadFontFromFile(Shadow::ToWString(demo->font_path).c_str());
                             if (font) {
                                 Shadow::Text("Font loaded!");
                             }
@@ -5254,8 +5318,8 @@ namespace Shadow {
                             }
                         }
                         if (Shadow::Button("Load Font from Buffer")) {
-                            if (!g_DemoState.font_buffer.empty()) {
-                                Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_DemoState.font_buffer.data(), g_DemoState.font_buffer.size());
+                            if (!demo->font_buffer.empty()) {
+                                Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(demo->font_buffer.data(), demo->font_buffer.size());
                                 if (font) {
                                     Shadow::Text("Font from buffer loaded!");
                                 }
@@ -5265,11 +5329,11 @@ namespace Shadow {
                     Shadow::TreePop();
 
                     if (Shadow::TreeNode("Font, PixelSnap & ID Stack")) {
-                        Shadow::PushFont(Shadow::g_Ctx.DefaultFont, 1.5f);
+                        Shadow::PushFont(ctx->DefaultFont, 1.5f);
                         Shadow::Text("PushFont 1.5x");
                         Shadow::PopFont();
 
-                        Shadow::PushFontNoSDF(Shadow::g_Ctx.DefaultFont, 1.5f);
+                        Shadow::PushFontNoSDF(ctx->DefaultFont, 1.5f);
                         Shadow::Text("PushFontNoSDF 1.5x");
                         Shadow::PopFont();
                         Shadow::HelpMarker("PushFontNoSDF / PopFont demo.");
@@ -5282,7 +5346,7 @@ namespace Shadow {
                         }
 
                         Shadow::Text("Custom HelpMarker Text & Font");
-                        Shadow::HelpMarker("HelpMarker with custom marker text and font.", "[Help]", font_arialbd ? font_arialbd : Shadow::g_Ctx.DefaultFont, 0.75f);
+                        Shadow::HelpMarker("HelpMarker with custom marker text and font.", "[Help]", font_arialbd ? font_arialbd : ctx->DefaultFont, 0.75f);
 
                         Shadow::PushTextPixelSnap(true);
                         Shadow::Text("Pixel snapped text");
@@ -5303,14 +5367,14 @@ namespace Shadow {
                         static int popup_counter = 0;
 
                         if (Shadow::Button("Open Popup")) {
-                            Shadow::SetNextWindowPos({ Shadow::g_Ctx.MousePos.x + 20, Shadow::g_Ctx.MousePos.y + 20 });
-                            Shadow::OpenPopup(Shadow::HashString(g_DemoState.popupName));
+                            Shadow::SetNextWindowPos({ ctx->MousePos.x + 20, ctx->MousePos.y + 20 });
+                            Shadow::OpenPopup(Shadow::HashString(demo->popupName));
                         }
                         Shadow::SameLine();
-                        Shadow::TextColored(Shadow::g_Ctx.Style.Colors[Shadow::GuiCol_TextDisabled],
+                        Shadow::TextColored(ctx->Style.Colors[Shadow::GuiCol_TextDisabled],
                             "(Click to open a popup at mouse position)");
 
-                        bool is_open = Shadow::IsPopupOpen(Shadow::HashString(g_DemoState.popupName));
+                        bool is_open = Shadow::IsPopupOpen(Shadow::HashString(demo->popupName));
                         std::string status_text = std::format("Popup is currently: {}", is_open ? "Open" : "Closed");
 
                         Shadow::Text(status_text);
@@ -5320,7 +5384,7 @@ namespace Shadow {
                             Shadow::CloseCurrentPopup();
                         }
 
-                        if (Shadow::BeginPopup(g_DemoState.popupName, Shadow::ShadowWindowFlags_None)) {
+                        if (Shadow::BeginPopup(demo->popupName, Shadow::ShadowWindowFlags_None)) {
                             Shadow::Text("This is a popup!");
 
                             std::string counter_text = std::format("Counter: {}", popup_counter);
@@ -5389,13 +5453,13 @@ namespace Shadow {
 
                         if (Shadow::TreeNode("ListBox with Color Pickers")) {
                             if (Shadow::BeginListBox("ColorPickerListBox", { 300.f, 180.f })) {
-                                for (int i = 0; i < static_cast<int>(g_DemoState.customColors.size()); i++) {
+                                for (int i = 0; i < static_cast<int>(demo->customColors.size()); i++) {
                                     Shadow::ColorPicker(
                                         std::string("Color ") + std::to_string(i + 1) + "##cp",
-                                        &g_DemoState.customColors[i].r,
-                                        &g_DemoState.customColors[i].g,
-                                        &g_DemoState.customColors[i].b,
-                                        &g_DemoState.customColors[i].a
+                                        &demo->customColors[i].r,
+                                        &demo->customColors[i].g,
+                                        &demo->customColors[i].b,
+                                        &demo->customColors[i].a
                                     );
                                 }
                             }

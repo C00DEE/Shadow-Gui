@@ -2515,11 +2515,13 @@ namespace Shadow {
 
     // 后端函数注册表绑定
     inline void Dumper7_RegisterBackendCallbacks() {
-        Shadow::g_Ctx.TextSizeFn = &Dumper7_MeasureText;
-        Shadow::g_Ctx.LoadTextureFromBufferCallback = &Dumper7_LoadTextureFromBuffer;
-        Shadow::g_Ctx.LoadTextureFromFileCallback = &Dumper7_LoadTextureFromFile;
-        Shadow::g_Ctx.LoadFontFromFileCallback = &Dumper7_LoadFontFromFile;
-        Shadow::g_Ctx.LoadFontFromBufferCallback = &Dumper7_LoadFontFromBuffer;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->TextSizeFn = &Dumper7_MeasureText;
+            ctx->LoadTextureFromBufferCallback = &Dumper7_LoadTextureFromBuffer;
+            ctx->LoadTextureFromFileCallback = &Dumper7_LoadTextureFromFile;
+            ctx->LoadFontFromFileCallback = &Dumper7_LoadFontFromFile;
+            ctx->LoadFontFromBufferCallback = &Dumper7_LoadFontFromBuffer;
+        }
     }
 
     // 静态自动注册器：只要当前单元包含该头文件，便在进入 main/DllMain 阶段完成默认绑定
@@ -2542,10 +2544,15 @@ namespace Shadow {
             s_DeltaTime = 0.0;
         }
 
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) {
+            return;
+        }
+
         // 若默认字体未初始化，自动获取引擎内置的大字体
-        if (!Shadow::g_Ctx.DefaultFont) {
+        if (!ctx->DefaultFont) {
             if (SDK::UEngine::GetEngine()) {
-                Shadow::g_Ctx.DefaultFont = ShadowFont{ SDK::UEngine::GetEngine()->LargeFont };
+                ctx->DefaultFont = ShadowFont{ SDK::UEngine::GetEngine()->LargeFont };
             }
         }
 
@@ -2553,8 +2560,8 @@ namespace Shadow {
         Dumper7_RegisterBackendCallbacks();
 
         // 同步时间与显示尺寸参数
-        Shadow::g_Ctx.RealTimeSeconds = s_RealTimeSeconds;
-        Shadow::g_Ctx.DeltaTime = s_DeltaTime;
+        ctx->RealTimeSeconds = s_RealTimeSeconds;
+        ctx->DeltaTime = s_DeltaTime;
 
         ShadowIO& io = Shadow::GetIO();
         io.DisplaySize = {

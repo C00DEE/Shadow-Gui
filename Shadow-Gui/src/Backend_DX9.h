@@ -540,12 +540,14 @@ namespace Shadow {
     }
 
     inline void DX9_RegisterBackendCallbacks() {
-        Shadow::g_Ctx.TextSizeFn = &DX9_MeasureText;
-        Shadow::g_Ctx.LoadTextureFromBufferCallback = &DX9_LoadTextureFromBuffer;
-        Shadow::g_Ctx.LoadTextureFromFileCallback = &DX9_LoadTextureFromFile;
-        Shadow::g_Ctx.LoadFontFromFileCallback = &DX9_LoadFontFromFile;
-        Shadow::g_Ctx.LoadFontFromBufferCallback = &DX9_LoadFontFromBuffer;
-        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->TextSizeFn = &DX9_MeasureText;
+            ctx->LoadTextureFromBufferCallback = &DX9_LoadTextureFromBuffer;
+            ctx->LoadTextureFromFileCallback = &DX9_LoadTextureFromFile;
+            ctx->LoadFontFromFileCallback = &DX9_LoadFontFromFile;
+            ctx->LoadFontFromBufferCallback = &DX9_LoadFontFromBuffer;
+            ctx->BackendSupportsTextPixelClipping = true;
+        }
     }
 
     // 创建动态资源（VB / IB / 1x1 白纹理）
@@ -632,13 +634,13 @@ namespace Shadow {
         ShadowIO& io = Shadow::GetIO();
         io.BackendRenderer = BackendRenderer::DX9;
 
-        if (!Shadow::g_Ctx.DefaultFont) {
-            Shadow::g_Ctx.DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", DEFAULT_FALLBACK_FONT_SIZE);
+        if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && !ctx->DefaultFont) {
+            ctx->DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", DEFAULT_FALLBACK_FONT_SIZE);
             }
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = DX9_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", DEFAULT_FALLBACK_FONT_SIZE);
             }
         }
     }

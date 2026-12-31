@@ -1113,12 +1113,14 @@ namespace Shadow {
     }
 
     inline void VK_RegisterBackendCallbacks() {
-        Shadow::g_Ctx.TextSizeFn = &VK_MeasureText;
-        Shadow::g_Ctx.LoadTextureFromBufferCallback = &VK_LoadTextureFromBuffer;
-        Shadow::g_Ctx.LoadTextureFromFileCallback = &VK_LoadTextureFromFile;
-        Shadow::g_Ctx.LoadFontFromFileCallback = &VK_LoadFontFromFile;
-        Shadow::g_Ctx.LoadFontFromBufferCallback = &VK_LoadFontFromBuffer;
-        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->TextSizeFn = &VK_MeasureText;
+            ctx->LoadTextureFromBufferCallback = &VK_LoadTextureFromBuffer;
+            ctx->LoadTextureFromFileCallback = &VK_LoadTextureFromFile;
+            ctx->LoadFontFromFileCallback = &VK_LoadFontFromFile;
+            ctx->LoadFontFromBufferCallback = &VK_LoadFontFromBuffer;
+            ctx->BackendSupportsTextPixelClipping = true;
+        }
     }
 
     inline bool VK_CreateGraphicsPipeline(VkRenderPass renderPass, VkFormat swapchainFormat) {
@@ -1651,7 +1653,9 @@ namespace Shadow {
         g_VK_FontPool.clear();
         g_VK_FileFontCache.clear();
         g_VK_BufferFontCache.clear();
-        Shadow::g_Ctx.DefaultFont = ShadowFont{};
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->DefaultFont = ShadowFont{};
+        }
         g_VK_Device = VK_NULL_HANDLE;
         g_VK_PhysicalDevice = VK_NULL_HANDLE;
         g_VK_Instance = VK_NULL_HANDLE;
@@ -1671,13 +1675,13 @@ namespace Shadow {
         ShadowIO& io = Shadow::GetIO();
         io.BackendRenderer = BackendRenderer::Vulkan;
 
-        if (!Shadow::g_Ctx.DefaultFont) {
-            Shadow::g_Ctx.DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", VK_DEFAULT_FALLBACK_FONT_SIZE);
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", VK_DEFAULT_FALLBACK_FONT_SIZE);
+        if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && !ctx->DefaultFont) {
+            ctx->DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", VK_DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", VK_DEFAULT_FALLBACK_FONT_SIZE);
             }
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", VK_DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = VK_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", VK_DEFAULT_FALLBACK_FONT_SIZE);
             }
         }
     }

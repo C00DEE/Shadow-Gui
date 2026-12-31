@@ -593,12 +593,14 @@ namespace Shadow {
     }
 
     inline void DX11_RegisterBackendCallbacks() {
-        Shadow::g_Ctx.TextSizeFn = &DX11_MeasureText;
-        Shadow::g_Ctx.LoadTextureFromBufferCallback = &DX11_LoadTextureFromBuffer;
-        Shadow::g_Ctx.LoadTextureFromFileCallback = &DX11_LoadTextureFromFile;
-        Shadow::g_Ctx.LoadFontFromFileCallback = &DX11_LoadFontFromFile;
-        Shadow::g_Ctx.LoadFontFromBufferCallback = &DX11_LoadFontFromBuffer;
-        Shadow::g_Ctx.BackendSupportsTextPixelClipping = true;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->TextSizeFn = &DX11_MeasureText;
+            ctx->LoadTextureFromBufferCallback = &DX11_LoadTextureFromBuffer;
+            ctx->LoadTextureFromFileCallback = &DX11_LoadTextureFromFile;
+            ctx->LoadFontFromFileCallback = &DX11_LoadFontFromFile;
+            ctx->LoadFontFromBufferCallback = &DX11_LoadFontFromBuffer;
+            ctx->BackendSupportsTextPixelClipping = true;
+        }
     }
 
     inline bool DX11_CreateDeviceObjects() {
@@ -835,13 +837,13 @@ namespace Shadow {
         ShadowIO& io = Shadow::GetIO();
         io.BackendRenderer = BackendRenderer::DX11;
 
-        if (!Shadow::g_Ctx.DefaultFont) {
-            Shadow::g_Ctx.DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", DEFAULT_FALLBACK_FONT_SIZE);
+        if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && !ctx->DefaultFont) {
+            ctx->DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\msyh.ttc", DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\simhei.ttf", DEFAULT_FALLBACK_FONT_SIZE);
             }
-            if (!Shadow::g_Ctx.DefaultFont) {
-                Shadow::g_Ctx.DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", DEFAULT_FALLBACK_FONT_SIZE);
+            if (!ctx->DefaultFont) {
+                ctx->DefaultFont = DX11_LoadFontFromFile(L"C:\\Windows\\Fonts\\arial.ttf", DEFAULT_FALLBACK_FONT_SIZE);
             }
         }
     }

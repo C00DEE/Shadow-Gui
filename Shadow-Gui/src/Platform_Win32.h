@@ -21,6 +21,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "Shadow.h"
@@ -61,6 +62,10 @@ namespace Shadow {
     inline LARGE_INTEGER g_Win32_PerfFrequency = { 0 };
     inline LARGE_INTEGER g_Win32_PerfCounter = { 0 };
     inline ShadowMouseCursor g_Win32_LastMouseCursor = ShadowMouseCursor_COUNT;
+    inline LARGE_INTEGER g_Win32_StartPerfCounter = { 0 };
+    inline std::unordered_map<const GuiContext*, LARGE_INTEGER> g_Win32_ContextPerfCounters;
+    inline const GuiContext* g_Win32_ImeOwnerCtx = nullptr;
+    inline const GuiContext* g_Win32_CursorOwnerCtx = nullptr;
 
     // IME 平台状态
     inline std::atomic<bool> g_Win32_ImeWantActive{ false };
@@ -313,8 +318,10 @@ namespace Shadow {
     }
 
     inline void Win32_RegisterPlatformCallbacks() {
-        Shadow::g_Ctx.SetClipboardTextCallback = &Win32_SetClipboardText;
-        Shadow::g_Ctx.GetClipboardTextCallback = &Win32_GetClipboardText;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            ctx->SetClipboardTextCallback = &Win32_SetClipboardText;
+            ctx->GetClipboardTextCallback = &Win32_GetClipboardText;
+        }
     }
 
     struct ScopedWin32CursorBypass {
@@ -887,6 +894,12 @@ namespace Shadow {
         ::QueryPerformanceFrequency(&g_Win32_PerfFrequency);
         ::QueryPerformanceCounter(&g_Win32_PerfCounter);
         g_Win32_Time = 0.0;
+
+        g_Win32_StartPerfCounter = g_Win32_PerfCounter;
+        g_Win32_ContextPerfCounters.clear();
+        g_Win32_ImeOwnerCtx = nullptr;
+        g_Win32_CursorOwnerCtx = nullptr;
+
         g_Win32_LastMouseCursor = ShadowMouseCursor_COUNT;
         g_Win32_HasSavedWindowThreadState = false;
         g_Win32_HasSavedClipState = false;
@@ -953,12 +966,17 @@ namespace Shadow {
         g_Win32_ImeLastAppliedLineHeight = WIN32_IME_POS_UNSET;
         g_Win32_AnsiLeadByte = 0;
 
-        if (Shadow::g_Ctx.SetClipboardTextCallback == &Win32_SetClipboardText) {
-            Shadow::g_Ctx.SetClipboardTextCallback = nullptr;
+        if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+            if (ctx->SetClipboardTextCallback == &Win32_SetClipboardText) {
+                ctx->SetClipboardTextCallback = nullptr;
+            }
+            if (ctx->GetClipboardTextCallback == &Win32_GetClipboardText) {
+                ctx->GetClipboardTextCallback = nullptr;
+            }
         }
-        if (Shadow::g_Ctx.GetClipboardTextCallback == &Win32_GetClipboardText) {
-            Shadow::g_Ctx.GetClipboardTextCallback = nullptr;
-        }
+        g_Win32_ContextPerfCounters.clear();
+        g_Win32_ImeOwnerCtx = nullptr;
+        g_Win32_CursorOwnerCtx = nullptr;
 
         ShadowIO& io = Shadow::GetIO();
         io.BackendPlatform = BackendPlatform::None;
@@ -973,15 +991,30 @@ namespace Shadow {
     }
 
     inline void Win32_NewFrame() {
+        GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx) {
+            return;
+        }
+
         Win32_RegisterPlatformCallbacks();
 
         double dt = 0.0;
         if (g_Win32_PerfFrequency.QuadPart > 0) {
             LARGE_INTEGER currentCounter;
             ::QueryPerformanceCounter(&currentCounter);
-            dt = static_cast<double>(currentCounter.QuadPart - g_Win32_PerfCounter.QuadPart) / static_cast<double>(g_Win32_PerfFrequency.QuadPart);
+            const double freq = static_cast<double>(g_Win32_PerfFrequency.QuadPart);
+            g_Win32_Time = static_cast<double>(currentCounter.QuadPart - g_Win32_StartPerfCounter.QuadPart) / freq;
+
+            auto it = g_Win32_ContextPerfCounters.find(ctx);
+            if (it == g_Win32_ContextPerfCounters.end() || ctx->FrameCount == 0) {
+                g_Win32_ContextPerfCounters[ctx] = currentCounter;
+                dt = 0.0;
+            }
+            else {
+                dt = static_cast<double>(currentCounter.QuadPart - it->second.QuadPart) / freq;
+                it->second = currentCounter;
+            }
             g_Win32_PerfCounter = currentCounter;
-            g_Win32_Time += dt;
         }
 
         RECT rect{ 0, 0, 0, 0 };
@@ -989,46 +1022,61 @@ namespace Shadow {
             ::GetClientRect(g_Win32_Hwnd, &rect);
         }
 
-        ShadowIO& io = Shadow::GetIO();
+        ShadowIO& io = ctx->IO;
         io.DisplaySize = { static_cast<float>(rect.right - rect.left), static_cast<float>(rect.bottom - rect.top) };
         io.DeltaTime = static_cast<float>(dt);
         io.BackendPlatform = BackendPlatform::Win32;
         io.PlatformHandle = g_Win32_Hwnd;
 
-        Shadow::g_Ctx.RealTimeSeconds = g_Win32_Time;
-        Shadow::g_Ctx.DeltaTime = dt;
+        ctx->RealTimeSeconds = g_Win32_Time;
+        ctx->DeltaTime = dt;
 
         Win32_UpdateMouseData();
 
-        const Shadow::PlatformImeData& imeData = Shadow::g_Ctx.ImeData;
-        const bool wantIme = imeData.WantVisible && (Shadow::g_Ctx.ActiveInputId != 0);
-        const LONG imePosX = static_cast<LONG>(imeData.InputPos.x);
-        const LONG imePosY = static_cast<LONG>(imeData.InputPos.y);
-        const LONG imeLineH = static_cast<LONG>(imeData.InputLineHeight);
+        const Shadow::PlatformImeData& imeData = ctx->ImeData;
+        const bool wantIme = imeData.WantVisible && (ctx->ActiveInputId != 0);
+        if (wantIme) {
+            g_Win32_ImeOwnerCtx = ctx;
+        }
+        else if (g_Win32_ImeOwnerCtx == ctx) {
+            g_Win32_ImeOwnerCtx = nullptr;
+        }
 
-        const bool prevWantIme = g_Win32_ImeWantActive.exchange(wantIme, std::memory_order_acq_rel);
-        const LONG prevPosX = g_Win32_ImePosX.exchange(imePosX, std::memory_order_acq_rel);
-        const LONG prevPosY = g_Win32_ImePosY.exchange(imePosY, std::memory_order_acq_rel);
-        const LONG prevLineH = g_Win32_ImeLineHeight.exchange(imeLineH, std::memory_order_acq_rel);
+        if (wantIme || g_Win32_ImeOwnerCtx == nullptr) {
+            const LONG imePosX = static_cast<LONG>(imeData.InputPos.x);
+            const LONG imePosY = static_cast<LONG>(imeData.InputPos.y);
+            const LONG imeLineH = static_cast<LONG>(imeData.InputLineHeight);
 
-        const bool imeStateChanged = (wantIme != prevWantIme);
-        const bool imePosChanged = wantIme && (imePosX != prevPosX || imePosY != prevPosY || imeLineH != prevLineH);
+            const bool prevWantIme = g_Win32_ImeWantActive.exchange(wantIme, std::memory_order_acq_rel);
+            const LONG prevPosX = g_Win32_ImePosX.exchange(imePosX, std::memory_order_acq_rel);
+            const LONG prevPosY = g_Win32_ImePosY.exchange(imePosY, std::memory_order_acq_rel);
+            const LONG prevLineH = g_Win32_ImeLineHeight.exchange(imeLineH, std::memory_order_acq_rel);
 
-        if (imeStateChanged || imePosChanged) {
-            g_Win32_ImeNeedUpdateOnWindowThread.store(true, std::memory_order_release);
-            if (!g_Win32_Hwnd || Win32_IsWindowThread()) {
-                Win32_UpdateImeOnWindowThread();
-            }
-            else if (imeStateChanged && ::IsWindow(g_Win32_Hwnd)) {
-                ::PostMessageW(g_Win32_Hwnd, WM_NULL, 0, 0);
+            const bool imeStateChanged = (wantIme != prevWantIme);
+            const bool imePosChanged = wantIme && (imePosX != prevPosX || imePosY != prevPosY || imeLineH != prevLineH);
+
+            if (imeStateChanged || imePosChanged) {
+                g_Win32_ImeNeedUpdateOnWindowThread.store(true, std::memory_order_release);
+                if (!g_Win32_Hwnd || Win32_IsWindowThread()) {
+                    Win32_UpdateImeOnWindowThread();
+                }
+                else if (imeStateChanged && ::IsWindow(g_Win32_Hwnd)) {
+                    ::PostMessageW(g_Win32_Hwnd, WM_NULL, 0, 0);
+                }
             }
         }
 
         if (io.ConfigFlags & ShadowConfigFlags_NoMouseCursorChange) {
-            g_Win32_LastMouseCursor = ShadowMouseCursor_COUNT;
-            Win32_SetCursorOverrideEnabled(false);
+            if (g_Win32_CursorOwnerCtx == ctx) {
+                g_Win32_CursorOwnerCtx = nullptr;
+            }
+            if (g_Win32_CursorOwnerCtx == nullptr) {
+                g_Win32_LastMouseCursor = ShadowMouseCursor_COUNT;
+                Win32_SetCursorOverrideEnabled(false);
+            }
         }
         else {
+            g_Win32_CursorOwnerCtx = ctx;
             Win32_SetCursorOverrideEnabled(true);
 
             ShadowMouseCursor mouseCursor = io.MouseDrawCursor ? ShadowMouseCursor_None : Shadow::GetMouseCursor();
@@ -1133,7 +1181,9 @@ namespace Shadow {
         }
         case WM_INPUTLANGCHANGE:
             g_Win32_AnsiLeadByte = 0;
-            Shadow::g_Ctx.InputPendingSurrogate = 0;
+            if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+                ctx->InputPendingSurrogate = 0;
+            }
             break;
         case WM_SETFOCUS:
             if (g_Win32_ImeWantActive.load(std::memory_order_acquire) && g_Win32_Hwnd && ::IsWindow(g_Win32_Hwnd)) {
@@ -1157,7 +1207,9 @@ namespace Shadow {
         case WM_KILLFOCUS:
             g_Win32_ImeComposing = false;
             g_Win32_AnsiLeadByte = 0;
-            Shadow::g_Ctx.InputPendingSurrogate = 0;
+            if (GuiContext* ctx = Shadow::GetCurrentContext()) {
+                ctx->InputPendingSurrogate = 0;
+            }
             break;
         case WM_CHAR: {
             // 放行可打印字符，供 Slider 和 InputText 直接录入
@@ -1206,7 +1258,7 @@ namespace Shadow {
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
             if (wParam == VK_PROCESSKEY || g_Win32_ImeComposing) {
-                if (Shadow::g_Ctx.ActiveInputId != 0) return 0;
+                if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && ctx->ActiveInputId != 0) return 0;
                 break;
             }
             ShadowKey key = Win32_VirtualKeyToShadowKey(wParam, lParam);
@@ -1216,7 +1268,7 @@ namespace Shadow {
                     if (Shadow::AddKeyEvent(key, true, isRepeat)) return 0;
                 }
             }
-            if (Shadow::g_Ctx.ActiveInputId != 0) return 0;
+            if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && ctx->ActiveInputId != 0) return 0;
             break;
         }
         case WM_KEYUP:
@@ -1227,7 +1279,7 @@ namespace Shadow {
                     Shadow::AddKeyEvent(key, false);
                 }
             }
-            if (Shadow::g_Ctx.ActiveInputId != 0) return 0;
+            if (GuiContext* ctx = Shadow::GetCurrentContext(); ctx && ctx->ActiveInputId != 0) return 0;
             break;
         }
         case WM_SETCURSOR:
