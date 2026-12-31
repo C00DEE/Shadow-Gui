@@ -10,6 +10,7 @@
 #include "../../src/Platform_Win32_MinHook.h"
 #include "../../src/Backend_Dumper7.h"
 #include "../../src/Shadow_Demo.h"
+#include "../../src/Shadow_Test.h"
 // #include "../../examples/legacy/Example.h"
 #include "../../examples/legacy/Example_Nav.h"
 #include "../../misc/fonts/CangErShuYuanTi_W03.h"
@@ -78,25 +79,8 @@ namespace Hook {
     }
 
     void RenderSecondaryContextUI(Shadow::ShadowFont font) {
-        static bool s_EnableOverlay = true;
-        static float s_Opacity = 0.85f;
-        static int s_PresetIndex = 0;
-        static std::string s_LabelText = "Context #2";
-        static const std::vector<std::string> s_Presets = { "Amethyst", "Balanced", "Minimal" };
-
         Shadow::PushFont(font);
-        Shadow::SetNextWindowPos({ 660.f, 100.f }, Shadow::ShadowCond_Once);
-        Shadow::SetNextWindowSize({ 340.f, 260.f }, Shadow::ShadowCond_Once);
-        if (Shadow::Begin("Secondary Context (F2)##Ctx2")) {
-            Shadow::Text("Independent Dumper7 Context");
-            Shadow::TextColored({ 0.7f, 0.55f, 1.0f, 1.0f }, std::format("Context: 0x{:X}", reinterpret_cast<uintptr_t>(Shadow::GetCurrentContext())));
-            Shadow::Separator();
-            Shadow::Checkbox("Enable Feature", &s_EnableOverlay);
-            Shadow::Slider("Intensity", &s_Opacity, 0.0f, 1.0f, 0.01f);
-            Shadow::Combo("Preset", &s_PresetIndex, s_Presets);
-            Shadow::InputText("Tag", s_LabelText);
-        }
-        Shadow::End();
+        Shadow::ShowDemoWindow();
         Shadow::PopFont();
     }
 
@@ -335,7 +319,8 @@ namespace Hook {
 
             Shadow::PushFont(font);
             // Shadow::PushTextPixelSnap();
-            Shadow::ShowDemoWindow();
+            // Shadow::ShowDemoWindow();
+            Shadow_Test::ShowTestWindow();
             // Shadow::PopTextPixelSnap();
             Shadow::PopFont();
 
