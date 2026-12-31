@@ -1285,18 +1285,41 @@ namespace Shadow_Test {
             const auto& win = it->second;
             const auto& cmds = win.DrawList.CmdBuffer;
             SHADOW_TEST_CHECK(r, win.Size.x > 150.f);
-            SHADOW_TEST_CHECK(r, cmds.size() >= 2);
-            if (cmds.size() >= 2) {
-                SHADOW_TEST_CHECK_NEAR(r, cmds[0].size.x, win.Size.x, 0.1f);
-                SHADOW_TEST_CHECK_NEAR(r, cmds[1].size.x, win.Size.x - sb.Ctx->Style.PopupFillInset, 0.1f);
+            const bool splitBorder = (sb.Ctx->Style.PopupRounding <= 0.0f);
+            if (splitBorder) {
+                SHADOW_TEST_CHECK(r, cmds.size() >= 5);
+                if (cmds.size() >= 5) {
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[0].size.x, win.Size.x + 1.0f, 0.1f);
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[1].size.x, win.Size.x + 1.0f, 0.1f);
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[2].size.y, std::max(0.0f, win.Size.y - 1.0f), 0.1f);
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[3].size.y, std::max(0.0f, win.Size.y - 1.0f), 0.1f);
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[4].size.x, win.Size.x - sb.Ctx->Style.PopupFillInset, 0.1f);
+                }
             }
+            else {
+                SHADOW_TEST_CHECK(r, cmds.size() >= 2);
+                if (cmds.size() >= 2) {
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[0].size.x, win.Size.x, 0.1f);
+                    SHADOW_TEST_CHECK_NEAR(r, cmds[1].size.x, win.Size.x - sb.Ctx->Style.PopupFillInset, 0.1f);
+                }
+            }
+            bool labelFull = false;
             bool shortcutAligned = false;
+            bool clipBackpatched = true;
             for (const auto& cmd : cmds) {
+                if (cmd.clippingEnabled && cmd.clipMax.x > win.Pos.x + win.Size.x + 1.f) {
+                    clipBackpatched = false;
+                }
+                if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "Very Long Menu Label Here") {
+                    labelFull = true;
+                }
                 if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text == "Ctrl+Shift+S") {
                     shortcutAligned = (cmd.pos.x > win.Pos.x + win.Size.x * 0.5f) && (cmd.pos.x + cmd.size.x <= win.Pos.x + win.Size.x + 1.f);
                 }
             }
+            SHADOW_TEST_CHECK(r, labelFull);
             SHADOW_TEST_CHECK(r, shortcutAligned);
+            SHADOW_TEST_CHECK(r, clipBackpatched);
         }
     }
 

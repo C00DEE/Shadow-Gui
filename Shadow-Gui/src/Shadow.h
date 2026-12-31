@@ -143,6 +143,9 @@ namespace Shadow {
     constexpr float DEFAULT_GRAB_ROUNDING = 0.0f;
     constexpr float DEFAULT_TAB_ROUNDING = 0.0f;
 
+    // 自动尺寸弹窗布局阶段的临时裁剪右/下边界，防止首帧或内容扩张时文本与控件被提前裁剪/丢弃
+    constexpr float POPUP_AUTO_SIZE_CLIP_MAX = 1e9f;
+
     enum class BackendRenderer {
         None = 0,
         Dumper7,
@@ -866,13 +869,21 @@ namespace Shadow {
         bool IsResizing = false;
         bool IsDraggingScrollbar = false;
 
+        Vec2 LastItemMin = { 0.f, 0.f };
+        Vec2 LastItemMax = { 0.f, 0.f };
+        size_t LastItemId = 0;
+        bool LastItemDisabled = false;
+        bool LastItemClicked[ShadowMouseButton_COUNT] = { false };
+
         bool Closed;
 
         // 消除1帧闪烁：记录当前弹窗背景绘制指令的索引以及初始裁剪框
         size_t BgBorderCmdIdx;
+        size_t BgBorderCmdCount = 0;
         size_t BgFilledCmdIdx;
         Vec2 PopupOldClipMax;
         float PopupMaxX;
+        size_t ListBoxDepth = 0;
         std::vector<PopupRightAlignCmd> RightAlignCmds;
 
         float LineStartY;
@@ -930,6 +941,19 @@ namespace Shadow {
         int* hotkey;
         HotkeyMode* mode;
         bool* is_active;
+    };
+
+    struct SliderInputWidthKey {
+        float MinVal = 0.f;
+        float MaxVal = 0.f;
+        int Precision = 0;
+        ShadowFont Font{};
+        float FontScale = 1.0f;
+        bool NoSDF = false;
+        float FramePaddingX = 0.f;
+        float ExtraWidth = 0.f;
+
+        bool operator==(const SliderInputWidthKey& other) const noexcept = default;
     };
 
     struct GuiContext {
@@ -4403,6 +4427,12 @@ namespace Shadow {
         return IsPopupOpen(GetID(name));
     }
 
+    inline bool IsInDirectAutoSizingPopup() noexcept {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx && ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()
+            && ctx->ListBoxStateStack.size() == ctx->PopupStack.back().ListBoxDepth;
+    }
+
     inline void CloseCurrentPopup() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
@@ -4410,13 +4440,15 @@ namespace Shadow {
         if (ctx->ActivePopups.empty())
             return;
 
-        // 如果当前处于弹窗上下文，标记栈顶备份为已关闭
-        if (ctx->InPopup && !ctx->PopupStack.empty()) {
-            auto& backup = ctx->PopupStack.back();
-            backup.Closed = true;
+        const size_t closingId = ctx->ActivePopups.back();
+
+        // 仅当被关闭的弹窗正是当前正在绘制的栈顶弹窗时，才标记备份为已关闭
+        if (ctx->InPopup && !ctx->PopupStack.empty() && ctx->PopupStack.back().Id == closingId) {
+            ctx->PopupStack.back().Closed = true;
         }
 
         ctx->ActivePopups.pop_back();
+
         if (ctx->ActivePopups.empty()) {
             ResetMenuBarState();
         }
@@ -4450,7 +4482,7 @@ namespace Shadow {
         if (!ctx) return;
 
         ctx->LastItemMaxX = max.x;
-        if (updatePopupMaxX && ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+        if (updatePopupMaxX && IsInDirectAutoSizingPopup()) {
             ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, max.x);
         }
         if (!ctx->SameLineActive) {
@@ -5316,6 +5348,8 @@ namespace Shadow {
             PopupBackupState& dummy = ctx->PopupStack.PushSlot();
             dummy.Id = 0;
             dummy.Closed = false;
+            dummy.BgBorderCmdCount = 0;
+            dummy.ListBoxDepth = 0;
             dummy.ClipStack.clear();
             dummy.RightAlignCmds.clear();
             return false;
@@ -5329,6 +5363,11 @@ namespace Shadow {
         backup.ContentStartY = ctx->ContentStartY;
         backup.ScrollY = ctx->ScrollY;
         backup.LastItemMaxX = ctx->LastItemMaxX;
+        backup.LastItemMin = ctx->LastItemMin;
+        backup.LastItemMax = ctx->LastItemMax;
+        backup.LastItemId = ctx->LastItemId;
+        backup.LastItemDisabled = ctx->LastItemDisabled;
+        std::memcpy(backup.LastItemClicked, ctx->LastItemClicked, sizeof(ctx->LastItemClicked));
         backup.IsScrollApplied = ctx->IsScrollApplied;
         backup.CurrentWindowFlags = ctx->CurrentWindowFlags;
         backup.CurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
@@ -5344,9 +5383,11 @@ namespace Shadow {
         backup.IsDraggingScrollbar = ctx->IsDraggingScrollbar;
         backup.Closed = false;
         backup.BgBorderCmdIdx = 0;
+        backup.BgBorderCmdCount = 0;
         backup.BgFilledCmdIdx = 0;
         backup.PopupOldClipMax = { 0.f, 0.f };
         backup.PopupMaxX = 0.f;
+        backup.ListBoxDepth = ctx->ListBoxStateStack.size();
         backup.RightAlignCmds.clear();
         backup.LineStartY = ctx->LineStartY;
         backup.LineMaxY = ctx->LineMaxY;
@@ -5414,6 +5455,10 @@ namespace Shadow {
 
         bool isTopmostPopup = !ctx->ActivePopups.empty() && ctx->ActivePopups.back() == id;
 
+        if (hoveringWholeWindow && ctx->MouseClicked) {
+            ctx->ActiveInputId = 0;
+        }
+
         if (!noMove && !ctx->IsDragging && hoveringWholeWindow && ctx->MouseClicked && !isOtherDragging && isTopmostPopup) {
             ctx->IsDragging = true;
             ctx->DragOffset.x = ctx->MousePos.x - ctx->WindowPos.x;
@@ -5433,15 +5478,19 @@ namespace Shadow {
         ctx->LastItemMax = { 0.f, 0.f };
         ctx->LastItemId = 0;
         ctx->LastItemDisabled = false;
+        std::memset(ctx->LastItemClicked, 0, sizeof(ctx->LastItemClicked));
 
         ctx->ClippingEnabled = false;
         ctx->ClipStack.clear();
 
         ShadowDrawList* drawList = GetWindowDrawList();
+        // 保证占位边框尺寸 >= 2，使 AddRect 稳定输出 1 条圆角指令或 4 条无圆角边指令
+        const Vec2 borderPlaceholderSize = { std::max(ctx->WindowSize.x, 2.0f), std::max(ctx->WindowSize.y, 2.0f) };
         ctx->PopupStack.back().BgBorderCmdIdx = drawList->GetCmdBuffer().size();
-        drawList->AddRect(ctx->WindowPos, ctx->WindowSize, GetColor(GuiCol_PopupBorder), 1.0f, ctx->Style.PopupRounding);
+        drawList->AddRect(ctx->WindowPos, borderPlaceholderSize, GetColor(GuiCol_PopupBorder), 1.0f, ctx->Style.PopupRounding);
+        ctx->PopupStack.back().BgBorderCmdCount = drawList->GetCmdBuffer().size() - ctx->PopupStack.back().BgBorderCmdIdx;
         ctx->PopupStack.back().BgFilledCmdIdx = drawList->GetCmdBuffer().size();
-        drawList->AddRectFilled({ ctx->WindowPos.x + ctx->Style.PopupBorderInset, ctx->WindowPos.y + ctx->Style.PopupBorderInset }, { ctx->WindowSize.x - ctx->Style.PopupFillInset, ctx->WindowSize.y - ctx->Style.PopupFillInset }, GetColor(GuiCol_PopupBg), ctx->Style.PopupRounding);
+        drawList->AddRectFilled({ ctx->WindowPos.x + ctx->Style.PopupBorderInset, ctx->WindowPos.y + ctx->Style.PopupBorderInset }, { std::max(0.0f, ctx->WindowSize.x - ctx->Style.PopupFillInset), std::max(0.0f, ctx->WindowSize.y - ctx->Style.PopupFillInset) }, GetColor(GuiCol_PopupBg), ctx->Style.PopupRounding);
 
         ctx->IndentX = 0.f;
         ctx->Cursor = { ctx->WindowPos.x + padX, ctx->WindowPos.y + padY };
@@ -5453,7 +5502,7 @@ namespace Shadow {
         ctx->ScrollY = 0.f;
         ctx->IsScrollApplied = false;
 
-        ctx->PopupStack.back().PopupOldClipMax = { ctx->WindowPos.x + ctx->WindowSize.x - safePad, ctx->WindowPos.y + ctx->WindowSize.y - safePad };
+        ctx->PopupStack.back().PopupOldClipMax = { POPUP_AUTO_SIZE_CLIP_MAX, POPUP_AUTO_SIZE_CLIP_MAX };
         PushClipRect({ ctx->WindowPos.x + safePad, ctx->WindowPos.y + safePad }, ctx->PopupStack.back().PopupOldClipMax);
 
         return true;
@@ -5484,22 +5533,32 @@ namespace Shadow {
 
             // 追溯修复首帧弹窗闪烁问题 (更新已发射的背景命令与子裁剪区域)
             auto& cmds = win.DrawList.GetCmdBuffer();
-            if (backup.BgBorderCmdIdx < cmds.size()) {
+            if (backup.BgBorderCmdCount == 1 && backup.BgBorderCmdIdx < cmds.size()) {
                 cmds[backup.BgBorderCmdIdx].size = win.Size;
             }
+            else if (backup.BgBorderCmdCount == 4 && backup.BgBorderCmdIdx + 3 < cmds.size()) {
+                const float thickness = 1.0f;
+                const float halfThick = thickness * 0.5f;
+                const float topBottomWidth = win.Size.x + thickness;
+                const float sideHeight = std::max(0.0f, win.Size.y - thickness);
+
+                cmds[backup.BgBorderCmdIdx + 0].pos = { ctx->WindowPos.x - halfThick, ctx->WindowPos.y - halfThick };
+                cmds[backup.BgBorderCmdIdx + 0].size = { topBottomWidth, thickness };
+
+                cmds[backup.BgBorderCmdIdx + 1].pos = { ctx->WindowPos.x - halfThick, ctx->WindowPos.y + win.Size.y - halfThick };
+                cmds[backup.BgBorderCmdIdx + 1].size = { topBottomWidth, thickness };
+
+                cmds[backup.BgBorderCmdIdx + 2].pos = { ctx->WindowPos.x - halfThick, ctx->WindowPos.y + halfThick };
+                cmds[backup.BgBorderCmdIdx + 2].size = { thickness, sideHeight };
+
+                cmds[backup.BgBorderCmdIdx + 3].pos = { ctx->WindowPos.x + win.Size.x - halfThick, ctx->WindowPos.y + halfThick };
+                cmds[backup.BgBorderCmdIdx + 3].size = { thickness, sideHeight };
+            }
             if (backup.BgFilledCmdIdx < cmds.size()) {
-                cmds[backup.BgFilledCmdIdx].size = { win.Size.x - ctx->Style.PopupFillInset, win.Size.y - ctx->Style.PopupFillInset };
+                cmds[backup.BgFilledCmdIdx].size = { std::max(0.0f, win.Size.x - ctx->Style.PopupFillInset), std::max(0.0f, win.Size.y - ctx->Style.PopupFillInset) };
             }
 
-            Vec2 trueClipMax = { ctx->WindowPos.x + win.Size.x - backup.PopupSafePad, ctx->WindowPos.y + win.Size.y - backup.PopupSafePad };
-            for (size_t i = backup.BgBorderCmdIdx; i < cmds.size(); ++i) {
-                if (cmds[i].clippingEnabled &&
-                    std::abs(cmds[i].clipMax.x - backup.PopupOldClipMax.x) < 0.1f &&
-                    std::abs(cmds[i].clipMax.y - backup.PopupOldClipMax.y) < 0.1f) {
-                    cmds[i].clipMax = trueClipMax;
-                }
-            }
-
+            // 先执行右对齐修正，保证后续按最终坐标回填裁剪框与 CPU 文本裁剪时索引与位置一致
             for (const auto& raCmd : backup.RightAlignCmds) {
                 if (raCmd.CmdIndex < cmds.size()) {
                     float itemDx = (ctx->WindowPos.x + win.Size.x - raCmd.RightInset) - raCmd.CurrentRightX;
@@ -5519,6 +5578,48 @@ namespace Shadow {
                 }
             }
 
+            Vec2 trueClipMax = {
+                std::max(ctx->WindowPos.x + backup.PopupSafePad, ctx->WindowPos.x + win.Size.x - backup.PopupSafePad),
+                std::max(ctx->WindowPos.y + backup.PopupSafePad, ctx->WindowPos.y + win.Size.y - backup.PopupSafePad)
+            };
+            size_t writeIdx = backup.BgBorderCmdIdx;
+            for (size_t i = backup.BgBorderCmdIdx; i < cmds.size(); ++i) {
+                auto& cmd = cmds[i];
+                bool clipPatched = false;
+                if (cmd.clippingEnabled) {
+                    if (std::abs(cmd.clipMax.x - backup.PopupOldClipMax.x) < 0.1f) {
+                        cmd.clipMax.x = trueClipMax.x;
+                        clipPatched = true;
+                    }
+                    if (std::abs(cmd.clipMax.y - backup.PopupOldClipMax.y) < 0.1f) {
+                        cmd.clipMax.y = trueClipMax.y;
+                        clipPatched = true;
+                    }
+                }
+                if (clipPatched && !ctx->BackendSupportsTextPixelClipping && cmd.type == ShadowDrawCmdType::Text) {
+                    ctx->ClippingEnabled = cmd.clippingEnabled;
+                    ctx->ClipMin = cmd.clipMin;
+                    ctx->ClipMax = cmd.clipMax;
+                    Vec2 clippedPos = cmd.pos;
+                    Vec2 clippedSize = cmd.size;
+                    bool shouldDraw = true;
+                    std::string clippedText = ClipTextStringEx(cmd.text, cmd.pos, clippedPos, shouldDraw, cmd.font, cmd.fontScale, cmd.noSDF, &clippedSize);
+                    if (!shouldDraw || clippedText.empty()) {
+                        continue;
+                    }
+                    cmd.pos = clippedPos;
+                    cmd.size = clippedSize;
+                    cmd.text = std::move(clippedText);
+                }
+                if (writeIdx != i) {
+                    cmds[writeIdx] = std::move(cmd);
+                }
+                ++writeIdx;
+            }
+            if (writeIdx < cmds.size()) {
+                cmds.resize(writeIdx);
+            }
+
             win.IsDragging = ctx->IsDragging;
             win.DragOffset = ctx->DragOffset;
         }
@@ -5530,6 +5631,11 @@ namespace Shadow {
         ctx->ContentStartY = backup.ContentStartY;
         ctx->ScrollY = backup.ScrollY;
         ctx->LastItemMaxX = backup.LastItemMaxX;
+        ctx->LastItemMin = backup.LastItemMin;
+        ctx->LastItemMax = backup.LastItemMax;
+        ctx->LastItemId = backup.LastItemId;
+        ctx->LastItemDisabled = backup.LastItemDisabled;
+        std::memcpy(ctx->LastItemClicked, backup.LastItemClicked, sizeof(ctx->LastItemClicked));
         ctx->IsScrollApplied = backup.IsScrollApplied;
         ctx->CurrentWindowFlags = backup.CurrentWindowFlags;
         ctx->CurrentScrollbarWidth = backup.CurrentScrollbarWidth;
@@ -5897,7 +6003,7 @@ namespace Shadow {
         Color bgColor = is_open ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Transparent));
 
         if (bgColor.a > 0.0f) {
-            if (!in_menubar && ctx->InPopup && !ctx->PopupStack.empty()) {
+            if (!in_menubar && IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, ctx->Style.FrameRounding);
@@ -5912,7 +6018,7 @@ namespace Shadow {
             Vec2 p2 = { arrowX + arrowSize * 0.75f, centerY };
             Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
             Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-            if (ctx->InPopup && !ctx->PopupStack.empty()) {
+            if (IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
@@ -5925,7 +6031,7 @@ namespace Shadow {
         else {
             SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
             ctx->LastItemMaxX = pos.x + itemSize.x;
-            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+            if (IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minWidth);
             }
             SetCursorPosY(GetCursorPosY() + itemSize.y);
@@ -6026,7 +6132,7 @@ namespace Shadow {
         Color bgColor = (hovered || selected) ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Transparent);
 
         if (bgColor.a > 0.0f) {
-            if (!in_menubar && ctx->InPopup && !ctx->PopupStack.empty()) {
+            if (!in_menubar && IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, ctx->Style.FrameRounding);
@@ -6036,7 +6142,7 @@ namespace Shadow {
 
         if (!shortcut.empty() && !in_menubar) {
             Color shortcutColor = GetColor(GuiCol_TextDisabled);
-            if (ctx->InPopup && !ctx->PopupStack.empty()) {
+            if (IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
             }
             GetWindowDrawList()->AddText({ pos.x + itemSize.x - shortcutWidth - ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, shortcutColor, shortcut);
@@ -6049,7 +6155,7 @@ namespace Shadow {
         else {
             SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
             ctx->LastItemMaxX = pos.x + itemSize.x;
-            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+            if (IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minWidth);
             }
             SetCursorPosY(GetCursorPosY() + itemSize.y);
@@ -6603,7 +6709,7 @@ namespace Shadow {
             ctx->ListBoxStateStack.pop_back();
             SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
             ctx->LastItemMaxX = backup.Pos.x + backup.Size.x;
-            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+            if (IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
             }
             SetCursorPosY(GetCursorPosY() + backup.Size.y + ctx->Style.ItemSpacing.y);
@@ -6707,7 +6813,7 @@ namespace Shadow {
 
         SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
         ctx->LastItemMaxX = backup.Pos.x + backup.Size.x;
-        if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+        if (IsInDirectAutoSizingPopup()) {
             ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
         }
 
@@ -7207,7 +7313,7 @@ namespace Shadow {
                 rightBoundaryX = std::min(rightBoundaryX, ctx->ClipMax.x);
             }
 
-            bool inAutoSizingPopup = (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty());
+            bool inAutoSizingPopup = IsInDirectAutoSizingPopup();
             if (ctx->SameLineActive) {
                 if (inAutoSizingPopup) {
                     if (ctx->Cursor.x > ctx->PopupStack.back().PopupMaxX + ctx->Style.ItemSpacing.x + 0.5f) {
@@ -7485,7 +7591,7 @@ namespace Shadow {
         Vec2 max = { pos.x + size.x, pos.y + size.y };
 
         ItemSize(min, max, size_arg.x > 0.f);
-        if (size_arg.x <= 0.f && ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+        if (size_arg.x <= 0.f && IsInDirectAutoSizingPopup()) {
             float minContentWidth = MeasureTextSize(display).x + ctx->Style.FramePadding.x * 2.f;
             ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minContentWidth);
         }
@@ -7517,7 +7623,7 @@ namespace Shadow {
         }
 
         if (bgColor.a > 0.0f) {
-            if (ctx->InPopup && !ctx->PopupStack.empty() && size_arg.x <= 0.f) {
+            if (size_arg.x <= 0.f && IsInDirectAutoSizingPopup()) {
                 ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + size.x, rightMargin });
             }
             GetWindowDrawList()->AddRectFilled(pos, size, bgColor, ctx->Style.FrameRounding);
