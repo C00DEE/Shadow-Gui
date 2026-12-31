@@ -68,34 +68,56 @@ Shadow GUI 采用 **平台后端 + 图形后端** 分离架构：
 > 在 **Vulkan** 动态加载（未链接 `vulkan-1.lib`）场景中，必须在 `#include <vulkan/vulkan.h>` 前定义 `#define VK_NO_PROTOTYPES`，并向 `Shadow::Vulkan_Init` 传入自定义 `customLoader`。
 
 ### 初始化与卸载
-首次初始化时分别初始化平台后端与图形后端：
+首次初始化时需先创建并激活上下文，再分别初始化平台后端与图形后端：
 ```cpp
 // 1. （可选）DLL 注入在 MH_Initialize() 之后安装光标 Hook
 Shadow::Win32_InstallCursorHooks();
 
-// 2. 初始化平台后端
+// 2. 创建并激活主上下文（全局 Shadow::g_Ctx 已移除）
+Shadow::GuiContext* g_PrimaryCtx = Shadow::CreateContext();
+Shadow::SetCurrentContext(g_PrimaryCtx);
+
+// 3. 初始化平台后端
 Shadow::Win32_Init(hWnd);
 // UE Native 环境下使用 void* 窗口句柄：
 // Shadow::Win32_InitWithHandle(WindowHandle);
 
-// 3. 初始化对应的图形后端
+// 4. 初始化对应的图形后端
 // Shadow::DX9_Init(pDevice);
 // Shadow::DX11_Init(pDevice, pContext);
 // Shadow::DX12_Init(pDevice, pCommandQueue, numFramesInFlight, rtvFormat);
 // Shadow::Vulkan_Init(instance, physicalDevice, device, queue, queueFamily, renderPass, numFramesInFlight, swapchainFormat, &CustomLoader, device);
 // （Dumper-7 与 Native 无需额外 Init）
+
+// 5. （可选）创建共享后端绑定的附加独立上下文
+// Shadow::GuiContext* g_SecondaryCtx = Shadow::CreateContext(g_PrimaryCtx);
+// Shadow::SetCurrentContext(g_SecondaryCtx);
+// Shadow::StyleColorsAmethyst();
+// Shadow::SetCurrentContext(g_PrimaryCtx);
 ```
 
-卸载清理时按逆序释放：
+> [!NOTE]
+> `Win32_Init` 及各图形后端的 `*_Init` 会将回调、`DefaultFont`、`BackendPlatform` / `BackendRenderer` / `PlatformHandle` 注册到**当前上下文**中，因此必须先调用 `CreateContext()` 与 `SetCurrentContext()`。  
+> 若后续窗口重建或延迟获取句柄而再次调用 `Win32_Init` / `Win32_InitWithHandle`，请同步对附加上下文调用 `Shadow::CopyBackendBindings(g_SecondaryCtx, g_PrimaryCtx)`。
+
+卸载清理时先切回主上下文，按逆序释放后端资源，最后销毁所有上下文：
 ```cpp
+if (g_PrimaryCtx) {
+    Shadow::SetCurrentContext(g_PrimaryCtx);
+}
 Shadow::Win32_UninstallCursorHooks(); // 若启用了 MinHook 光标接管
 Shadow::<图形后端>_Shutdown();         // DX9 / DX11 / DX12 / Vulkan
 Shadow::Win32_Shutdown();
+// Shadow::DestroyContext(g_SecondaryCtx); // 若创建了附加上下文
+Shadow::DestroyContext(g_PrimaryCtx);      // 传 nullptr 时销毁当前上下文
+g_PrimaryCtx = nullptr;
 ```
 
 ### 每帧调用顺序
 在各个引擎对应的渲染事件（比如 PostRender、Present、QueuePresentKHR）中调用：
 ```cpp
+Shadow::SetCurrentContext(g_PrimaryCtx);
+
 // 菜单关闭时关闭光标接管，避免影响游戏原生光标；菜单打开时自动接管样式与可见性
 if (bShowMenu || currentAlpha > MIN_VISIBLE_ALPHA) {
     Shadow::GetIO().ConfigFlags &= ~Shadow::ShadowConfigFlags_NoMouseCursorChange;
@@ -117,10 +139,112 @@ Shadow::<图形后端>_RenderDrawData(Shadow::GetDrawData(), ...);
 
 ---
 
+## 多上下文
+
+Shadow GUI 现已移除全局单例 `Shadow::g_Ctx`，改用多上下文架构。
+
+### 核心 API
+* `Shadow::CreateContext(const GuiContext* sharedBackendCtx = nullptr)`：创建新的独立 `GuiContext` 并默认初始化 `StyleColorsOcean()` 主题。若传入 `sharedBackendCtx`，会自动调用 `CopyBackendBindings()` 复制默认字体、文本测量、纹理/字体加载与剪贴板回调及后端标识（`BackendRenderer` / `BackendPlatform` / `PlatformHandle` / `BackendSupportsTextPixelClipping`）。  
+  注意：若调用前已存在当前上下文，`CreateContext()` 返回前会恢复原当前上下文；若调用前为 `nullptr`，新上下文会直接成为当前上下文。切换上下文时建议始终显式调用 `SetCurrentContext()`。
+* `Shadow::SetCurrentContext(GuiContext* ctx)` / `Shadow::GetCurrentContext()`：切换 / 获取当前活跃上下文。未设置当前上下文时，`GetDrawData()` 返回 `nullptr`，帧函数与绘制操作不会生效。
+* `Shadow::CopyBackendBindings(GuiContext* dst, const GuiContext* src)`：将 `src` 的后端回调、默认字体与后端标识同步到 `dst`。
+* `Shadow::DestroyContext(GuiContext* ctx = nullptr)`：销毁指定上下文（传 `nullptr` 时销毁当前上下文）；若销毁的是当前上下文，当前上下文会自动置为 `nullptr`。
+
+### 状态隔离与后端仲裁
+* **各上下文独立维护**：窗口位置/尺寸/Z 序、弹窗栈、`Style`（`Shadow::GetStyle()`）、`IO`（`Shadow::GetIO()`）、按键状态与热键注册表（`RegisteredHotkeyInfos`）、`ActiveInputId` / `AssigningHotkey`、`DrawList` 与 `DrawData`、光标样式请求（`GetMouseCursor()`）。`Platform_Win32.h` 也会通过 `g_Win32_ContextPerfCounters` 按上下文独立计算 `DeltaTime`。
+* **进程内共享**：Win32 窗口句柄、MinHook 光标 Hook、系统 IME，以及各图形后端的渲染管线和纹理/字体资源池。
+* **光标与 IME 所有权**：
+  * 光标接管通过 `g_Win32_CursorOwnerCtx` 仲裁。同一帧内仅让当前应接管光标的上下文清除 `ShadowConfigFlags_NoMouseCursorChange`（例如主菜单可见且副菜单未悬停/无弹窗时由主菜单接管），其余上下文需置位该标志，避免互相覆盖光标样式。
+  * IME 通过 `g_Win32_ImeOwnerCtx` 仲裁。仅当某上下文存在活跃输入框（`ImeData.WantVisible && ActiveInputId != 0`）时持有 IME，避免其他上下文误关闭输入法。
+  * **UE Native 环境**下，所有上下文均应保留 `ShadowConfigFlags_NoMouseCursorChange`，由 `UZClientViewport::GetCursor` 统一向 Slate 返回当前悬停可见上下文的光标样式。
+
+> [!IMPORTANT]
+> **DX12 与 Vulkan 多上下文渲染必须合并 `DrawData`**：  
+> `Backend_DX12.h` 与 `Backend_Vulkan.h` 在每次 `*_RenderDrawData(..., frameIndex)` 中都会直接覆写当前 `frameIndex` 槽位的 `VertexBuffer` / `IndexBuffer`。同一帧内若对多个上下文重复调用，后一次会覆盖前一次尚未被 GPU 执行的顶点/索引数据。  
+> 请将各上下文的 `ShadowDrawData::CmdLists` 合并到一个 `ShadowDrawData` 中后单次提交（Vulkan 场景中同样将合并后的 `mergedDrawData` 传给 RenderPass 外的 `Shadow::Vulkan_RecordUploads` 与 RenderPass 内的 `Shadow::Vulkan_RenderDrawData`）。DX9、DX11、Dumper-7 与 Native 后端可直接按上下文顺序逐个调用 `*_RenderDrawData`。
+
+### 多上下文输入分发与 DrawData 合并示例
+
+<details>
+<summary>Show code</summary>
+
+```cpp
+// DX12 / Vulkan 合并多上下文 DrawData（单次提交录制）
+void AppendDrawData(Shadow::ShadowDrawData& dst, const Shadow::ShadowDrawData* src) {
+    if (!src || !src->Valid) return;
+    dst.Valid = true;
+    if (dst.DisplaySize.x <= 0.0f || dst.DisplaySize.y <= 0.0f) {
+        dst.DisplaySize = src->DisplaySize;
+    }
+    dst.CmdLists.insert(dst.CmdLists.end(), src->CmdLists.begin(), src->CmdLists.end());
+}
+
+// 多上下文输入辅助函数（参考 dllmain_*.cpp）
+bool IsAnyContextAssigningHotkey() {
+    return (g_PrimaryCtx && g_PrimaryCtx->AssigningHotkey != nullptr) ||
+        (g_SecondaryCtx && g_SecondaryCtx->AssigningHotkey != nullptr);
+}
+
+bool IsAnyContextActiveInput() {
+    return (g_PrimaryCtx && g_PrimaryCtx->ActiveInputId != 0) ||
+        (g_SecondaryCtx && g_SecondaryCtx->ActiveInputId != 0);
+}
+
+bool IsAnyContextHotkeyRegistered(WPARAM wParam, LPARAM lParam) {
+    Shadow::GuiContext* prev = Shadow::GetCurrentContext();
+    bool registered = false;
+    for (Shadow::GuiContext* ctx : { g_PrimaryCtx, g_SecondaryCtx }) {
+        if (!ctx) continue;
+        Shadow::SetCurrentContext(ctx);
+        if (Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
+            registered = true;
+            break;
+        }
+    }
+    Shadow::SetCurrentContext(prev);
+    return registered;
+}
+
+void DispatchWin32GlobalHotkeys(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    Shadow::GuiContext* prev = Shadow::GetCurrentContext();
+    for (Shadow::GuiContext* ctx : { g_PrimaryCtx, g_SecondaryCtx }) {
+        if (!ctx) continue;
+        Shadow::SetCurrentContext(ctx);
+        Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
+    }
+    Shadow::SetCurrentContext(prev);
+}
+
+LRESULT DispatchWin32Input(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
+    Shadow::GuiContext* prev = Shadow::GetCurrentContext();
+    LRESULT result = 0;
+    for (Shadow::GuiContext* ctx : { g_PrimaryCtx, g_SecondaryCtx }) {
+        if (!ctx) continue;
+        Shadow::SetCurrentContext(ctx);
+        if (Shadow::Win32_Input(hwnd, uMsg, wParam, lParam)) {
+            result = TRUE;
+        }
+    }
+    Shadow::SetCurrentContext(prev);
+    return result;
+}
+```
+
+* `WM_SETCURSOR` 应优先分发给当前悬停或存在弹窗的可见上下文（参考各 `dllmain_*.cpp`）。
+* `WM_CHAR` / `WM_UNICHAR`（以及 UE Native 的 `InputChar`）应仅路由到当前 `ActiveInputId != 0` 的目标上下文，避免同一字符写入多个上下文。
+* UE Native 多上下文完整示例请参考 [ZClientViewport.cpp](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.cpp) 与 [ZClientViewport.h](https://github.com/zetsr/Shadow-Gui/blob/main/Shadow-Gui/ZClientViewport.h)。
+
+</details>
+
+---
+
 ## 绑定热键
 
 > [!WARNING]
 > `Shadow::HotKey`、`Shadow::RegisterHotkey`、`Shadow::IsHotkeyRegistered`、`Shadow::GetKeyName` 以及 `Shadow_Nav` 现已完全脱离 Win32 虚拟键码（`VK_*`），改用平台无关的 **`Shadow::ShadowKey_*`** 枚举（例如 `Shadow::ShadowKey_A`、`Shadow::ShadowKey_F1`、`Shadow::ShadowKey_Space`）。此前传入的 `0x41`、`VK_F1` 等数值**不再对应原按键**，必须替换为 `Shadow::ShadowKey_*`。
+
+> [!NOTE]
+> 热键注册表（`RegisteredHotkeyInfos`）与按键状态按 `GuiContext` 独立存储。多上下文场景下，调用 `RegisterHotkey`、`HotKey`、`UpdateAllHotkeyStates`、`IsHotkeyRegistered`、`Win32_IsHotkeyRegistered`、`Win32_ProcessGlobalHotkeys` 前需先切换到对应上下文。
 
 <details>
 <summary>Show code</summary>
@@ -139,6 +263,8 @@ Shadow::HotKey("TestKey", &g_Config::kTestKey, &g_Config::bTestKey, &g_Config::e
 
 ## 输入处理
 
+以下为**单上下文** `WndProcHook` 示例；**多上下文**场景的输入路由分发请参考上方[多上下文](#多上下文)章节及仓库内各 `dllmain_*.cpp`：
+
 <details>
 <summary>Show code</summary>
 
@@ -147,8 +273,12 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     // 始终处理全局热键（菜单打开或关闭都需要）
     Shadow::Win32_ProcessGlobalHotkeys(hwnd, uMsg, wParam, lParam);
 
+    Shadow::GuiContext* ctx = Shadow::GetCurrentContext();
+    const bool assigningHotkey = ctx && ctx->AssigningHotkey != nullptr;
+    const bool activeInput = ctx && ctx->ActiveInputId != 0;
+
     // 菜单切换键处理（如果正在分配热键，则不切换菜单）
-    if (uMsg == WM_KEYDOWN && wParam == keyMenu && !Shadow::g_Ctx.AssigningHotkey) {
+    if (uMsg == WM_KEYDOWN && wParam == keyMenu && !assigningHotkey) {
         bool isFirstPress = ((HIWORD(lParam) & KF_REPEAT) == 0);
         if (isFirstPress) {
             bShowMenu = !bShowMenu;
@@ -174,7 +304,7 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         // IME 输入法消息：输入框聚焦时交由系统默认过程处理，避免被游戏原窗口过程吞掉
         if (Shadow::IsImeMessage(uMsg)) {
             Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
-            if (Shadow::g_Ctx.ActiveInputId != 0) {
+            if (activeInput) {
                 return Shadow::Win32_DefWindowProc(hwnd, uMsg, wParam, lParam);
             }
             return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
@@ -195,7 +325,7 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             }
 
             // 如果是已注册的全局热键，放行给游戏（热键状态已在 ProcessGlobalHotkeys 中更新）
-            if (Shadow::g_Ctx.ActiveInputId == 0 && Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
+            if (!activeInput && Shadow::Win32_IsHotkeyRegistered(wParam, lParam)) {
                 return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
             }
 
@@ -203,7 +333,7 @@ LRESULT APIENTRY WndProcHook(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             Shadow::Win32_Input(hwnd, uMsg, wParam, lParam);
 
             // 如果是允许放行的按键，再转发给游戏（输入框聚焦时拦截，防止打字或选词误触游戏）
-            if (Shadow::g_Ctx.ActiveInputId == 0 && Shadow::IsKeyAllowed(vk)) {
+            if (!activeInput && Shadow::IsKeyAllowed(vk)) {
                 // 注意：这里不能再次调用 Shadow::Win32_Input，因为上面已经调用过了
                 return CallWindowProc(oWndProc, hwnd, uMsg, wParam, lParam);
             }
@@ -396,7 +526,7 @@ if (Shadow::Begin(U8("测试菜单 / Demo Menu##main_window"), Shadow::ShadowWin
             static int selected_index = -1;
             static std::string input_str = U8("输入要新建的项目名称...");
 
-            Shadow::InputTextWithHint(U8("##ItemInput"), input_str, input_buffer, Shadow::ShadowInputTextFlags_NoName, { Shadow::MeasureTextSize(input_str).x + Shadow::g_Ctx.Style.WindowPadding.x });
+            Shadow::InputTextWithHint(U8("##ItemInput"), input_str, input_buffer, Shadow::ShadowInputTextFlags_NoName, { Shadow::MeasureTextSize(input_str).x + Shadow::GetStyle().WindowPadding.x });
 
             if (Shadow::Button(U8("创建"))) {
                 if (!input_buffer.empty()) {
@@ -517,5 +647,3 @@ if (verdana_bold)
 </details>
 
 <img width="696" height="423" alt="image" src="https://github.com/user-attachments/assets/f209c716-07bf-4266-992d-0101b472b5d6" />
-
----
