@@ -1194,569 +1194,8 @@ namespace Shadow {
         float BackupWindowRounding = 0.f;
     };
 
-    inline GuiContext* g_CurrentContext = nullptr;
-
-    inline GuiContext* GetCurrentContext() {
-        return g_CurrentContext;
-    }
-
-    inline void SetCurrentContext(GuiContext* ctx) {
-        g_CurrentContext = ctx;
-    }
-
-    inline ShadowDrawData* GetDrawData() {
-        GuiContext* ctx = GetCurrentContext();
-        return (ctx && ctx->DrawData.Valid) ? &ctx->DrawData : nullptr;
-    }
-
-    inline ShadowIO& GetIO() {
-        if (GuiContext* ctx = GetCurrentContext()) {
-            return ctx->IO;
-        }
-        static thread_local ShadowIO s_NullIO{};
-        s_NullIO = ShadowIO{};
-        return s_NullIO;
-    }
-
-    inline ShadowDrawList* GetWindowDrawList() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return nullptr;
-        if (ctx->InTooltip) return &ctx->TooltipDrawList;
-        if (ctx->CurrentWindow) return &ctx->CurrentWindow->DrawList;
-        return &ctx->BackgroundDrawList;
-    }
-
-    inline ShadowDrawList* GetBackgroundDrawList() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? &ctx->BackgroundDrawList : nullptr;
-    }
-
-    inline ShadowDrawList* GetForegroundDrawList() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? &ctx->ForegroundDrawList : nullptr;
-    }
-
-    inline GuiStyle& GetStyle() {
-        if (GuiContext* ctx = GetCurrentContext()) {
-            return ctx->Style;
-        }
-        static thread_local GuiStyle s_NullStyle{};
-        s_NullStyle = GuiStyle{};
-        return s_NullStyle;
-    }
-
-    // 深海主题
-    inline void StyleColorsOcean() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        auto& colors = ctx->Style.Colors;
-        ctx->StyleInitialized = true;
-
-        colors[GuiCol_WindowBg] = { 0.001f, 0.003f, 0.006f, 0.800f };
-        colors[GuiCol_PopupBg] = { 0.002f, 0.006f, 0.011f, 0.940f };
-        colors[GuiCol_TitleBarBg] = { 0.001f, 0.002f, 0.003f, 0.600f };
-
-        colors[GuiCol_Text] = { 0.797f, 0.867f, 0.933f, 1.000f };
-        colors[GuiCol_TextHighlight] = { 0.916f, 0.957f, 1.000f, 1.000f };
-        colors[GuiCol_TextDisabled] = { 0.139f, 0.201f, 0.267f, 1.000f };
-
-        colors[GuiCol_FrameBg] = { 0.007f, 0.016f, 0.029f, 0.720f };
-        colors[GuiCol_FrameBgHovered] = { 0.013f, 0.030f, 0.055f, 0.840f };
-
-        colors[GuiCol_Button] = { 0.010f, 0.024f, 0.045f, 0.840f };
-        colors[GuiCol_ButtonHovered] = { 0.019f, 0.045f, 0.083f, 0.920f };
-
-        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_TabHovered] = { 0.016f, 0.058f, 0.122f, 0.920f };
-        colors[GuiCol_TabActive] = { 0.009f, 0.032f, 0.066f, 0.880f };
-
-        colors[GuiCol_SliderGrab] = { 0.017f, 0.163f, 0.325f, 1.000f };
-        colors[GuiCol_SliderKnob] = { 0.850f, 0.908f, 0.957f, 1.000f };
-
-        colors[GuiCol_CheckMark] = { 0.038f, 0.294f, 0.530f, 1.000f };
-        colors[GuiCol_ActiveIndicator] = { 0.038f, 0.294f, 0.530f, 1.000f };
-        colors[GuiCol_InactiveIndicator] = { 0.009f, 0.020f, 0.036f, 0.850f };
-
-        colors[GuiCol_Border] = { 0.025f, 0.057f, 0.099f, 0.700f };
-        colors[GuiCol_PopupBorder] = { 0.043f, 0.104f, 0.180f, 0.850f };
-        colors[GuiCol_Separator] = { 0.012f, 0.028f, 0.051f, 0.750f };
-
-        colors[GuiCol_ResizeGrip] = { 0.013f, 0.030f, 0.055f, 0.600f };
-        colors[GuiCol_ResizeGripActive] = { 0.038f, 0.294f, 0.530f, 1.000f };
-        colors[GuiCol_ResizeGripHovered] = { 0.021f, 0.154f, 0.289f, 0.900f };
-
-        colors[GuiCol_ErrorText] = { 0.891f, 0.133f, 0.133f, 1.000f };
-        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.650f };
-        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
-        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-
-        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
-        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
-
-        colors[GuiCol_ControlDisabled] = { 0.007f, 0.016f, 0.029f, 0.450f };
-
-        colors[GuiCol_SwitchBg] = { 0.007f, 0.016f, 0.029f, 0.850f };
-        colors[GuiCol_SwitchBgHovered] = { 0.013f, 0.030f, 0.055f, 0.920f };
-        colors[GuiCol_SwitchBgActive] = { 0.017f, 0.163f, 0.325f, 1.000f };
-        colors[GuiCol_SwitchBgActiveHovered] = { 0.038f, 0.294f, 0.530f, 1.000f };
-        colors[GuiCol_SwitchKnob] = { 0.850f, 0.908f, 0.957f, 1.000f };
-
-        colors[GuiCol_DropdownActive] = { 0.014f, 0.062f, 0.133f, 0.950f };
-
-        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
-    }
-
-    // 紫曜主题
-    inline void StyleColorsAmethyst() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        auto& colors = ctx->Style.Colors;
-        ctx->StyleInitialized = true;
-
-        colors[GuiCol_WindowBg] = { 0.002f, 0.002f, 0.005f, 0.800f };
-        colors[GuiCol_PopupBg] = { 0.004f, 0.003f, 0.010f, 0.940f };
-        colors[GuiCol_TitleBarBg] = { 0.001f, 0.001f, 0.002f, 0.600f };
-
-        colors[GuiCol_Text] = { 0.828f, 0.797f, 0.916f, 1.000f };
-        colors[GuiCol_TextHighlight] = { 0.957f, 0.942f, 1.000f, 1.000f };
-        colors[GuiCol_TextDisabled] = { 0.191f, 0.170f, 0.267f, 1.000f };
-
-        colors[GuiCol_FrameBg] = { 0.017f, 0.013f, 0.036f, 0.720f };
-        colors[GuiCol_FrameBgHovered] = { 0.032f, 0.024f, 0.066f, 0.840f };
-
-        colors[GuiCol_Button] = { 0.027f, 0.020f, 0.057f, 0.840f };
-        colors[GuiCol_ButtonHovered] = { 0.048f, 0.034f, 0.106f, 0.920f };
-
-        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_TabHovered] = { 0.057f, 0.038f, 0.148f, 0.920f };
-        colors[GuiCol_TabActive] = { 0.033f, 0.023f, 0.087f, 0.880f };
-
-        colors[GuiCol_SliderGrab] = { 0.142f, 0.091f, 0.626f, 1.000f };
-        colors[GuiCol_SliderKnob] = { 0.900f, 0.875f, 0.957f, 1.000f };
-
-        colors[GuiCol_CheckMark] = { 0.227f, 0.157f, 0.813f, 1.000f };
-        colors[GuiCol_ActiveIndicator] = { 0.227f, 0.157f, 0.813f, 1.000f };
-        colors[GuiCol_InactiveIndicator] = { 0.020f, 0.015f, 0.040f, 0.850f };
-
-        colors[GuiCol_Border] = { 0.055f, 0.045f, 0.106f, 0.700f };
-        colors[GuiCol_PopupBorder] = { 0.101f, 0.076f, 0.220f, 0.850f };
-        colors[GuiCol_Separator] = { 0.028f, 0.022f, 0.057f, 0.750f };
-
-        colors[GuiCol_ResizeGrip] = { 0.032f, 0.024f, 0.066f, 0.600f };
-        colors[GuiCol_ResizeGripActive] = { 0.227f, 0.157f, 0.813f, 1.000f };
-        colors[GuiCol_ResizeGripHovered] = { 0.105f, 0.068f, 0.440f, 0.900f };
-
-        colors[GuiCol_ErrorText] = { 0.875f, 0.127f, 0.191f, 1.000f };
-        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.650f };
-        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
-        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-
-        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
-        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
-
-        colors[GuiCol_ControlDisabled] = { 0.017f, 0.013f, 0.036f, 0.450f };
-
-        colors[GuiCol_SwitchBg] = { 0.017f, 0.013f, 0.036f, 0.850f };
-        colors[GuiCol_SwitchBgHovered] = { 0.032f, 0.024f, 0.066f, 0.920f };
-        colors[GuiCol_SwitchBgActive] = { 0.142f, 0.091f, 0.626f, 1.000f };
-        colors[GuiCol_SwitchBgActiveHovered] = { 0.227f, 0.157f, 0.813f, 1.000f };
-        colors[GuiCol_SwitchKnob] = { 0.900f, 0.875f, 0.957f, 1.000f };
-
-        colors[GuiCol_DropdownActive] = { 0.058f, 0.037f, 0.163f, 0.950f };
-
-        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
-    }
-
-    // 黑暗主题
-    inline void StyleColorsDark() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        auto& colors = ctx->Style.Colors;
-        ctx->StyleInitialized = true;
-
-        colors[GuiCol_WindowBg] = { 0.003f, 0.003f, 0.004f, 1.000f };
-        colors[GuiCol_PopupBg] = { 0.004f, 0.004f, 0.005f, 0.980f };
-        colors[GuiCol_TitleBarBg] = { 0.002f, 0.002f, 0.003f, 1.000f };
-
-        colors[GuiCol_Text] = { 0.850f, 0.850f, 0.880f, 1.000f };
-        colors[GuiCol_TextHighlight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-        colors[GuiCol_TextDisabled] = { 0.140f, 0.140f, 0.160f, 1.000f };
-
-        colors[GuiCol_FrameBg] = { 0.006f, 0.006f, 0.008f, 1.000f };
-        colors[GuiCol_FrameBgHovered] = { 0.010f, 0.010f, 0.013f, 1.000f };
-
-        colors[GuiCol_Button] = { 0.010f, 0.010f, 0.013f, 1.000f };
-        colors[GuiCol_ButtonHovered] = { 0.020f, 0.020f, 0.025f, 1.000f };
-
-        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_TabHovered] = { 0.008f, 0.008f, 0.010f, 1.000f };
-        colors[GuiCol_TabActive] = { 0.015f, 0.015f, 0.018f, 1.000f };
-
-        colors[GuiCol_SliderGrab] = { 0.008f, 0.160f, 0.920f, 1.000f };
-        colors[GuiCol_SliderKnob] = { 1.000f, 1.000f, 1.000f, 1.000f };
-
-        colors[GuiCol_CheckMark] = { 0.008f, 0.160f, 0.920f, 1.000f };
-        colors[GuiCol_ActiveIndicator] = { 0.008f, 0.160f, 0.920f, 1.000f };
-        colors[GuiCol_InactiveIndicator] = { 0.030f, 0.030f, 0.035f, 1.000f };
-
-        colors[GuiCol_Border] = { 0.015f, 0.015f, 0.018f, 0.600f };
-        colors[GuiCol_PopupBorder] = { 0.020f, 0.020f, 0.025f, 0.800f };
-        colors[GuiCol_Separator] = { 0.012f, 0.012f, 0.015f, 1.000f };
-
-        colors[GuiCol_ResizeGrip] = { 0.010f, 0.010f, 0.013f, 1.000f };
-        colors[GuiCol_ResizeGripActive] = { 0.008f, 0.160f, 0.920f, 1.000f };
-        colors[GuiCol_ResizeGripHovered] = { 0.015f, 0.220f, 0.980f, 1.000f };
-
-        colors[GuiCol_ErrorText] = { 0.900f, 0.050f, 0.050f, 1.000f };
-        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
-        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 1.000f };
-        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
-        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-
-        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-        colors[GuiCol_CheckerboardDark] = { 0.400f, 0.400f, 0.400f, 1.000f };
-        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
-
-        colors[GuiCol_ControlDisabled] = { 0.006f, 0.006f, 0.008f, 0.500f };
-
-        colors[GuiCol_SwitchBg] = { 0.030f, 0.030f, 0.035f, 1.000f };
-        colors[GuiCol_SwitchBgHovered] = { 0.045f, 0.045f, 0.052f, 1.000f };
-        colors[GuiCol_SwitchBgActive] = { 0.008f, 0.160f, 0.920f, 1.000f };
-        colors[GuiCol_SwitchBgActiveHovered] = { 0.015f, 0.220f, 0.980f, 1.000f };
-        colors[GuiCol_SwitchKnob] = { 0.900f, 0.900f, 0.950f, 1.000f };
-
-        colors[GuiCol_DropdownActive] = { 0.015f, 0.015f, 0.018f, 1.000f };
-
-        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
-    }
-
-    // 灰色主题
-    inline void StyleColorsGrey() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        auto& colors = ctx->Style.Colors;
-        ctx->StyleInitialized = true;
-
-        colors[GuiCol_WindowBg] = { 0.004f, 0.004f, 0.005f, 0.780f };
-        colors[GuiCol_PopupBg] = { 0.007f, 0.007f, 0.008f, 0.940f };
-        colors[GuiCol_TitleBarBg] = { 0.002f, 0.002f, 0.002f, 0.600f };
-
-        colors[GuiCol_Text] = { 0.766f, 0.766f, 0.797f, 1.000f };
-        colors[GuiCol_TextHighlight] = { 0.957f, 0.957f, 0.974f, 1.000f };
-        colors[GuiCol_TextDisabled] = { 0.180f, 0.180f, 0.205f, 1.000f };
-
-        colors[GuiCol_FrameBg] = { 0.015f, 0.015f, 0.019f, 0.740f };
-        colors[GuiCol_FrameBgHovered] = { 0.030f, 0.030f, 0.038f, 0.850f };
-
-        colors[GuiCol_Button] = { 0.025f, 0.025f, 0.033f, 0.840f };
-        colors[GuiCol_ButtonHovered] = { 0.048f, 0.048f, 0.062f, 0.920f };
-
-        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_TabHovered] = { 0.066f, 0.066f, 0.084f, 0.940f };
-        colors[GuiCol_TabActive] = { 0.040f, 0.040f, 0.051f, 0.900f };
-
-        colors[GuiCol_SliderGrab] = { 0.122f, 0.122f, 0.148f, 1.000f };
-        colors[GuiCol_SliderKnob] = { 0.891f, 0.891f, 0.916f, 1.000f };
-
-        colors[GuiCol_CheckMark] = { 0.349f, 0.349f, 0.400f, 1.000f };
-        colors[GuiCol_ActiveIndicator] = { 0.349f, 0.349f, 0.400f, 1.000f };
-        colors[GuiCol_InactiveIndicator] = { 0.017f, 0.017f, 0.022f, 0.850f };
-
-        colors[GuiCol_Border] = { 0.062f, 0.062f, 0.078f, 0.700f };
-        colors[GuiCol_PopupBorder] = { 0.112f, 0.112f, 0.139f, 0.850f };
-        colors[GuiCol_Separator] = { 0.028f, 0.028f, 0.036f, 0.750f };
-
-        colors[GuiCol_ResizeGrip] = { 0.030f, 0.030f, 0.038f, 0.600f };
-        colors[GuiCol_ResizeGripActive] = { 0.349f, 0.349f, 0.400f, 1.000f };
-        colors[GuiCol_ResizeGripHovered] = { 0.122f, 0.122f, 0.148f, 0.900f };
-
-        colors[GuiCol_ErrorText] = { 0.875f, 0.127f, 0.127f, 1.000f };
-        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.700f };
-        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
-        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
-        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-
-        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
-        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
-        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
-
-        colors[GuiCol_ControlDisabled] = { 0.015f, 0.015f, 0.019f, 0.450f };
-
-        colors[GuiCol_SwitchBg] = { 0.015f, 0.015f, 0.019f, 0.850f };
-        colors[GuiCol_SwitchBgHovered] = { 0.030f, 0.030f, 0.038f, 0.920f };
-        colors[GuiCol_SwitchBgActive] = { 0.122f, 0.122f, 0.148f, 1.000f };
-        colors[GuiCol_SwitchBgActiveHovered] = { 0.349f, 0.349f, 0.400f, 1.000f };
-        colors[GuiCol_SwitchKnob] = { 0.891f, 0.891f, 0.916f, 1.000f };
-
-        colors[GuiCol_DropdownActive] = { 0.058f, 0.058f, 0.076f, 0.950f };
-
-        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
-    }
-
-    inline void CopyBackendBindings(GuiContext* dst, const GuiContext* src) {
-        if (!dst || !src || dst == src) return;
-        dst->DefaultFont = src->DefaultFont;
-        dst->TextSizeFn = src->TextSizeFn;
-        dst->LoadTextureFromBufferCallback = src->LoadTextureFromBufferCallback;
-        dst->LoadTextureFromFileCallback = src->LoadTextureFromFileCallback;
-        dst->LoadFontFromFileCallback = src->LoadFontFromFileCallback;
-        dst->LoadFontFromBufferCallback = src->LoadFontFromBufferCallback;
-        dst->SetClipboardTextCallback = src->SetClipboardTextCallback;
-        dst->GetClipboardTextCallback = src->GetClipboardTextCallback;
-        dst->BackendSupportsTextPixelClipping = src->BackendSupportsTextPixelClipping;
-        dst->IO.BackendRenderer = src->IO.BackendRenderer;
-        dst->IO.BackendPlatform = src->IO.BackendPlatform;
-        dst->IO.PlatformHandle = src->IO.PlatformHandle;
-    }
-
-    inline GuiContext* CreateContext(const GuiContext* sharedBackendCtx = nullptr) {
-        GuiContext* prevCtx = g_CurrentContext;
-        GuiContext* ctx = new GuiContext();
-        if (sharedBackendCtx) {
-            CopyBackendBindings(ctx, sharedBackendCtx);
-        }
-        g_CurrentContext = ctx;
-        StyleColorsOcean();
-        ctx->StyleInitialized = true;
-        if (prevCtx != nullptr) {
-            g_CurrentContext = prevCtx;
-        }
-        return ctx;
-    }
-
-    inline void DestroyContext(GuiContext* ctx = nullptr) {
-        if (ctx == nullptr) {
-            ctx = g_CurrentContext;
-        }
-        if (ctx == nullptr) {
-            return;
-        }
-        if (g_CurrentContext == ctx) {
-            g_CurrentContext = nullptr;
-        }
-        delete ctx;
-    }
-
-    inline Vec2 GetWindowSize() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->WindowSize : Vec2{ 0.f, 0.f };
-    }
-
-    inline Vec2 GetWindowPos() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->WindowPos : Vec2{ 0.f, 0.f };
-    }
-
-    inline void SetNextWindowPos(Vec2 pos, ShadowCond flags = ShadowCond_Always) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        ctx->HasNextWindowPos = true;
-        ctx->NextWindowPos = pos;
-        ctx->NextWindowPosCond = flags;
-    }
-
-    inline void SetWindowPos(Vec2 pos) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        if (ctx->CurrentWindow) {
-            ctx->CurrentWindow->Pos = pos;
-            ctx->WindowPos = pos;
-        }
-        else {
-            SetNextWindowPos(pos, ShadowCond_Always);
-        }
-    }
-
-    inline void SetNextWindowSizeConstraints(Vec2 min_size, Vec2 max_size) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        ctx->HasWindowSizeConstraints = true;
-        ctx->WindowSizeConstraintMin = min_size;
-        ctx->WindowSizeConstraintMax = max_size;
-    }
-
-    inline void SetNextWindowSize(Vec2 size, ShadowCond flags = ShadowCond_Always) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        ctx->HasNextWindowSize = true;
-        ctx->NextWindowSize = size;
-        ctx->NextWindowSizeCond = flags;
-    }
-
-    inline float CalcEffectiveRounding(float rounding, Vec2 size) noexcept {
-        if (rounding <= 0.0f || size.x <= 0.0f || size.y <= 0.0f) {
-            return 0.0f;
-        }
-        return std::min(rounding, std::min(size.x, size.y) * 0.5f);
-    }
-
-    inline float CalcRoundedCornerInsetAtOffset(float radius, float distFromEdge) noexcept {
-        if (radius <= 0.0f || distFromEdge >= radius) {
-            return 0.0f;
-        }
-        if (distFromEdge <= 0.0f) {
-            return radius;
-        }
-        const float dy = radius - distFromEdge;
-        return radius - std::sqrt(std::max(0.0f, radius * radius - dy * dy));
-    }
-
-    inline float CalcRoundedCornerSafePadding(float radius) noexcept {
-        if (radius <= 0.0f) {
-            return 0.0f;
-        }
-        return radius * ROUNDED_CORNER_INSET_FACTOR;
-    }
-
-    inline float CalcEffectiveResizeGripSize(float baseGripSize, float cornerRadius, Vec2 windowSize) noexcept {
-        if (baseGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
-            return 0.0f;
-        }
-        const float effectiveSize = baseGripSize + cornerRadius * RESIZE_GRIP_DIAGONAL_OFFSET_FACTOR;
-        return std::min(effectiveSize, std::min(windowSize.x, windowSize.y) * 0.5f);
-    }
-
-    inline float GetEffectiveWindowPaddingX() noexcept {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return 0.0f;
-        return std::max(ctx->Style.WindowPadding.x, CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding));
-    }
-
-    inline float GetEffectiveWindowPaddingY() noexcept {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return 0.0f;
-        return std::max(ctx->Style.WindowPadding.y, CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding));
-    }
-
-    inline void GetWindowContentClipRect(Vec2& outMin, Vec2& outMax, float extraRightReserve = 0.0f) noexcept {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        const float safePad = CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding);
-        const float rightInset = std::max(safePad, extraRightReserve > 0.0f ? (extraRightReserve + ctx->Style.ScrollbarMargin) : 0.0f);
-        outMin = { ctx->WindowPos.x + safePad, ctx->ContentStartY };
-        outMax = {
-            std::max(outMin.x, ctx->WindowPos.x + ctx->WindowSize.x - rightInset),
-            std::max(outMin.y, ctx->WindowPos.y + ctx->WindowSize.y - safePad)
-        };
-    }
-
-    inline void GetWindowScrollbarTrackRect(Vec2 windowPos, Vec2 windowSize, float contentStartY, float windowRounding, Vec2& outPos, Vec2& outSize) noexcept {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        const float scrollbarWidth = ctx->Style.ScrollbarSize;
-        const float scrollbarMarginRight = ctx->Style.ScrollbarMargin;
-        const float cornerInsetY = CalcRoundedCornerInsetAtOffset(windowRounding, scrollbarMarginRight);
-        const float trackTop = std::max(contentStartY, windowPos.y + cornerInsetY);
-        const float trackBottom = windowPos.y + windowSize.y - std::max(ctx->Style.WindowScrollBottomPadding, cornerInsetY);
-        outPos = { windowPos.x + windowSize.x - scrollbarWidth - scrollbarMarginRight, trackTop };
-        outSize = { scrollbarWidth, std::max(0.0f, trackBottom - trackTop) };
-    }
-
-    inline Vec2 GetCursorStartPos() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return { 0.f, 0.f };
-        return { ctx->WindowPos.x + GetEffectiveWindowPaddingX(), ctx->ContentStartY };
-    }
-
-    inline Vec2 GetCursorScreenPos() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->Cursor : Vec2{ 0.f, 0.f };
-    }
-
-    inline void SetCursorScreenPos(Vec2 pos) {
-        if (GuiContext* ctx = GetCurrentContext()) {
-            ctx->Cursor = pos;
-        }
-    }
-
-    inline Vec2 GetCursorPos() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return { 0.f, 0.f };
-        return {
-            ctx->Cursor.x - (ctx->WindowPos.x + GetEffectiveWindowPaddingX()),
-            ctx->Cursor.y - ctx->ContentStartY + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f)
-        };
-    }
-
-    inline float GetCursorPosX() {
-        return GetCursorPos().x;
-    }
-
-    inline float GetCursorPosY() {
-        return GetCursorPos().y;
-    }
-
-    inline void SetCursorPosX(float x) {
-        if (GuiContext* ctx = GetCurrentContext()) {
-            ctx->Cursor.x = ctx->WindowPos.x + GetEffectiveWindowPaddingX() + x;
-        }
-    }
-
-    inline void SetCursorPosY(float y) {
-        if (GuiContext* ctx = GetCurrentContext()) {
-            ctx->Cursor.y = ctx->ContentStartY + y - (ctx->IsScrollApplied ? ctx->ScrollY : 0.f);
-        }
-    }
-
-    inline void SetCursorPos(Vec2 pos) {
-        SetCursorPosX(pos.x);
-        SetCursorPosY(pos.y);
-    }
-
-    inline float GetScrollX() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return 0.f;
-        if (ctx->CurrentTabBarId != 0) {
-            auto it = ctx->TabBarScrollX.find(ctx->CurrentTabBarId);
-            if (it != ctx->TabBarScrollX.end()) {
-                return it->second;
-            }
-        }
-        return 0.f;
-    }
-
-    inline float GetScrollY() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->ScrollY : 0.f;
-    }
-
-    inline float GetScrollMaxX() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return 0.f;
-        if (ctx->CurrentTabBarId != 0) {
-            return std::max(0.f, ctx->TabBarContentWidth - ctx->TabBarViewWidth);
-        }
-        return 0.f;
-    }
-
-    inline float GetWindowScrollViewHeight() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return 0.f;
-        float bottomInset = std::max(ctx->Style.WindowScrollBottomPadding, CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding));
-        float viewHeight = (ctx->WindowPos.y + ctx->WindowSize.y) - ctx->ContentStartY - bottomInset;
-        if (viewHeight < ctx->Style.WindowScrollMinViewHeight) viewHeight = ctx->Style.WindowScrollMinViewHeight;
-        return viewHeight;
-    }
-
-    inline float GetScrollMaxY() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return 0.f;
-        if (!ctx->ListBoxStateStack.empty()) {
-            size_t id = ctx->ListBoxStateStack.back().Id;
-            float boxHeight = ctx->ListBoxStateStack.back().Size.y;
-            auto it = ctx->ListBoxContentHeight.find(id);
-            float contentHeight = (it != ctx->ListBoxContentHeight.end()) ? it->second : 0.f;
-            return std::max(0.f, contentHeight - boxHeight);
-        }
-
-        float viewHeight = GetWindowScrollViewHeight();
-        return std::max(0.f, ctx->ContentHeight - viewHeight);
-    }
-
+    // 1. 无依赖纯工具函数
+    // 哈希与字符编码 / UTF-8
     inline constexpr size_t HashString(std::string_view str) noexcept {
         size_t hash = 14695981039346656037ULL;
         for (char c : str) {
@@ -2110,6 +1549,7 @@ namespace Shadow {
         return true;
     }
 
+    // 按键名称映射
     // 平台无关 ShadowKey 转字符串名称
     inline std::string GetKeyName(ShadowKey key) {
         if (key == ShadowKey_None) return "None";
@@ -2188,6 +1628,7 @@ namespace Shadow {
         return std::format("Unk {:X}", key);
     }
 
+    // 颜色空间转换
     inline void RGBtoHSV(float r, float g, float b, float& h, float& s, float& v) {
         float max_val = std::max({ r, g, b });
         float min_val = std::min({ r, g, b });
@@ -2224,651 +1665,530 @@ namespace Shadow {
         }
     }
 
-    inline bool IsMouseHoveringRaw(Vec2 pos, Vec2 size) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        return ctx->MousePos.x >= pos.x && ctx->MousePos.x <= pos.x + size.x &&
-            ctx->MousePos.y >= pos.y && ctx->MousePos.y <= pos.y + size.y;
+    // 纯几何与曲线细分
+    inline float CalcEffectiveRounding(float rounding, Vec2 size) noexcept {
+        if (rounding <= 0.0f || size.x <= 0.0f || size.y <= 0.0f) {
+            return 0.0f;
+        }
+        return std::min(rounding, std::min(size.x, size.y) * 0.5f);
     }
 
-    inline bool IsMouseHoveringResizeGrip(Vec2 windowPos, Vec2 windowSize, float effectiveGripSize, float cornerRadius) noexcept {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return false;
-
-        if (effectiveGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
-            return false;
+    inline float CalcRoundedCornerInsetAtOffset(float radius, float distFromEdge) noexcept {
+        if (radius <= 0.0f || distFromEdge >= radius) {
+            return 0.0f;
         }
-
-        const float u = (windowPos.x + windowSize.x) - ctx->MousePos.x;
-        const float v = (windowPos.y + windowSize.y) - ctx->MousePos.y;
-
-        if (u < 0.0f || v < 0.0f || (u + v) > effectiveGripSize) {
-            return false;
+        if (distFromEdge <= 0.0f) {
+            return radius;
         }
-
-        if (cornerRadius > 0.0f && u < cornerRadius && v < cornerRadius) {
-            const float dx = cornerRadius - u;
-            const float dy = cornerRadius - v;
-
-            if (dx * dx + dy * dy > cornerRadius * cornerRadius) {
-                return false;
-            }
-        }
-
-        return true;
+        const float dy = radius - distFromEdge;
+        return radius - std::sqrt(std::max(0.0f, radius * radius - dy * dy));
     }
 
-    inline bool CanMouseHoverCurrentContext(bool allowWhileActive = true) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-
-        if (ctx->CurrentWindowFlags & ShadowWindowFlags_NoMouseInputs) {
-            return false;
+    inline float CalcRoundedCornerSafePadding(float radius) noexcept {
+        if (radius <= 0.0f) {
+            return 0.0f;
         }
-
-        // 弹窗存在且当前正在绘制背景控件时屏蔽交互（弹窗优先级最高，多层级弹窗互相遮挡判定）
-        if (!ctx->ActivePopups.empty()) {
-            if (!ctx->InPopup) {
-                return false; // 不是任何弹窗内的控件，直接屏蔽
-            }
-            if (!ctx->PopupStack.empty()) {
-                size_t currentPopupId = ctx->PopupStack.back().Id;
-                bool foundCurrent = false;
-                for (size_t pid : ctx->ActivePopups) {
-                    if (foundCurrent) {
-                        // 在 ActivePopups 里排名靠后的属于更顶层的弹窗
-                        auto it = ctx->Windows.find(pid);
-                        if (it != ctx->Windows.end() && it->second.Id != 0) {
-                            if (IsMouseHoveringRaw(it->second.Pos, it->second.Size)) {
-                                return false;
-                            }
-                        }
-                    }
-                    if (pid == currentPopupId) {
-                        foundCurrent = true;
-                    }
-                }
-            }
-        }
-
-        // 窗口 Z 轴遮挡处理：不属于当前悬停窗口的背景元素直接屏蔽交互（排除当前窗口内的拖拽操作本身）
-        if (!ctx->InPopup && !ctx->InTooltip && ctx->CurrentWindow) {
-            if (ctx->HoveredWindowId != ctx->CurrentWindow->Id) {
-                if (!allowWhileActive) {
-                    return false;
-                }
-                bool activeInThisWindow = ctx->IsDragging || ctx->IsResizing || ctx->IsDraggingScrollbar ||
-                    (ctx->ActiveDragWindowId == ctx->CurrentWindow->Id &&
-                        (ctx->DraggingSliderId != 0 || ctx->DraggingTabId != 0 ||
-                            ctx->DraggingTabBarScrollId != 0 || ctx->DraggingListBoxScrollId != 0));
-
-                if (!activeInThisWindow) {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        return radius * ROUNDED_CORNER_INSET_FACTOR;
     }
 
-    inline bool IsAnyOtherWindowDragging(size_t selfId) noexcept {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return false;
-
-        if (ctx->DraggingSliderId != 0 || ctx->IsDraggingSV || ctx->IsDraggingHue ||
-            ctx->IsDraggingAlpha || ctx->DraggingTabId != 0 ||
-            ctx->DraggingTabBarScrollId != 0 || ctx->DraggingListBoxScrollId != 0) {
-            return true;
+    inline float CalcEffectiveResizeGripSize(float baseGripSize, float cornerRadius, Vec2 windowSize) noexcept {
+        if (baseGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
+            return 0.0f;
         }
-
-        for (size_t i = 0; i < ctx->PopupStack.size(); ++i) {
-            const auto& frame = ctx->PopupStack.Data[i];
-            if (frame.Id != 0 && frame.CurrentWindowId != 0 && frame.CurrentWindowId != selfId) {
-                if (frame.IsDragging || frame.IsResizing || frame.IsDraggingScrollbar) {
-                    return true;
-                }
-            }
-        }
-
-        for (const auto& pair : ctx->Windows) {
-            if (pair.first == selfId) continue;
-            if (ctx->FrameCount - pair.second.LastAccessedFrame > 1) continue;
-
-            bool overriddenByStack = false;
-            for (size_t i = 0; i < ctx->PopupStack.size(); ++i) {
-                if (ctx->PopupStack.Data[i].CurrentWindowId == pair.first) {
-                    overriddenByStack = true;
-                    break;
-                }
-            }
-            if (overriddenByStack) continue;
-
-            if (pair.second.IsDragging || pair.second.IsResizing || pair.second.IsDraggingScrollbar) {
-                return true;
-            }
-        }
-
-        return false;
+        const float effectiveSize = baseGripSize + cornerRadius * RESIZE_GRIP_DIAGONAL_OFFSET_FACTOR;
+        return std::min(effectiveSize, std::min(windowSize.x, windowSize.y) * 0.5f);
     }
 
-    inline bool IsMouseHovering(Vec2 pos, Vec2 size) {
-        if (!CanMouseHoverCurrentContext(true)) {
-            return false;
+    inline int CalcCircleAutoSegmentCount(float radius, float maxError = CIRCLE_TESSELLATION_MAX_ERROR) noexcept {
+        if (radius <= 0.0f) {
+            return CIRCLE_AUTO_MIN_SEGMENTS;
         }
-        return IsMouseHoveringRaw(pos, size);
+        const float err = std::max(0.05f, maxError);
+        if (err >= radius) {
+            return CIRCLE_AUTO_MIN_SEGMENTS;
+        }
+        const float cosHalf = std::clamp(1.0f - err / radius, -1.0f, 1.0f);
+        const float stepAngle = std::acos(cosHalf);
+        if (stepAngle <= 1e-5f) {
+            return CIRCLE_AUTO_MAX_SEGMENTS;
+        }
+        const int segs = static_cast<int>(std::ceil((SHADOW_TWO_PI * 0.5f) / stepAngle));
+        return std::clamp(segs, CIRCLE_AUTO_MIN_SEGMENTS, CIRCLE_AUTO_MAX_SEGMENTS);
     }
 
-    inline bool TryAssignKey(ShadowKey key) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-
-        if (ctx->AssigningHotkey) {
-            if (key == ShadowKey_Escape) {
-                *ctx->AssigningHotkey = ShadowKey_None;
-            }
-            else {
-                *ctx->AssigningHotkey = key;
-            }
-            ctx->AssigningHotkey = nullptr;
-            return true;
-        }
-        return false;
+    inline Vec2 EvalBezierCubic(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
+        const float u = 1.0f - t;
+        const float u2 = u * u;
+        const float t2 = t * t;
+        return {
+            u2 * u * p0.x + 3.0f * u2 * t * p1.x + 3.0f * u * t2 * p2.x + t2 * t * p3.x,
+            u2 * u * p0.y + 3.0f * u2 * t * p1.y + 3.0f * u * t2 * p2.y + t2 * t * p3.y
+        };
     }
 
-    inline bool HandleKeyDown(ShadowKey key, bool isRepeat = false) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return false;
+    inline void TessellateBezierCubicRecursive(
+        Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3,
+        float t0, float t1,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams,
+        float tolScaledSq,
+        int depth,
+        int minDepth)
+    {
+        const Vec2 c1 = { p0.x + (p3.x - p0.x) * (1.0f / 3.0f), p0.y + (p3.y - p0.y) * (1.0f / 3.0f) };
+        const Vec2 c2 = { p0.x + (p3.x - p0.x) * (2.0f / 3.0f), p0.y + (p3.y - p0.y) * (2.0f / 3.0f) };
+        const Vec2 e1 = { p1.x - c1.x, p1.y - c1.y };
+        const Vec2 e2 = { p2.x - c2.x, p2.y - c2.y };
+        const float errSq = std::max(e1.x * e1.x + e1.y * e1.y, e2.x * e2.x + e2.y * e2.y);
 
-        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
-        if (TryAssignKey(key)) return true;
-        if (!ctx->KeyStates[key]) {
-            ctx->HotkeyToggles[key] = !ctx->HotkeyToggles[key];
-            ctx->KeyPressed[key] = true; // 仅在初次按下的那一帧置为 true
-            ctx->KeyPressTime[key] = ctx->RealTimeSeconds;
-        }
-        else if (isRepeat) {
-            // 当接收到操作系统/引擎发出的重复按键事件时，触发单帧脉冲以支持长按连发
-            ctx->KeyPressed[key] = true;
-        }
-        ctx->KeyStates[key] = true;
-        return false;
-    }
-
-    inline void HandleKeyUp(ShadowKey key) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || key <= ShadowKey_None || key >= ShadowKey_COUNT) return;
-        ctx->KeyStates[key] = false;
-        ctx->KeyPressTime[key] = 0.0;
-    }
-
-    inline void ApplyHexInput(size_t hexId) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        auto it = ctx->InputBuffers.find(hexId);
-        if (it == ctx->InputBuffers.end()) return;
-        const std::string& hex = it->second;
-
-        if (hex.size() < 6) return;
-
-        uint8_t rgba[4] = { 0, 0, 0, 255 };
-        size_t count = std::min(hex.size() / 2, size_t(4));
-        for (size_t i = 0; i < count; ++i) {
-            uint8_t val = 0;
-            auto [ptr, ec] = std::from_chars(hex.data() + i * 2, hex.data() + i * 2 + 2, val, 16);
-            if (ec != std::errc() || ptr != hex.data() + i * 2 + 2) {
-                return;
-            }
-            rgba[i] = val;
-        }
-
-        *ctx->ColorPickerR = rgba[0] / 255.f;
-        *ctx->ColorPickerG = rgba[1] / 255.f;
-        *ctx->ColorPickerB = rgba[2] / 255.f;
-        if (ctx->ColorPickerA) *ctx->ColorPickerA = rgba[3] / 255.f;
-
-        RGBtoHSV(*ctx->ColorPickerR, *ctx->ColorPickerG, *ctx->ColorPickerB,
-            ctx->ColorPickerH, ctx->ColorPickerS, ctx->ColorPickerV);
-    }
-
-    // 检查某个按键是否是已注册的热键
-    inline bool IsHotkeyRegistered(ShadowKey key) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
-        for (auto& info : ctx->RegisteredHotkeyInfos) {
-            if (*info.hotkey == key && key != ShadowKey_None) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // 更新所有已注册热键的 is_active 状态（每帧调用，无论菜单是否打开）
-    inline void UpdateAllHotkeyStates() {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        for (auto& info : ctx->RegisteredHotkeyInfos) {
-            bool validKey = info.hotkey && (*info.hotkey > ShadowKey_None && *info.hotkey < ShadowKey_COUNT);
-            if (info.is_active && info.mode) {
-                switch (*info.mode) {
-                case HotkeyMode::None:
-                    *info.is_active = false;
-                    break;
-                case HotkeyMode::HoldOn:
-                    *info.is_active = validKey && ctx->KeyStates[*info.hotkey];
-                    break;
-                case HotkeyMode::HoldOff:
-                    *info.is_active = validKey && !ctx->KeyStates[*info.hotkey];
-                    break;
-                case HotkeyMode::ToggleOn:
-                    *info.is_active = validKey && ctx->HotkeyToggles[*info.hotkey];
-                    break;
-                case HotkeyMode::AlwaysOn:
-                    *info.is_active = true;
-                    break;
-                }
-            }
-            else if (info.is_active) {
-                // 没有模式指针（简单版本的HotKey），is_active 就是 hotkey 是否被按下
-                *info.is_active = validKey && ctx->KeyStates[*info.hotkey];
-            }
-        }
-    }
-
-    inline ShadowMouseCursor GetMouseCursor() {
-        GuiContext* ctx = GetCurrentContext(); 
-        return ctx ? ctx->MouseCursor : ShadowMouseCursor_Arrow;
-    }
-
-    inline void SetMouseCursor(ShadowMouseCursor cursor_type) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            ctx->MouseCursor = cursor_type; 
-        }
-    }
-
-    inline void AddMousePosEvent(float x, float y) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            ctx->MousePos.x = x; ctx->MousePos.y = y; 
-        }
-    }
-
-    inline void AddMouseButtonEvent(ShadowMouseButton button, bool down) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        ShadowKey mouseKey = ShadowKey_None;
-        switch (button) {
-        case ShadowMouseButton_Left:   mouseKey = ShadowKey_MouseLeft; break;
-        case ShadowMouseButton_Right:  mouseKey = ShadowKey_MouseRight; break;
-        case ShadowMouseButton_Middle: mouseKey = ShadowKey_MouseMiddle; break;
-        case 3:                        mouseKey = ShadowKey_MouseX1; break;
-        case 4:                        mouseKey = ShadowKey_MouseX2; break;
-        default: break;
-        }
-
-        if (down) {
-            bool wasDown = (mouseKey != ShadowKey_None) ? ctx->KeyStates[mouseKey] : false;
-            if (mouseKey != ShadowKey_None && HandleKeyDown(mouseKey)) {
-                return;
-            }
-            if (button == ShadowMouseButton_Left) {
-                ctx->MouseDown = true;
-                if (!wasDown) ctx->MouseClicked = true;
-            }
-            else if (button == ShadowMouseButton_Right) {
-                ctx->RightMouseDown = true;
-                if (!wasDown) ctx->RightMouseClicked = true;
-            }
-            else if (button == ShadowMouseButton_Middle) {
-                ctx->MiddleMouseDown = true;
-                if (!wasDown) ctx->MiddleMouseClicked = true;
-            }
-        }
-        else {
-            if (mouseKey != ShadowKey_None) {
-                HandleKeyUp(mouseKey);
-            }
-            if (button == ShadowMouseButton_Left) {
-                ctx->MouseDown = false;
-                ctx->IsDragging = false;
-                ctx->IsResizing = false;
-            }
-            else if (button == ShadowMouseButton_Right) {
-                ctx->RightMouseDown = false;
-            }
-            else if (button == ShadowMouseButton_Middle) {
-                ctx->MiddleMouseDown = false;
-            }
-        }
-    }
-
-    inline void AddMouseWheelEvent(float wheelY) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            ctx->MouseWheel += wheelY; 
-        }
-    }
-
-    inline bool AddKeyEvent(ShadowKey key, bool down, bool isRepeat = false) {
-        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
-        if (down) {
-            return HandleKeyDown(key, isRepeat);
-        }
-        else {
-            HandleKeyUp(key);
-            return false;
-        }
-    }
-
-    inline void AddInputCharacter(unsigned int c) {
-        if (GuiContext* ctx = GetCurrentContext()) { 
-            if (IsValidInputCodepoint(static_cast<uint32_t>(c))) { 
-                ctx->InputChars.push_back(static_cast<uint32_t>(c)); 
-            } 
-        }
-    }
-
-    inline void AddInputCharacterUTF16(unsigned short c) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        uint32_t cp = static_cast<uint32_t>(c);
-        if (cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_HIGH_MAX) {
-            ctx->InputPendingSurrogate = static_cast<uint16_t>(cp);
-            return;
-        }
-        if (cp >= UNICODE_SURROGATE_LOW_MIN && cp <= UNICODE_SURROGATE_LOW_MAX) {
-            if (ctx->InputPendingSurrogate >= UNICODE_SURROGATE_HIGH_MIN &&
-                ctx->InputPendingSurrogate <= UNICODE_SURROGATE_HIGH_MAX) {
-                uint32_t high = static_cast<uint32_t>(ctx->InputPendingSurrogate) - UNICODE_SURROGATE_HIGH_MIN;
-                uint32_t low = cp - UNICODE_SURROGATE_LOW_MIN;
-                ctx->InputPendingSurrogate = 0;
-                AddInputCharacter(UNICODE_BMP_SUPPLEMENT_BASE + ((high << 10) | low));
-            }
-            else {
-                ctx->InputPendingSurrogate = 0;
+        if ((depth >= minDepth && errSq <= tolScaledSq) || depth >= BEZIER_TESSELLATION_MAX_DEPTH) {
+            outPoints.push_back(p3);
+            if (outParams) {
+                outParams->push_back(t1);
             }
             return;
         }
-        ctx->InputPendingSurrogate = 0;
-        AddInputCharacter(cp);
+
+        const Vec2 p01 = { (p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f };
+        const Vec2 p12 = { (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f };
+        const Vec2 p23 = { (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f };
+        const Vec2 p012 = { (p01.x + p12.x) * 0.5f, (p01.y + p12.y) * 0.5f };
+        const Vec2 p123 = { (p12.x + p23.x) * 0.5f, (p12.y + p23.y) * 0.5f };
+        const Vec2 p0123 = { (p012.x + p123.x) * 0.5f, (p012.y + p123.y) * 0.5f };
+        const float tm = (t0 + t1) * 0.5f;
+
+        TessellateBezierCubicRecursive(p0, p01, p012, p0123, t0, tm, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
+        TessellateBezierCubicRecursive(p0123, p123, p23, p3, tm, t1, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
     }
 
-    inline void AddInputCharactersUTF8(std::string_view utf8_str) {
-        size_t pos = 0;
-        while (pos < utf8_str.size()) {
-            size_t nextPos = pos;
-            uint32_t cp = DecodeUTF8Codepoint(utf8_str, pos, nextPos);
-            pos = nextPos;
-            AddInputCharacter(cp);
+    inline void TessellateBezierCubic(
+        Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams = nullptr,
+        float tessTol = BEZIER_TESSELLATION_TOLERANCE,
+        int minDepth = 0)
+    {
+        outPoints.clear();
+        if (outParams) {
+            outParams->clear();
         }
+        outPoints.push_back(p0);
+        if (outParams) {
+            outParams->push_back(0.0f);
+        }
+        const float tolScaled = std::max(0.05f, tessTol) * (4.0f / 3.0f);
+        TessellateBezierCubicRecursive(p0, p1, p2, p3, 0.0f, 1.0f, outPoints, outParams, tolScaled * tolScaled, 0, minDepth);
     }
 
-    // 注册函数
-    inline void RegisterHotkey(int* hotkey, HotkeyMode* mode, bool* is_active) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
+    inline Vec2 EvalBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
+        const float u = 1.0f - t;
+        return {
+            u * u * p1.x + 2.0f * u * t * p2.x + t * t * p3.x,
+            u * u * p1.y + 2.0f * u * t * p2.y + t * t * p3.y
+        };
+    }
 
-        // 检查是否已注册（通过hotkey指针判断）
-        for (auto& info : ctx->RegisteredHotkeyInfos) {
-            if (info.hotkey == hotkey) {
-                // 已注册，更新信息
-                info.mode = mode;
-                info.is_active = is_active;
-                return;
+    inline void TessellateBezierQuadraticRecursive(
+        Vec2 p1, Vec2 p2, Vec2 p3,
+        float t0, float t1,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams,
+        float tolScaledSq,
+        int depth,
+        int minDepth)
+    {
+        const Vec2 err = {
+            p2.x - (p1.x + p3.x) * 0.5f,
+            p2.y - (p1.y + p3.y) * 0.5f
+        };
+        const float errSq = err.x * err.x + err.y * err.y;
+
+        if ((depth >= minDepth && errSq <= tolScaledSq) || depth >= BEZIER_TESSELLATION_MAX_DEPTH) {
+            outPoints.push_back(p3);
+            if (outParams) {
+                outParams->push_back(t1);
             }
-        }
-        // 未注册，添加新条目
-        ctx->RegisteredHotkeyInfos.push_back({ hotkey, mode, is_active });
-    }
-
-    inline void CloseCurrentPopup() {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        if (ctx->ActivePopups.empty())
             return;
-
-        // 如果当前处于弹窗上下文，标记栈顶备份为已关闭
-        if (ctx->InPopup && !ctx->PopupStack.empty()) {
-            auto& backup = ctx->PopupStack.back();
-            backup.Closed = true;
         }
 
-        ctx->ActivePopups.pop_back();
+        const Vec2 p12 = { (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f };
+        const Vec2 p23 = { (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f };
+        const Vec2 p123 = { (p12.x + p23.x) * 0.5f, (p12.y + p23.y) * 0.5f };
+        const float tm = (t0 + t1) * 0.5f;
+
+        TessellateBezierQuadraticRecursive(p1, p12, p123, t0, tm, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
+        TessellateBezierQuadraticRecursive(p123, p23, p3, tm, t1, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
     }
 
-    inline void PushClipRect(Vec2 min, Vec2 max) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        ctx->ClipStack.push_back({ min, max });
-        ctx->ClippingEnabled = true;
-
-        if (ctx->ClipStack.size() > 1) {
-            Vec2 prevMin = ctx->ClipMin;
-            Vec2 prevMax = ctx->ClipMax;
-            ctx->ClipMin.x = std::max(prevMin.x, min.x);
-            ctx->ClipMin.y = std::max(prevMin.y, min.y);
-            ctx->ClipMax.x = std::min(prevMax.x, max.x);
-            ctx->ClipMax.y = std::min(prevMax.y, max.y);
+    inline void TessellateBezierQuadratic(
+        Vec2 p1, Vec2 p2, Vec2 p3,
+        std::vector<Vec2>& outPoints,
+        std::vector<float>* outParams = nullptr,
+        float tessTol = BEZIER_TESSELLATION_TOLERANCE,
+        int minDepth = 0)
+    {
+        outPoints.clear();
+        if (outParams) {
+            outParams->clear();
         }
-        else {
-            ctx->ClipMin = min;
-            ctx->ClipMax = max;
+        outPoints.push_back(p1);
+        if (outParams) {
+            outParams->push_back(0.0f);
         }
+        const float tolScaled = std::max(0.05f, tessTol) * 2.0f;
+        TessellateBezierQuadraticRecursive(p1, p2, p3, 0.0f, 1.0f, outPoints, outParams, tolScaled * tolScaled, 0, minDepth);
     }
 
-    inline void PopClipRect() {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
+    // 2. 全局上下文、主题与生命周期
+    inline GuiContext* g_CurrentContext = nullptr;
 
-        if (!ctx->ClipStack.empty()) {
-            ctx->ClipStack.pop_back();
-        }
-
-        if (ctx->ClipStack.empty()) {
-            ctx->ClippingEnabled = false;
-        }
-        else {
-            // 从头重建当前的剪裁交集区域
-            ctx->ClipMin = ctx->ClipStack[0].first;
-            ctx->ClipMax = ctx->ClipStack[0].second;
-            for (size_t i = 1; i < ctx->ClipStack.size(); ++i) {
-                ctx->ClipMin.x = std::max(ctx->ClipMin.x, ctx->ClipStack[i].first.x);
-                ctx->ClipMin.y = std::max(ctx->ClipMin.y, ctx->ClipStack[i].first.y);
-                ctx->ClipMax.x = std::min(ctx->ClipMax.x, ctx->ClipStack[i].second.x);
-                ctx->ClipMax.y = std::min(ctx->ClipMax.y, ctx->ClipStack[i].second.y);
-            }
-        }
+    inline GuiContext* GetCurrentContext() {
+        return g_CurrentContext;
     }
 
-    inline bool IsRectVisible(Vec2 pos, Vec2 size) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return true;
-
-        if (!ctx->ClippingEnabled) return true;
-        if (pos.x + size.x < ctx->ClipMin.x || pos.x > ctx->ClipMax.x ||
-            pos.y + size.y < ctx->ClipMin.y || pos.y > ctx->ClipMax.y) {
-            return false;
-        }
-        return true;
+    inline void SetCurrentContext(GuiContext* ctx) {
+        g_CurrentContext = ctx;
     }
 
-    inline bool IsItemVerticallyClipped(float itemHeight) noexcept {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return false;
-
-        if (!ctx->ClippingEnabled) return false;
-        if (ctx->ClipMin.x >= ctx->ClipMax.x || ctx->ClipMin.y >= ctx->ClipMax.y) return true;
-        return (ctx->Cursor.y + itemHeight < ctx->ClipMin.y) || (ctx->Cursor.y > ctx->ClipMax.y);
-    }
-
-    inline bool IsRectFullyVisible(Vec2 pos, Vec2 size) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return true;
-
-        if (!ctx->ClippingEnabled) return true;
-        return pos.x >= ctx->ClipMin.x && pos.y >= ctx->ClipMin.y &&
-            (pos.x + size.x) <= ctx->ClipMax.x && (pos.y + size.y) <= ctx->ClipMax.y;
-    }
-
-    inline void ClipRect(Vec2& pos, Vec2& size) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        if (!ctx->ClippingEnabled) return;
-
-        if (pos.x < ctx->ClipMin.x) {
-            size.x -= (ctx->ClipMin.x - pos.x);
-            pos.x = ctx->ClipMin.x;
-        }
-        if (pos.y < ctx->ClipMin.y) {
-            size.y -= (ctx->ClipMin.y - pos.y);
-            pos.y = ctx->ClipMin.y;
-        }
-        if (pos.x + size.x > ctx->ClipMax.x) {
-            size.x = ctx->ClipMax.x - pos.x;
-        }
-        if (pos.y + size.y > ctx->ClipMax.y) {
-            size.y = ctx->ClipMax.y - pos.y;
-        }
-
-        if (size.x < 0.f) size.x = 0.f;
-        if (size.y < 0.f) size.y = 0.f;
-    }
-
-    inline Vec2 MeasureTextSize(std::string_view text) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return { 0.f, 0.f };
-
-        if (text.empty()) return { 0.f, 0.f };
-        ShadowFont font = ctx->DefaultFont;
-        float scaleVal = 1.0f;
-        bool noSDF = false;
-        if (!ctx->FontStack.empty()) {
-            font = ctx->FontStack.back().Font;
-            scaleVal = ctx->FontStack.back().Scale;
-            noSDF = ctx->FontStack.back().NoSDF;
-        }
-        if (ctx->TextSizeFn && font) {
-            return ctx->TextSizeFn(font, scaleVal, noSDF, text);
-        }
-        return { 0.f, 0.f };
-    }
-
-    inline Vec2 MeasureTextSize(std::wstring_view text) {
-        if (text.empty()) return { 0.f, 0.f };
-        return MeasureTextSize(ToUTF8(text));
-    }
-
-    inline float MeasureCharWidth(wchar_t ch) {
-        return MeasureTextSize(std::wstring_view(&ch, 1)).x;
-    }
-
-    inline float MeasureTextHeight(std::string_view text) {
-        if (text.empty()) return 0.f;
-
-        Vec2 size = MeasureTextSize(text);
-        return size.y;
-    }
-
-    inline ShadowTexture LoadTextureFromBuffer(const unsigned char* BufferData, size_t BufferSize) {
+    inline ShadowDrawData* GetDrawData() {
         GuiContext* ctx = GetCurrentContext();
-
-        if (ctx && ctx->LoadTextureFromBufferCallback) {
-            return ctx->LoadTextureFromBufferCallback(BufferData, BufferSize);
-        }
-
-        return ShadowTexture{};
+        return (ctx && ctx->DrawData.Valid) ? &ctx->DrawData : nullptr;
     }
 
-    inline ShadowTexture LoadTextureFromFile(const wchar_t* FilePath) {
-        GuiContext* ctx = GetCurrentContext();
-
-        if (ctx && ctx->LoadTextureFromFileCallback) {
-            return ctx->LoadTextureFromFileCallback(FilePath);
-        }
-
-        return ShadowTexture{};
-    }
-
-    inline ShadowFont LoadFontFromFile(const wchar_t* FilePath, int32_t FontSize = DEFAULT_FONT_SIZE) {
-        GuiContext* ctx = GetCurrentContext();
-
-        if (ctx && ctx->LoadFontFromFileCallback) {
-            return ctx->LoadFontFromFileCallback(FilePath, FontSize);
-        }
-
-        return ShadowFont{};
-    }
-
-    inline ShadowFont LoadFontFromBuffer(const unsigned char* BufferData, size_t BufferSize, int32_t FontSize = DEFAULT_FONT_SIZE) {
-        GuiContext* ctx = GetCurrentContext();
-
-        if (ctx && ctx->LoadFontFromBufferCallback) {
-            return ctx->LoadFontFromBufferCallback(BufferData, BufferSize, FontSize);
-        }
-
-        return ShadowFont{};
-    }
-
-    inline void SetBackendSupportsTextPixelClipping(bool enabled = true) {
+    inline ShadowIO& GetIO() {
         if (GuiContext* ctx = GetCurrentContext()) {
-            ctx->BackendSupportsTextPixelClipping = enabled;
+            return ctx->IO;
         }
+        static thread_local ShadowIO s_NullIO{};
+        s_NullIO = ShadowIO{};
+        return s_NullIO;
     }
 
-    inline void UpdateItemHeight() {
+    inline ShadowDrawList* GetWindowDrawList() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return nullptr;
+        if (ctx->InTooltip) return &ctx->TooltipDrawList;
+        if (ctx->CurrentWindow) return &ctx->CurrentWindow->DrawList;
+        return &ctx->BackgroundDrawList;
+    }
+
+    inline ShadowDrawList* GetBackgroundDrawList() {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx ? &ctx->BackgroundDrawList : nullptr;
+    }
+
+    inline ShadowDrawList* GetForegroundDrawList() {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx ? &ctx->ForegroundDrawList : nullptr;
+    }
+
+    inline GuiStyle& GetStyle() {
+        if (GuiContext* ctx = GetCurrentContext()) {
+            return ctx->Style;
+        }
+        static thread_local GuiStyle s_NullStyle{};
+        s_NullStyle = GuiStyle{};
+        return s_NullStyle;
+    }
+
+    // 深海主题
+    inline void StyleColorsOcean() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
+        auto& colors = ctx->Style.Colors;
+        ctx->StyleInitialized = true;
 
-        Vec2 charSize = MeasureTextSize("A");
-        ctx->ItemHeight = charSize.y > 0.f ? charSize.y + ctx->Style.FramePadding.y * 2.f : ctx->Style.DefaultItemHeight;
+        colors[GuiCol_WindowBg] = { 0.001f, 0.003f, 0.006f, 0.800f };
+        colors[GuiCol_PopupBg] = { 0.002f, 0.006f, 0.011f, 0.940f };
+        colors[GuiCol_TitleBarBg] = { 0.001f, 0.002f, 0.003f, 0.600f };
+
+        colors[GuiCol_Text] = { 0.797f, 0.867f, 0.933f, 1.000f };
+        colors[GuiCol_TextHighlight] = { 0.916f, 0.957f, 1.000f, 1.000f };
+        colors[GuiCol_TextDisabled] = { 0.139f, 0.201f, 0.267f, 1.000f };
+
+        colors[GuiCol_FrameBg] = { 0.007f, 0.016f, 0.029f, 0.720f };
+        colors[GuiCol_FrameBgHovered] = { 0.013f, 0.030f, 0.055f, 0.840f };
+
+        colors[GuiCol_Button] = { 0.010f, 0.024f, 0.045f, 0.840f };
+        colors[GuiCol_ButtonHovered] = { 0.019f, 0.045f, 0.083f, 0.920f };
+
+        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_TabHovered] = { 0.016f, 0.058f, 0.122f, 0.920f };
+        colors[GuiCol_TabActive] = { 0.009f, 0.032f, 0.066f, 0.880f };
+
+        colors[GuiCol_SliderGrab] = { 0.017f, 0.163f, 0.325f, 1.000f };
+        colors[GuiCol_SliderKnob] = { 0.850f, 0.908f, 0.957f, 1.000f };
+
+        colors[GuiCol_CheckMark] = { 0.038f, 0.294f, 0.530f, 1.000f };
+        colors[GuiCol_ActiveIndicator] = { 0.038f, 0.294f, 0.530f, 1.000f };
+        colors[GuiCol_InactiveIndicator] = { 0.009f, 0.020f, 0.036f, 0.850f };
+
+        colors[GuiCol_Border] = { 0.025f, 0.057f, 0.099f, 0.700f };
+        colors[GuiCol_PopupBorder] = { 0.043f, 0.104f, 0.180f, 0.850f };
+        colors[GuiCol_Separator] = { 0.012f, 0.028f, 0.051f, 0.750f };
+
+        colors[GuiCol_ResizeGrip] = { 0.013f, 0.030f, 0.055f, 0.600f };
+        colors[GuiCol_ResizeGripActive] = { 0.038f, 0.294f, 0.530f, 1.000f };
+        colors[GuiCol_ResizeGripHovered] = { 0.021f, 0.154f, 0.289f, 0.900f };
+
+        colors[GuiCol_ErrorText] = { 0.891f, 0.133f, 0.133f, 1.000f };
+        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.650f };
+        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
+        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+
+        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
+        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
+
+        colors[GuiCol_ControlDisabled] = { 0.007f, 0.016f, 0.029f, 0.450f };
+
+        colors[GuiCol_SwitchBg] = { 0.007f, 0.016f, 0.029f, 0.850f };
+        colors[GuiCol_SwitchBgHovered] = { 0.013f, 0.030f, 0.055f, 0.920f };
+        colors[GuiCol_SwitchBgActive] = { 0.017f, 0.163f, 0.325f, 1.000f };
+        colors[GuiCol_SwitchBgActiveHovered] = { 0.038f, 0.294f, 0.530f, 1.000f };
+        colors[GuiCol_SwitchKnob] = { 0.850f, 0.908f, 0.957f, 1.000f };
+
+        colors[GuiCol_DropdownActive] = { 0.014f, 0.062f, 0.133f, 0.950f };
+
+        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
     }
 
-    inline void PushFont(ShadowFont font, float scale = 1.0f) {
-        GuiContext* ctx = GetCurrentContext(); 
+    // 紫曜主题
+    inline void StyleColorsAmethyst() {
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
+        auto& colors = ctx->Style.Colors;
+        ctx->StyleInitialized = true;
 
-        ctx->FontStack.push_back({ font, scale, false });
-        UpdateItemHeight();
+        colors[GuiCol_WindowBg] = { 0.002f, 0.002f, 0.005f, 0.800f };
+        colors[GuiCol_PopupBg] = { 0.004f, 0.003f, 0.010f, 0.940f };
+        colors[GuiCol_TitleBarBg] = { 0.001f, 0.001f, 0.002f, 0.600f };
+
+        colors[GuiCol_Text] = { 0.828f, 0.797f, 0.916f, 1.000f };
+        colors[GuiCol_TextHighlight] = { 0.957f, 0.942f, 1.000f, 1.000f };
+        colors[GuiCol_TextDisabled] = { 0.191f, 0.170f, 0.267f, 1.000f };
+
+        colors[GuiCol_FrameBg] = { 0.017f, 0.013f, 0.036f, 0.720f };
+        colors[GuiCol_FrameBgHovered] = { 0.032f, 0.024f, 0.066f, 0.840f };
+
+        colors[GuiCol_Button] = { 0.027f, 0.020f, 0.057f, 0.840f };
+        colors[GuiCol_ButtonHovered] = { 0.048f, 0.034f, 0.106f, 0.920f };
+
+        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_TabHovered] = { 0.057f, 0.038f, 0.148f, 0.920f };
+        colors[GuiCol_TabActive] = { 0.033f, 0.023f, 0.087f, 0.880f };
+
+        colors[GuiCol_SliderGrab] = { 0.142f, 0.091f, 0.626f, 1.000f };
+        colors[GuiCol_SliderKnob] = { 0.900f, 0.875f, 0.957f, 1.000f };
+
+        colors[GuiCol_CheckMark] = { 0.227f, 0.157f, 0.813f, 1.000f };
+        colors[GuiCol_ActiveIndicator] = { 0.227f, 0.157f, 0.813f, 1.000f };
+        colors[GuiCol_InactiveIndicator] = { 0.020f, 0.015f, 0.040f, 0.850f };
+
+        colors[GuiCol_Border] = { 0.055f, 0.045f, 0.106f, 0.700f };
+        colors[GuiCol_PopupBorder] = { 0.101f, 0.076f, 0.220f, 0.850f };
+        colors[GuiCol_Separator] = { 0.028f, 0.022f, 0.057f, 0.750f };
+
+        colors[GuiCol_ResizeGrip] = { 0.032f, 0.024f, 0.066f, 0.600f };
+        colors[GuiCol_ResizeGripActive] = { 0.227f, 0.157f, 0.813f, 1.000f };
+        colors[GuiCol_ResizeGripHovered] = { 0.105f, 0.068f, 0.440f, 0.900f };
+
+        colors[GuiCol_ErrorText] = { 0.875f, 0.127f, 0.191f, 1.000f };
+        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.650f };
+        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
+        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+
+        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
+        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
+
+        colors[GuiCol_ControlDisabled] = { 0.017f, 0.013f, 0.036f, 0.450f };
+
+        colors[GuiCol_SwitchBg] = { 0.017f, 0.013f, 0.036f, 0.850f };
+        colors[GuiCol_SwitchBgHovered] = { 0.032f, 0.024f, 0.066f, 0.920f };
+        colors[GuiCol_SwitchBgActive] = { 0.142f, 0.091f, 0.626f, 1.000f };
+        colors[GuiCol_SwitchBgActiveHovered] = { 0.227f, 0.157f, 0.813f, 1.000f };
+        colors[GuiCol_SwitchKnob] = { 0.900f, 0.875f, 0.957f, 1.000f };
+
+        colors[GuiCol_DropdownActive] = { 0.058f, 0.037f, 0.163f, 0.950f };
+
+        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
     }
 
-    inline void PopFont() {
-        GuiContext* ctx = GetCurrentContext(); 
+    // 黑暗主题
+    inline void StyleColorsDark() {
+        GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
+        auto& colors = ctx->Style.Colors;
+        ctx->StyleInitialized = true;
 
-        if (!ctx->FontStack.empty()) {
-            ctx->FontStack.pop_back();
-            UpdateItemHeight();
+        colors[GuiCol_WindowBg] = { 0.003f, 0.003f, 0.004f, 1.000f };
+        colors[GuiCol_PopupBg] = { 0.004f, 0.004f, 0.005f, 0.980f };
+        colors[GuiCol_TitleBarBg] = { 0.002f, 0.002f, 0.003f, 1.000f };
+
+        colors[GuiCol_Text] = { 0.850f, 0.850f, 0.880f, 1.000f };
+        colors[GuiCol_TextHighlight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+        colors[GuiCol_TextDisabled] = { 0.140f, 0.140f, 0.160f, 1.000f };
+
+        colors[GuiCol_FrameBg] = { 0.006f, 0.006f, 0.008f, 1.000f };
+        colors[GuiCol_FrameBgHovered] = { 0.010f, 0.010f, 0.013f, 1.000f };
+
+        colors[GuiCol_Button] = { 0.010f, 0.010f, 0.013f, 1.000f };
+        colors[GuiCol_ButtonHovered] = { 0.020f, 0.020f, 0.025f, 1.000f };
+
+        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_TabHovered] = { 0.008f, 0.008f, 0.010f, 1.000f };
+        colors[GuiCol_TabActive] = { 0.015f, 0.015f, 0.018f, 1.000f };
+
+        colors[GuiCol_SliderGrab] = { 0.008f, 0.160f, 0.920f, 1.000f };
+        colors[GuiCol_SliderKnob] = { 1.000f, 1.000f, 1.000f, 1.000f };
+
+        colors[GuiCol_CheckMark] = { 0.008f, 0.160f, 0.920f, 1.000f };
+        colors[GuiCol_ActiveIndicator] = { 0.008f, 0.160f, 0.920f, 1.000f };
+        colors[GuiCol_InactiveIndicator] = { 0.030f, 0.030f, 0.035f, 1.000f };
+
+        colors[GuiCol_Border] = { 0.015f, 0.015f, 0.018f, 0.600f };
+        colors[GuiCol_PopupBorder] = { 0.020f, 0.020f, 0.025f, 0.800f };
+        colors[GuiCol_Separator] = { 0.012f, 0.012f, 0.015f, 1.000f };
+
+        colors[GuiCol_ResizeGrip] = { 0.010f, 0.010f, 0.013f, 1.000f };
+        colors[GuiCol_ResizeGripActive] = { 0.008f, 0.160f, 0.920f, 1.000f };
+        colors[GuiCol_ResizeGripHovered] = { 0.015f, 0.220f, 0.980f, 1.000f };
+
+        colors[GuiCol_ErrorText] = { 0.900f, 0.050f, 0.050f, 1.000f };
+        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
+        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 1.000f };
+        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
+        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+
+        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+        colors[GuiCol_CheckerboardDark] = { 0.400f, 0.400f, 0.400f, 1.000f };
+        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
+
+        colors[GuiCol_ControlDisabled] = { 0.006f, 0.006f, 0.008f, 0.500f };
+
+        colors[GuiCol_SwitchBg] = { 0.030f, 0.030f, 0.035f, 1.000f };
+        colors[GuiCol_SwitchBgHovered] = { 0.045f, 0.045f, 0.052f, 1.000f };
+        colors[GuiCol_SwitchBgActive] = { 0.008f, 0.160f, 0.920f, 1.000f };
+        colors[GuiCol_SwitchBgActiveHovered] = { 0.015f, 0.220f, 0.980f, 1.000f };
+        colors[GuiCol_SwitchKnob] = { 0.900f, 0.900f, 0.950f, 1.000f };
+
+        colors[GuiCol_DropdownActive] = { 0.015f, 0.015f, 0.018f, 1.000f };
+
+        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
+    }
+
+    // 灰色主题
+    inline void StyleColorsGrey() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+        auto& colors = ctx->Style.Colors;
+        ctx->StyleInitialized = true;
+
+        colors[GuiCol_WindowBg] = { 0.004f, 0.004f, 0.005f, 0.780f };
+        colors[GuiCol_PopupBg] = { 0.007f, 0.007f, 0.008f, 0.940f };
+        colors[GuiCol_TitleBarBg] = { 0.002f, 0.002f, 0.002f, 0.600f };
+
+        colors[GuiCol_Text] = { 0.766f, 0.766f, 0.797f, 1.000f };
+        colors[GuiCol_TextHighlight] = { 0.957f, 0.957f, 0.974f, 1.000f };
+        colors[GuiCol_TextDisabled] = { 0.180f, 0.180f, 0.205f, 1.000f };
+
+        colors[GuiCol_FrameBg] = { 0.015f, 0.015f, 0.019f, 0.740f };
+        colors[GuiCol_FrameBgHovered] = { 0.030f, 0.030f, 0.038f, 0.850f };
+
+        colors[GuiCol_Button] = { 0.025f, 0.025f, 0.033f, 0.840f };
+        colors[GuiCol_ButtonHovered] = { 0.048f, 0.048f, 0.062f, 0.920f };
+
+        colors[GuiCol_Tab] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_TabHovered] = { 0.066f, 0.066f, 0.084f, 0.940f };
+        colors[GuiCol_TabActive] = { 0.040f, 0.040f, 0.051f, 0.900f };
+
+        colors[GuiCol_SliderGrab] = { 0.122f, 0.122f, 0.148f, 1.000f };
+        colors[GuiCol_SliderKnob] = { 0.891f, 0.891f, 0.916f, 1.000f };
+
+        colors[GuiCol_CheckMark] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_ActiveIndicator] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_InactiveIndicator] = { 0.017f, 0.017f, 0.022f, 0.850f };
+
+        colors[GuiCol_Border] = { 0.062f, 0.062f, 0.078f, 0.700f };
+        colors[GuiCol_PopupBorder] = { 0.112f, 0.112f, 0.139f, 0.850f };
+        colors[GuiCol_Separator] = { 0.028f, 0.028f, 0.036f, 0.750f };
+
+        colors[GuiCol_ResizeGrip] = { 0.030f, 0.030f, 0.038f, 0.600f };
+        colors[GuiCol_ResizeGripActive] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_ResizeGripHovered] = { 0.122f, 0.122f, 0.148f, 0.900f };
+
+        colors[GuiCol_ErrorText] = { 0.875f, 0.127f, 0.127f, 1.000f };
+        colors[GuiCol_TextShadow] = { 0.000f, 0.000f, 0.000f, 0.700f };
+        colors[GuiCol_TextOutline] = { 0.000f, 0.000f, 0.000f, 0.000f };
+        colors[GuiCol_ColorPickerDark] = { 0.000f, 0.000f, 0.000f, 1.000f };
+        colors[GuiCol_ColorPickerLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+
+        colors[GuiCol_CheckerboardLight] = { 1.000f, 1.000f, 1.000f, 1.000f };
+        colors[GuiCol_CheckerboardDark] = { 0.320f, 0.320f, 0.320f, 1.000f };
+        colors[GuiCol_ColorPickerShadow] = { 0.000f, 0.000f, 0.000f, 1.000f };
+
+        colors[GuiCol_ControlDisabled] = { 0.015f, 0.015f, 0.019f, 0.450f };
+
+        colors[GuiCol_SwitchBg] = { 0.015f, 0.015f, 0.019f, 0.850f };
+        colors[GuiCol_SwitchBgHovered] = { 0.030f, 0.030f, 0.038f, 0.920f };
+        colors[GuiCol_SwitchBgActive] = { 0.122f, 0.122f, 0.148f, 1.000f };
+        colors[GuiCol_SwitchBgActiveHovered] = { 0.349f, 0.349f, 0.400f, 1.000f };
+        colors[GuiCol_SwitchKnob] = { 0.891f, 0.891f, 0.916f, 1.000f };
+
+        colors[GuiCol_DropdownActive] = { 0.058f, 0.058f, 0.076f, 0.950f };
+
+        colors[GuiCol_Transparent] = { 0.000f, 0.000f, 0.000f, 0.000f };
+    }
+
+    inline void CopyBackendBindings(GuiContext* dst, const GuiContext* src) {
+        if (!dst || !src || dst == src) return;
+        dst->DefaultFont = src->DefaultFont;
+        dst->TextSizeFn = src->TextSizeFn;
+        dst->LoadTextureFromBufferCallback = src->LoadTextureFromBufferCallback;
+        dst->LoadTextureFromFileCallback = src->LoadTextureFromFileCallback;
+        dst->LoadFontFromFileCallback = src->LoadFontFromFileCallback;
+        dst->LoadFontFromBufferCallback = src->LoadFontFromBufferCallback;
+        dst->SetClipboardTextCallback = src->SetClipboardTextCallback;
+        dst->GetClipboardTextCallback = src->GetClipboardTextCallback;
+        dst->BackendSupportsTextPixelClipping = src->BackendSupportsTextPixelClipping;
+        dst->IO.BackendRenderer = src->IO.BackendRenderer;
+        dst->IO.BackendPlatform = src->IO.BackendPlatform;
+        dst->IO.PlatformHandle = src->IO.PlatformHandle;
+    }
+
+    inline GuiContext* CreateContext(const GuiContext* sharedBackendCtx = nullptr) {
+        GuiContext* prevCtx = g_CurrentContext;
+        GuiContext* ctx = new GuiContext();
+        if (sharedBackendCtx) {
+            CopyBackendBindings(ctx, sharedBackendCtx);
         }
-    }
-
-    inline void PushFontNoSDF(ShadowFont font, float scale = 1.0f) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        ctx->FontStack.push_back({ font, scale, true });
-        UpdateItemHeight();
-    }
-
-    inline void PushTexture(ShadowTexture texture) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        ctx->TextureStack.push_back(texture);
-    }
-
-    inline void PopTexture() {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return;
-
-        if (!ctx->TextureStack.empty()) {
-            ctx->TextureStack.pop_back();
+        g_CurrentContext = ctx;
+        StyleColorsOcean();
+        ctx->StyleInitialized = true;
+        if (prevCtx != nullptr) {
+            g_CurrentContext = prevCtx;
         }
+        return ctx;
     }
 
+    inline void DestroyContext(GuiContext* ctx = nullptr) {
+        if (ctx == nullptr) {
+            ctx = g_CurrentContext;
+        }
+        if (ctx == nullptr) {
+            return;
+        }
+        if (g_CurrentContext == ctx) {
+            g_CurrentContext = nullptr;
+        }
+        delete ctx;
+    }
+
+    // 3. 核心状态与中间层函数
+    // ID 栈与标签解析
     inline size_t MixID(size_t id) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return id;
@@ -2929,71 +2249,30 @@ namespace Shadow {
         display_name = (pos != std::string_view::npos) ? raw.substr(0, pos) : raw;
     }
 
-    inline void OpenPopup(size_t id) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        if (std::find(ctx->ActivePopups.begin(), ctx->ActivePopups.end(), id) == ctx->ActivePopups.end()) {
-            ctx->ActivePopups.push_back(id);
-        }
-    }
-
-    inline void OpenPopup(std::string_view name) {
-        OpenPopup(GetID(name));
-    }
-
-    inline bool IsPopupOpen(size_t id) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-
-        return std::find(ctx->ActivePopups.begin(), ctx->ActivePopups.end(), id) != ctx->ActivePopups.end();
-    }
-
-    inline bool IsPopupOpen(std::string_view name) {
-        return IsPopupOpen(GetID(name));
-    }
-
-    inline float GetRightMargin() {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) return 0.f; 
-        
-        return GetEffectiveWindowPaddingX() + ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin;
-    }
-
-    inline void PushTextWrapPos(float wrap_pos_x = 0.0f) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        // 如果传入的是 0.0f（默认参数）或负数，则使用当前窗口的默认右边界
-        if (wrap_pos_x <= 0.0f) {
-            wrap_pos_x = ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin();
-        }
-        else {
-            wrap_pos_x = ctx->Cursor.x + wrap_pos_x;
-        }
-
-        // 如果堆栈不为空，需要将新的位置与上一个位置进行比较，取较小值，确保嵌套时换行越来越靠左。
-        if (!ctx->TextWrapPosStack.empty()) {
-            wrap_pos_x = std::min(wrap_pos_x, ctx->TextWrapPosStack.back());
-        }
-
-        ctx->TextWrapPosStack.push_back(wrap_pos_x);
-    }
-
-    inline void PopTextWrapPos() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        if (!ctx->TextWrapPosStack.empty()) {
-            ctx->TextWrapPosStack.pop_back();
-        }
-    }
-
+    // 禁用、颜色、样式、伽马、文本描边与像素对齐栈
     inline bool IsDisabled() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
 
         return !ctx->DisabledStack.empty() && ctx->DisabledStack.back();
+    }
+
+    inline void BeginDisabled(bool disabled = true) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        bool current = IsDisabled();
+        // 如果外层已经被禁用，内层强制继承禁用状态
+        ctx->DisabledStack.push_back(current || disabled);
+    }
+
+    inline void EndDisabled() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->DisabledStack.empty()) {
+            ctx->DisabledStack.pop_back();
+        }
     }
 
     inline Color GetColor(int idx) {
@@ -3023,48 +2302,6 @@ namespace Shadow {
         col.a *= ctx->Style.Alpha;
 
         return col;
-    }
-
-    inline void PushTextOutline(std::optional<Color> outlineColor = std::nullopt) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        Color col = GetColor(GuiCol_TextOutline);
-
-        if (!ctx->TextOutlineStack.empty()) {
-            col = ctx->TextOutlineStack.back().OutlineColor;
-        }
-
-        if (outlineColor.has_value()) {
-            col = outlineColor.value();
-        }
-
-        ctx->TextOutlineStack.push_back({ true, col });
-    }
-
-    inline void PopTextOutline() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        if (!ctx->TextOutlineStack.empty()) {
-            ctx->TextOutlineStack.pop_back();
-        }
-    }
-
-    inline void PushTextPixelSnap(bool snap = true) {
-        GuiContext* ctx = GetCurrentContext();
-
-        if (!ctx) return;
-        ctx->TextPixelSnapStack.push_back(snap);
-    }
-
-    inline void PopTextPixelSnap() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        if (!ctx->TextPixelSnapStack.empty()) {
-            ctx->TextPixelSnapStack.pop_back();
-        }
     }
 
     inline void PushStyleColor(int idx, Color val) {
@@ -3109,6 +2346,180 @@ namespace Shadow {
 
         if (!ctx->GammaStack.empty()) {
             ctx->GammaStack.pop_back();
+        }
+    }
+
+    inline void PushTextOutline(std::optional<Color> outlineColor = std::nullopt) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        Color col = GetColor(GuiCol_TextOutline);
+
+        if (!ctx->TextOutlineStack.empty()) {
+            col = ctx->TextOutlineStack.back().OutlineColor;
+        }
+
+        if (outlineColor.has_value()) {
+            col = outlineColor.value();
+        }
+
+        ctx->TextOutlineStack.push_back({ true, col });
+    }
+
+    inline void PopTextOutline() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->TextOutlineStack.empty()) {
+            ctx->TextOutlineStack.pop_back();
+        }
+    }
+
+    inline void PushTextPixelSnap(bool snap = true) {
+        GuiContext* ctx = GetCurrentContext();
+
+        if (!ctx) return;
+        ctx->TextPixelSnapStack.push_back(snap);
+    }
+
+    inline void PopTextPixelSnap() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->TextPixelSnapStack.empty()) {
+            ctx->TextPixelSnapStack.pop_back();
+        }
+    }
+
+    // 资源加载、文本测量、字体/纹理栈、StyleVar 与剪贴板
+    inline ShadowTexture LoadTextureFromBuffer(const unsigned char* BufferData, size_t BufferSize) {
+        GuiContext* ctx = GetCurrentContext();
+
+        if (ctx && ctx->LoadTextureFromBufferCallback) {
+            return ctx->LoadTextureFromBufferCallback(BufferData, BufferSize);
+        }
+
+        return ShadowTexture{};
+    }
+
+    inline ShadowTexture LoadTextureFromFile(const wchar_t* FilePath) {
+        GuiContext* ctx = GetCurrentContext();
+
+        if (ctx && ctx->LoadTextureFromFileCallback) {
+            return ctx->LoadTextureFromFileCallback(FilePath);
+        }
+
+        return ShadowTexture{};
+    }
+
+    inline ShadowFont LoadFontFromFile(const wchar_t* FilePath, int32_t FontSize = DEFAULT_FONT_SIZE) {
+        GuiContext* ctx = GetCurrentContext();
+
+        if (ctx && ctx->LoadFontFromFileCallback) {
+            return ctx->LoadFontFromFileCallback(FilePath, FontSize);
+        }
+
+        return ShadowFont{};
+    }
+
+    inline ShadowFont LoadFontFromBuffer(const unsigned char* BufferData, size_t BufferSize, int32_t FontSize = DEFAULT_FONT_SIZE) {
+        GuiContext* ctx = GetCurrentContext();
+
+        if (ctx && ctx->LoadFontFromBufferCallback) {
+            return ctx->LoadFontFromBufferCallback(BufferData, BufferSize, FontSize);
+        }
+
+        return ShadowFont{};
+    }
+
+    inline void SetBackendSupportsTextPixelClipping(bool enabled = true) {
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->BackendSupportsTextPixelClipping = enabled;
+        }
+    }
+
+    inline Vec2 MeasureTextSize(std::string_view text) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return { 0.f, 0.f };
+
+        if (text.empty()) return { 0.f, 0.f };
+        ShadowFont font = ctx->DefaultFont;
+        float scaleVal = 1.0f;
+        bool noSDF = false;
+        if (!ctx->FontStack.empty()) {
+            font = ctx->FontStack.back().Font;
+            scaleVal = ctx->FontStack.back().Scale;
+            noSDF = ctx->FontStack.back().NoSDF;
+        }
+        if (ctx->TextSizeFn && font) {
+            return ctx->TextSizeFn(font, scaleVal, noSDF, text);
+        }
+        return { 0.f, 0.f };
+    }
+
+    inline Vec2 MeasureTextSize(std::wstring_view text) {
+        if (text.empty()) return { 0.f, 0.f };
+        return MeasureTextSize(ToUTF8(text));
+    }
+
+    inline float MeasureCharWidth(wchar_t ch) {
+        return MeasureTextSize(std::wstring_view(&ch, 1)).x;
+    }
+
+    inline float MeasureTextHeight(std::string_view text) {
+        if (text.empty()) return 0.f;
+
+        Vec2 size = MeasureTextSize(text);
+        return size.y;
+    }
+
+    inline void UpdateItemHeight() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        Vec2 charSize = MeasureTextSize("A");
+        ctx->ItemHeight = charSize.y > 0.f ? charSize.y + ctx->Style.FramePadding.y * 2.f : ctx->Style.DefaultItemHeight;
+    }
+
+    inline void PushFont(ShadowFont font, float scale = 1.0f) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->FontStack.push_back({ font, scale, false });
+        UpdateItemHeight();
+    }
+
+    inline void PopFont() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->FontStack.empty()) {
+            ctx->FontStack.pop_back();
+            UpdateItemHeight();
+        }
+    }
+
+    inline void PushFontNoSDF(ShadowFont font, float scale = 1.0f) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->FontStack.push_back({ font, scale, true });
+        UpdateItemHeight();
+    }
+
+    inline void PushTexture(ShadowTexture texture) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->TextureStack.push_back(texture);
+    }
+
+    inline void PopTexture() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->TextureStack.empty()) {
+            ctx->TextureStack.pop_back();
         }
     }
 
@@ -3324,13 +2735,134 @@ namespace Shadow {
         }
     }
 
-    inline std::string ClipTextStringEx(std::string_view text, Vec2 pos, Vec2& outPos, bool& shouldDraw, ShadowFont font, float fontScale, bool noSDF, Vec2* outTextSize = nullptr) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx) { 
-            shouldDraw = false; 
-            return ""; 
+    // 剪贴板操作
+    inline void SetClipboardText(const std::string& text) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (ctx->SetClipboardTextCallback) {
+            ctx->SetClipboardTextCallback(text);
         }
-        
+    }
+
+    inline std::string GetClipboardText() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return "";
+
+        if (ctx->GetClipboardTextCallback) {
+            return ctx->GetClipboardTextCallback();
+        }
+        return "";
+    }
+
+    // 裁剪矩形与文本裁剪
+    inline void PushClipRect(Vec2 min, Vec2 max) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->ClipStack.push_back({ min, max });
+        ctx->ClippingEnabled = true;
+
+        if (ctx->ClipStack.size() > 1) {
+            Vec2 prevMin = ctx->ClipMin;
+            Vec2 prevMax = ctx->ClipMax;
+            ctx->ClipMin.x = std::max(prevMin.x, min.x);
+            ctx->ClipMin.y = std::max(prevMin.y, min.y);
+            ctx->ClipMax.x = std::min(prevMax.x, max.x);
+            ctx->ClipMax.y = std::min(prevMax.y, max.y);
+        }
+        else {
+            ctx->ClipMin = min;
+            ctx->ClipMax = max;
+        }
+    }
+
+    inline void PopClipRect() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->ClipStack.empty()) {
+            ctx->ClipStack.pop_back();
+        }
+
+        if (ctx->ClipStack.empty()) {
+            ctx->ClippingEnabled = false;
+        }
+        else {
+            // 从头重建当前的剪裁交集区域
+            ctx->ClipMin = ctx->ClipStack[0].first;
+            ctx->ClipMax = ctx->ClipStack[0].second;
+            for (size_t i = 1; i < ctx->ClipStack.size(); ++i) {
+                ctx->ClipMin.x = std::max(ctx->ClipMin.x, ctx->ClipStack[i].first.x);
+                ctx->ClipMin.y = std::max(ctx->ClipMin.y, ctx->ClipStack[i].first.y);
+                ctx->ClipMax.x = std::min(ctx->ClipMax.x, ctx->ClipStack[i].second.x);
+                ctx->ClipMax.y = std::min(ctx->ClipMax.y, ctx->ClipStack[i].second.y);
+            }
+        }
+    }
+
+    inline bool IsRectVisible(Vec2 pos, Vec2 size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return true;
+
+        if (!ctx->ClippingEnabled) return true;
+        if (pos.x + size.x < ctx->ClipMin.x || pos.x > ctx->ClipMax.x ||
+            pos.y + size.y < ctx->ClipMin.y || pos.y > ctx->ClipMax.y) {
+            return false;
+        }
+        return true;
+    }
+
+    inline bool IsItemVerticallyClipped(float itemHeight) noexcept {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        if (!ctx->ClippingEnabled) return false;
+        if (ctx->ClipMin.x >= ctx->ClipMax.x || ctx->ClipMin.y >= ctx->ClipMax.y) return true;
+        return (ctx->Cursor.y + itemHeight < ctx->ClipMin.y) || (ctx->Cursor.y > ctx->ClipMax.y);
+    }
+
+    inline bool IsRectFullyVisible(Vec2 pos, Vec2 size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return true;
+
+        if (!ctx->ClippingEnabled) return true;
+        return pos.x >= ctx->ClipMin.x && pos.y >= ctx->ClipMin.y &&
+            (pos.x + size.x) <= ctx->ClipMax.x && (pos.y + size.y) <= ctx->ClipMax.y;
+    }
+
+    inline void ClipRect(Vec2& pos, Vec2& size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->ClippingEnabled) return;
+
+        if (pos.x < ctx->ClipMin.x) {
+            size.x -= (ctx->ClipMin.x - pos.x);
+            pos.x = ctx->ClipMin.x;
+        }
+        if (pos.y < ctx->ClipMin.y) {
+            size.y -= (ctx->ClipMin.y - pos.y);
+            pos.y = ctx->ClipMin.y;
+        }
+        if (pos.x + size.x > ctx->ClipMax.x) {
+            size.x = ctx->ClipMax.x - pos.x;
+        }
+        if (pos.y + size.y > ctx->ClipMax.y) {
+            size.y = ctx->ClipMax.y - pos.y;
+        }
+
+        if (size.x < 0.f) size.x = 0.f;
+        if (size.y < 0.f) size.y = 0.f;
+    }
+
+    inline std::string ClipTextStringEx(std::string_view text, Vec2 pos, Vec2& outPos, bool& shouldDraw, ShadowFont font, float fontScale, bool noSDF, Vec2* outTextSize = nullptr) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) {
+            shouldDraw = false;
+            return "";
+        }
+
         shouldDraw = true;
         outPos = pos;
         if (text.empty()) {
@@ -3461,295 +2993,7 @@ namespace Shadow {
         return ClipTextStringEx(text, pos, outPos, shouldDraw, font, scaleVal, noSDF, nullptr);
     }
 
-    inline int CalcCircleAutoSegmentCount(float radius, float maxError = CIRCLE_TESSELLATION_MAX_ERROR) noexcept {
-        if (radius <= 0.0f) {
-            return CIRCLE_AUTO_MIN_SEGMENTS;
-        }
-        const float err = std::max(0.05f, maxError);
-        if (err >= radius) {
-            return CIRCLE_AUTO_MIN_SEGMENTS;
-        }
-        const float cosHalf = std::clamp(1.0f - err / radius, -1.0f, 1.0f);
-        const float stepAngle = std::acos(cosHalf);
-        if (stepAngle <= 1e-5f) {
-            return CIRCLE_AUTO_MAX_SEGMENTS;
-        }
-        const int segs = static_cast<int>(std::ceil((SHADOW_TWO_PI * 0.5f) / stepAngle));
-        return std::clamp(segs, CIRCLE_AUTO_MIN_SEGMENTS, CIRCLE_AUTO_MAX_SEGMENTS);
-    }
-
-    inline void ShadowDrawList::AddLine(Vec2 start, Vec2 end, Color color, float thickness) {
-        GuiContext* ctx = GetCurrentContext();
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Line, start, end, color, thickness, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
-    }
-
-    inline void ShadowDrawList::AddRect(Vec2 pos, Vec2 size, Color color, float thickness, float rounding, ShadowDrawFlags flags) {
-        GuiContext* ctx = GetCurrentContext();
-        ShadowTexture tex = (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{};
-
-        bool roundTL = (flags & ShadowDrawFlags_RoundCornersTopLeft) && !(flags & ShadowDrawFlags_RoundCornersNone);
-        bool roundTR = (flags & ShadowDrawFlags_RoundCornersTopRight) && !(flags & ShadowDrawFlags_RoundCornersNone);
-        bool roundBL = (flags & ShadowDrawFlags_RoundCornersBottomLeft) && !(flags & ShadowDrawFlags_RoundCornersNone);
-        bool roundBR = (flags & ShadowDrawFlags_RoundCornersBottomRight) && !(flags & ShadowDrawFlags_RoundCornersNone);
-
-        bool noRound = (rounding <= 0.0f) || (!roundTL && !roundTR && !roundBL && !roundBR);
-
-        if (!tex && noRound && thickness > 0.0f && size.x > 0.0f && size.y > 0.0f) {
-            const float halfThick = thickness * 0.5f;
-            const float topBottomWidth = size.x + thickness;
-            const float sideHeight = size.y - thickness;
-
-            if (topBottomWidth > 0.0f) {
-                AddRectFilled(
-                    { pos.x - halfThick, pos.y - halfThick },
-                    { topBottomWidth, thickness },
-                    color,
-                    0.0f,
-                    ShadowDrawFlags_RoundCornersNone
-                );
-
-                AddRectFilled(
-                    { pos.x - halfThick, pos.y + size.y - halfThick },
-                    { topBottomWidth, thickness },
-                    color,
-                    0.0f,
-                    ShadowDrawFlags_RoundCornersNone
-                );
-            }
-
-            if (sideHeight > 0.0f) {
-                AddRectFilled(
-                    { pos.x - halfThick, pos.y + halfThick },
-                    { thickness, sideHeight },
-                    color,
-                    0.0f,
-                    ShadowDrawFlags_RoundCornersNone
-                );
-
-                AddRectFilled(
-                    { pos.x + size.x - halfThick, pos.y + halfThick },
-                    { thickness, sideHeight },
-                    color,
-                    0.0f,
-                    ShadowDrawFlags_RoundCornersNone
-                );
-            }
-
-            return;
-        }
-
-        GetCmdBuffer().push_back({
-            ShadowDrawCmdType::Rect,
-            pos,
-            size,
-            color,
-            thickness,
-            "",
-            ShadowFont{},
-            1.0f,
-            ctx ? ctx->ClippingEnabled : false,
-            ctx ? ctx->ClipMin : Vec2{ 0, 0 },
-            ctx ? ctx->ClipMax : Vec2{ 0, 0 },
-            { 0, 0 },
-            { 0, 0 },
-            { 0, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 },
-            false,
-            false,
-            tex,
-            rounding,
-            flags,
-            GetCurrentGamma()
-            });
-    }
-
-    inline void ShadowDrawList::AddRectFilled(Vec2 pos, Vec2 size, Color color, float rounding, ShadowDrawFlags flags) {
-        GuiContext* ctx = GetCurrentContext();
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::RectFilled, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, rounding, flags, GetCurrentGamma() });
-    }
-
-    inline void DrawRectFilledClippedToRoundedRect(ShadowDrawList* drawList, Vec2 rectPos, Vec2 rectSize, Vec2 outerPos, Vec2 outerSize, float rounding, Color color) {
-        if (!drawList || rectSize.x <= 0.0f || rectSize.y <= 0.0f || outerSize.x <= 0.0f || outerSize.y <= 0.0f) {
-            return;
-        }
-
-        const float radius = CalcEffectiveRounding(rounding, outerSize);
-        if (radius <= 0.0f) {
-            drawList->AddRectFilled(rectPos, rectSize, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
-            return;
-        }
-
-        const float rectLeft = std::max(rectPos.x, outerPos.x);
-        const float rectRight = std::min(rectPos.x + rectSize.x, outerPos.x + outerSize.x);
-        const float rectTop = std::max(rectPos.y, outerPos.y);
-        const float rectBottom = std::min(rectPos.y + rectSize.y, outerPos.y + outerSize.y);
-        if (rectRight <= rectLeft || rectBottom <= rectTop) {
-            return;
-        }
-
-        const float topBandEnd = outerPos.y + radius;
-        const float bottomBandStart = outerPos.y + outerSize.y - radius;
-
-        if (rectTop < topBandEnd) {
-            const float bandBottom = std::min(rectBottom, topBandEnd);
-            for (float y = rectTop; y < bandBottom; y += ROUNDED_BAND_SCANLINE_HEIGHT) {
-                const float rh = std::min(ROUNDED_BAND_SCANLINE_HEIGHT, bandBottom - y);
-                const float yMid = y + rh * 0.5f;
-                const float inset = CalcRoundedCornerInsetAtOffset(radius, yMid - outerPos.y);
-                const float x1 = std::max(rectLeft, outerPos.x + inset);
-                const float x2 = std::min(rectRight, outerPos.x + outerSize.x - inset);
-                if (x2 > x1) {
-                    drawList->AddRectFilled({ x1, y }, { x2 - x1, rh }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
-                }
-            }
-        }
-
-        const float midTop = std::max(rectTop, topBandEnd);
-        const float midBottom = std::min(rectBottom, bottomBandStart);
-        if (midBottom > midTop) {
-            drawList->AddRectFilled({ rectLeft, midTop }, { rectRight - rectLeft, midBottom - midTop }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
-        }
-
-        if (rectBottom > bottomBandStart) {
-            const float bandTop = std::max(rectTop, bottomBandStart);
-            for (float y = bandTop; y < rectBottom; y += ROUNDED_BAND_SCANLINE_HEIGHT) {
-                const float rh = std::min(ROUNDED_BAND_SCANLINE_HEIGHT, rectBottom - y);
-                const float yMid = y + rh * 0.5f;
-                const float inset = CalcRoundedCornerInsetAtOffset(radius, (outerPos.y + outerSize.y) - yMid);
-                const float x1 = std::max(rectLeft, outerPos.x + inset);
-                const float x2 = std::min(rectRight, outerPos.x + outerSize.x - inset);
-                if (x2 > x1) {
-                    drawList->AddRectFilled({ x1, y }, { x2 - x1, rh }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
-                }
-            }
-        }
-    }
-
-    inline void ShadowDrawList::AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture) {
-        GuiContext* ctx = GetCurrentContext();
-        ShadowTexture tex = texture ? texture : ((ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{});
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Texture, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, tex, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
-    }
-
-    inline void ShadowDrawList::AddTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness) {
-        GuiContext* ctx = GetCurrentContext();
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Triangle,{ 0,0 },{ 0,0 }, color, thickness, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 }, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
-    }
-
-    inline void ShadowDrawList::AddTriangleFilled(Vec2 p1, Vec2 p2, Vec2 p3, Color color) {
-        GuiContext* ctx = GetCurrentContext();
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::TriangleFilled,{ 0,0 },{ 0,0 }, color, 1.0f, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 }, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
-    }
-
-    inline void ShadowDrawList::AddCircleFilled(Vec2 center, float radius, Color color) {
-        if (radius <= 0.0f) return;
-        GuiContext* ctx = GetCurrentContext();
-        GetCmdBuffer().push_back({
-            ShadowDrawCmdType::CircleFilled,
-            center,
-            { radius, radius },
-            color,
-            1.0f,
-            "",
-            ShadowFont{},
-            1.0f,
-            ctx ? ctx->ClippingEnabled : false,
-            ctx ? ctx->ClipMin : Vec2{ 0, 0 },
-            ctx ? ctx->ClipMax : Vec2{ 0, 0 },
-            { 0, 0 },
-            { 0, 0 },
-            { 0, 0 },
-            { 0, 0, 0, 0 },
-            { 0, 0, 0, 0 },
-            false,
-            false,
-            ShadowTexture{},
-            0.f,
-            ShadowDrawFlags_RoundCornersAll,
-            GetCurrentGamma()
-            });
-    }
-
-    inline void ShadowDrawList::AddArc(Vec2 center, float radius, float a_min, float a_max, Color color, float thickness, int num_segments, ShadowDrawFlags flags) {
-        if (radius <= 0.0f || thickness <= 0.0f) {
-            return;
-        }
-        const float span = a_max - a_min;
-        if (std::abs(span) < 1e-4f) {
-            return;
-        }
-        if (std::abs(span) >= SHADOW_TWO_PI - 1e-3f) {
-            AddCircle(center, radius, color, num_segments, thickness, flags);
-            return;
-        }
-
-        int segments = num_segments;
-        if (segments <= 0) {
-            const int fullSegs = CalcCircleAutoSegmentCount(radius);
-            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (std::abs(span) / SHADOW_TWO_PI))));
-        }
-
-        std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments) + 1);
-        for (int i = 0; i <= segments; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(segments);
-            const float a = a_min + span * t;
-            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
-        }
-        AddPolyline(pts.data(), segments + 1, color, thickness, flags);
-    }
-
-    inline void ShadowDrawList::AddArcFilled(Vec2 center, float inner_radius, float outer_radius, float a_min, float a_max, Color color, int num_segments, ShadowDrawFlags flags) {
-        if (outer_radius <= inner_radius || outer_radius <= 0.0f || inner_radius < 0.0f) {
-            return;
-        }
-        const float span = a_max - a_min;
-        if (std::abs(span) < 1e-4f) {
-            return;
-        }
-
-        const float midR = (inner_radius + outer_radius) * 0.5f;
-        const float thickness = outer_radius - inner_radius;
-        if (std::abs(span) >= SHADOW_TWO_PI - 1e-3f) {
-            AddCircle(center, midR, color, num_segments, thickness, flags);
-            return;
-        }
-
-        int segments = num_segments;
-        if (segments <= 0) {
-            const int fullSegs = CalcCircleAutoSegmentCount(outer_radius);
-            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (std::abs(span) / SHADOW_TWO_PI))));
-        }
-
-        std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments) + 1);
-        for (int i = 0; i <= segments; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(segments);
-            const float a = a_min + span * t;
-            pts.push_back({ center.x + std::cos(a) * midR, center.y + std::sin(a) * midR });
-        }
-        AddPolyline(pts.data(), segments + 1, color, thickness, flags);
-
-        if (flags & ShadowDrawFlags_RoundCaps) {
-            const float capR = thickness * 0.5f;
-            AddCircleFilled(pts.front(), capR, color);
-            AddCircleFilled(pts.back(), capR, color);
-        }
-    }
-
-    inline void ShadowDrawList::AddGrid(Vec2 pos, Vec2 size, float step, Color color, float thickness) {
-        if (step <= 1.0f || size.x <= 0.0f || size.y <= 0.0f || thickness <= 0.0f) {
-            return;
-        }
-        for (float x = pos.x + step; x < pos.x + size.x; x += step) {
-            AddLine({ x, pos.y }, { x, pos.y + size.y }, color, thickness);
-        }
-        for (float y = pos.y + step; y < pos.y + size.y; y += step) {
-            AddLine({ pos.x, y }, { pos.x + size.x, y }, color, thickness);
-        }
-    }
-
+    // ShadowDrawList 成员实现与绘制辅助
     inline void PushPolygonFilledCmd(
         ShadowDrawList* drawList,
         ShadowDrawCmdType cmdType,
@@ -3833,299 +3077,6 @@ namespace Shadow {
         }
 
         drawList->GetCmdBuffer().push_back(std::move(cmd));
-    }
-
-    inline void ShadowDrawList::AddConvexPolyFilled(const Vec2* points, int num_points, Color color, ShadowDrawFlags flags) {
-        PushPolygonFilledCmd(this, ShadowDrawCmdType::ConvexPolyFilled, points, num_points, color, flags);
-    }
-
-    inline void ShadowDrawList::AddConcavePolyFilled(const Vec2* points, int num_points, Color color) {
-        PushPolygonFilledCmd(this, ShadowDrawCmdType::ConcavePolyFilled, points, num_points, color, ShadowDrawFlags_None);
-    }
-
-    inline void ShadowDrawList::AddPieFilled(Vec2 center, float radius, float a_min, float a_max, Color color, int num_segments) {
-        if (radius <= 0.0f) {
-            return;
-        }
-        const float span = a_max - a_min;
-        const float absSpan = std::abs(span);
-        if (absSpan < 1e-4f) {
-            return;
-        }
-        if (absSpan >= SHADOW_TWO_PI - 1e-3f) {
-            AddCircleFilled(center, radius, color);
-            return;
-        }
-
-        int segments = num_segments;
-        if (segments <= 0) {
-            const int fullSegs = CalcCircleAutoSegmentCount(radius);
-            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (absSpan / SHADOW_TWO_PI))));
-        }
-
-        std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments) + 2);
-        pts.push_back(center);
-        for (int i = 0; i <= segments; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(segments);
-            const float a = a_min + span * t;
-            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
-        }
-
-        if (absSpan <= SHADOW_PI + 1e-4f) {
-            AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), color);
-        }
-        else {
-            AddConcavePolyFilled(pts.data(), static_cast<int>(pts.size()), color);
-        }
-    }
-
-    inline void ShadowDrawList::AddText(Vec2 pos, Color color, std::string_view text) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || text.empty()) return;
-
-        ShadowFont font = ctx->DefaultFont;
-        float scaleVal = 1.0f;
-        bool noSDF = false;
-        if (!ctx->FontStack.empty()) {
-            font = ctx->FontStack.back().Font;
-            scaleVal = ctx->FontStack.back().Scale;
-            noSDF = ctx->FontStack.back().NoSDF;
-        }
-        if (!font) return;
-
-        bool outline = false;
-        Color outlineColor = GetColor(GuiCol_TextOutline);
-        if (!ctx->TextOutlineStack.empty()) {
-            outline = ctx->TextOutlineStack.back().Outline;
-            outlineColor = ctx->TextOutlineStack.back().OutlineColor;
-        }
-
-        AddText(font, scaleVal, GetColor(GuiCol_TextShadow), outlineColor, pos, color, text, outline, noSDF);
-    }
-
-    inline void ShadowDrawList::AddText(ShadowFont font, float fontScale, Color shadowColor, Color outlineColor, Vec2 pos, Color color, std::string_view text, bool outline, bool noSDF) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx || !font || text.empty()) return;
-
-        if (!ctx->TextPixelSnapStack.empty() && ctx->TextPixelSnapStack.back()) {
-            pos.x = std::round(pos.x);
-            pos.y = std::round(pos.y);
-        }
-
-        Vec2 clippedPos = pos;
-        std::string drawText;
-        Vec2 textSize{ 0.f, 0.f };
-
-        if (ctx->BackendSupportsTextPixelClipping) {
-            if (ctx->ClippingEnabled) {
-                if (ctx->ClipMin.x >= ctx->ClipMax.x || ctx->ClipMin.y >= ctx->ClipMax.y) {
-                    return;
-                }
-
-                float padMinX = (outline && outlineColor.a > 0.0f) ? 1.0f : 0.0f;
-                float padMaxX = padMinX;
-                float padMinY = padMinX;
-                float padMaxY = padMinX;
-                if (shadowColor.a > 0.0f) {
-                    if (ctx->Style.TextShadowOffsetX < 0.0f) padMinX = std::max(padMinX, -ctx->Style.TextShadowOffsetX);
-                    else padMaxX = std::max(padMaxX, ctx->Style.TextShadowOffsetX);
-                    if (ctx->Style.TextShadowOffsetY < 0.0f) padMinY = std::max(padMinY, -ctx->Style.TextShadowOffsetY);
-                    else padMaxY = std::max(padMaxY, ctx->Style.TextShadowOffsetY);
-                }
-
-                if (pos.x - padMinX > ctx->ClipMax.x || pos.y - padMinY >= ctx->ClipMax.y) {
-                    return;
-                }
-
-                if (ctx->TextSizeFn) {
-                    textSize = ctx->TextSizeFn(font, fontScale, noSDF, text);
-                }
-
-                if ((textSize.x > 0.f || textSize.y > 0.f) &&
-                    (pos.x + textSize.x + padMaxX < ctx->ClipMin.x || pos.y + textSize.y + padMaxY < ctx->ClipMin.y)) {
-                    return;
-                }
-            }
-            else if (ctx->TextSizeFn) {
-                textSize = ctx->TextSizeFn(font, fontScale, noSDF, text);
-            }
-            drawText.assign(text);
-        }
-        else {
-            bool shouldDraw = true;
-            drawText = ClipTextStringEx(text, pos, clippedPos, shouldDraw, font, fontScale, noSDF, &textSize);
-            if (!shouldDraw || drawText.empty()) return;
-        }
-
-        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, std::move(drawText), font, fontScale, ctx->ClippingEnabled, ctx->ClipMin, ctx->ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
-    }
-
-    inline void ShadowDrawList::ChannelsSplit(int count) {
-        if (count <= 1) {
-            _ChannelsCount = 1;
-            _ChannelsCurrent = 0;
-            return;
-        }
-
-        _ChannelsCount = count;
-        _ChannelsCurrent = 0;
-        if (_Channels.size() < static_cast<size_t>(count)) {
-            _Channels.resize(count);
-        }
-        for (int i = 0; i < count; ++i) {
-            _Channels[i].clear();
-        }
-    }
-
-    inline void ShadowDrawList::SetChannel(int channel_idx) {
-        if (channel_idx >= 0 && channel_idx < _ChannelsCount) {
-            _ChannelsCurrent = channel_idx;
-        }
-    }
-
-    inline void ShadowDrawList::ChannelsMerge() {
-        if (_ChannelsCount <= 1) {
-            return;
-        }
-
-        for (int i = 0; i < _ChannelsCount; ++i) {
-            auto& ch = _Channels[i];
-            if (!ch.empty()) {
-                CmdBuffer.insert(
-                    CmdBuffer.end(),
-                    std::make_move_iterator(ch.begin()),
-                    std::make_move_iterator(ch.end())
-                );
-                ch.clear();
-            }
-        }
-
-        _ChannelsCurrent = 0;
-        _ChannelsCount = 1;
-    }
-
-    inline Vec2 EvalBezierCubic(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
-        const float u = 1.0f - t;
-        const float u2 = u * u;
-        const float t2 = t * t;
-        return {
-            u2 * u * p0.x + 3.0f * u2 * t * p1.x + 3.0f * u * t2 * p2.x + t2 * t * p3.x,
-            u2 * u * p0.y + 3.0f * u2 * t * p1.y + 3.0f * u * t2 * p2.y + t2 * t * p3.y
-        };
-    }
-
-    inline void TessellateBezierCubicRecursive(
-        Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3,
-        float t0, float t1,
-        std::vector<Vec2>& outPoints,
-        std::vector<float>* outParams,
-        float tolScaledSq,
-        int depth,
-        int minDepth)
-    {
-        const Vec2 c1 = { p0.x + (p3.x - p0.x) * (1.0f / 3.0f), p0.y + (p3.y - p0.y) * (1.0f / 3.0f) };
-        const Vec2 c2 = { p0.x + (p3.x - p0.x) * (2.0f / 3.0f), p0.y + (p3.y - p0.y) * (2.0f / 3.0f) };
-        const Vec2 e1 = { p1.x - c1.x, p1.y - c1.y };
-        const Vec2 e2 = { p2.x - c2.x, p2.y - c2.y };
-        const float errSq = std::max(e1.x * e1.x + e1.y * e1.y, e2.x * e2.x + e2.y * e2.y);
-
-        if ((depth >= minDepth && errSq <= tolScaledSq) || depth >= BEZIER_TESSELLATION_MAX_DEPTH) {
-            outPoints.push_back(p3);
-            if (outParams) {
-                outParams->push_back(t1);
-            }
-            return;
-        }
-
-        const Vec2 p01 = { (p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f };
-        const Vec2 p12 = { (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f };
-        const Vec2 p23 = { (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f };
-        const Vec2 p012 = { (p01.x + p12.x) * 0.5f, (p01.y + p12.y) * 0.5f };
-        const Vec2 p123 = { (p12.x + p23.x) * 0.5f, (p12.y + p23.y) * 0.5f };
-        const Vec2 p0123 = { (p012.x + p123.x) * 0.5f, (p012.y + p123.y) * 0.5f };
-        const float tm = (t0 + t1) * 0.5f;
-
-        TessellateBezierCubicRecursive(p0, p01, p012, p0123, t0, tm, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
-        TessellateBezierCubicRecursive(p0123, p123, p23, p3, tm, t1, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
-    }
-
-    inline void TessellateBezierCubic(
-        Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3,
-        std::vector<Vec2>& outPoints,
-        std::vector<float>* outParams = nullptr,
-        float tessTol = BEZIER_TESSELLATION_TOLERANCE,
-        int minDepth = 0)
-    {
-        outPoints.clear();
-        if (outParams) {
-            outParams->clear();
-        }
-        outPoints.push_back(p0);
-        if (outParams) {
-            outParams->push_back(0.0f);
-        }
-        const float tolScaled = std::max(0.05f, tessTol) * (4.0f / 3.0f);
-        TessellateBezierCubicRecursive(p0, p1, p2, p3, 0.0f, 1.0f, outPoints, outParams, tolScaled * tolScaled, 0, minDepth);
-    }
-
-    inline Vec2 EvalBezierQuadratic(Vec2 p1, Vec2 p2, Vec2 p3, float t) noexcept {
-        const float u = 1.0f - t;
-        return {
-            u * u * p1.x + 2.0f * u * t * p2.x + t * t * p3.x,
-            u * u * p1.y + 2.0f * u * t * p2.y + t * t * p3.y
-        };
-    }
-
-    inline void TessellateBezierQuadraticRecursive(
-        Vec2 p1, Vec2 p2, Vec2 p3,
-        float t0, float t1,
-        std::vector<Vec2>& outPoints,
-        std::vector<float>* outParams,
-        float tolScaledSq,
-        int depth,
-        int minDepth)
-    {
-        const Vec2 err = {
-            p2.x - (p1.x + p3.x) * 0.5f,
-            p2.y - (p1.y + p3.y) * 0.5f
-        };
-        const float errSq = err.x * err.x + err.y * err.y;
-
-        if ((depth >= minDepth && errSq <= tolScaledSq) || depth >= BEZIER_TESSELLATION_MAX_DEPTH) {
-            outPoints.push_back(p3);
-            if (outParams) {
-                outParams->push_back(t1);
-            }
-            return;
-        }
-
-        const Vec2 p12 = { (p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f };
-        const Vec2 p23 = { (p2.x + p3.x) * 0.5f, (p2.y + p3.y) * 0.5f };
-        const Vec2 p123 = { (p12.x + p23.x) * 0.5f, (p12.y + p23.y) * 0.5f };
-        const float tm = (t0 + t1) * 0.5f;
-
-        TessellateBezierQuadraticRecursive(p1, p12, p123, t0, tm, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
-        TessellateBezierQuadraticRecursive(p123, p23, p3, tm, t1, outPoints, outParams, tolScaledSq, depth + 1, minDepth);
-    }
-
-    inline void TessellateBezierQuadratic(
-        Vec2 p1, Vec2 p2, Vec2 p3,
-        std::vector<Vec2>& outPoints,
-        std::vector<float>* outParams = nullptr,
-        float tessTol = BEZIER_TESSELLATION_TOLERANCE,
-        int minDepth = 0)
-    {
-        outPoints.clear();
-        if (outParams) {
-            outParams->clear();
-        }
-        outPoints.push_back(p1);
-        if (outParams) {
-            outParams->push_back(0.0f);
-        }
-        const float tolScaled = std::max(0.05f, tessTol) * 2.0f;
-        TessellateBezierQuadraticRecursive(p1, p2, p3, 0.0f, 1.0f, outPoints, outParams, tolScaled * tolScaled, 0, minDepth);
     }
 
     inline void PushPolylineCmd(
@@ -4233,6 +3184,204 @@ namespace Shadow {
         drawList->GetCmdBuffer().push_back(std::move(cmd));
     }
 
+    inline void ShadowDrawList::ChannelsSplit(int count) {
+        if (count <= 1) {
+            _ChannelsCount = 1;
+            _ChannelsCurrent = 0;
+            return;
+        }
+
+        _ChannelsCount = count;
+        _ChannelsCurrent = 0;
+        if (_Channels.size() < static_cast<size_t>(count)) {
+            _Channels.resize(count);
+        }
+        for (int i = 0; i < count; ++i) {
+            _Channels[i].clear();
+        }
+    }
+
+    inline void ShadowDrawList::SetChannel(int channel_idx) {
+        if (channel_idx >= 0 && channel_idx < _ChannelsCount) {
+            _ChannelsCurrent = channel_idx;
+        }
+    }
+
+    inline void ShadowDrawList::ChannelsMerge() {
+        if (_ChannelsCount <= 1) {
+            return;
+        }
+
+        for (int i = 0; i < _ChannelsCount; ++i) {
+            auto& ch = _Channels[i];
+            if (!ch.empty()) {
+                CmdBuffer.insert(
+                    CmdBuffer.end(),
+                    std::make_move_iterator(ch.begin()),
+                    std::make_move_iterator(ch.end())
+                );
+                ch.clear();
+            }
+        }
+
+        _ChannelsCurrent = 0;
+        _ChannelsCount = 1;
+    }
+
+    inline void ShadowDrawList::AddLine(Vec2 start, Vec2 end, Color color, float thickness) {
+        GuiContext* ctx = GetCurrentContext();
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Line, start, end, color, thickness, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
+    }
+
+    inline void ShadowDrawList::AddRect(Vec2 pos, Vec2 size, Color color, float thickness, float rounding, ShadowDrawFlags flags) {
+        GuiContext* ctx = GetCurrentContext();
+        ShadowTexture tex = (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{};
+
+        bool roundTL = (flags & ShadowDrawFlags_RoundCornersTopLeft) && !(flags & ShadowDrawFlags_RoundCornersNone);
+        bool roundTR = (flags & ShadowDrawFlags_RoundCornersTopRight) && !(flags & ShadowDrawFlags_RoundCornersNone);
+        bool roundBL = (flags & ShadowDrawFlags_RoundCornersBottomLeft) && !(flags & ShadowDrawFlags_RoundCornersNone);
+        bool roundBR = (flags & ShadowDrawFlags_RoundCornersBottomRight) && !(flags & ShadowDrawFlags_RoundCornersNone);
+
+        bool noRound = (rounding <= 0.0f) || (!roundTL && !roundTR && !roundBL && !roundBR);
+
+        if (!tex && noRound && thickness > 0.0f && size.x > 0.0f && size.y > 0.0f) {
+            const float halfThick = thickness * 0.5f;
+            const float topBottomWidth = size.x + thickness;
+            const float sideHeight = size.y - thickness;
+
+            if (topBottomWidth > 0.0f) {
+                AddRectFilled(
+                    { pos.x - halfThick, pos.y - halfThick },
+                    { topBottomWidth, thickness },
+                    color,
+                    0.0f,
+                    ShadowDrawFlags_RoundCornersNone
+                );
+
+                AddRectFilled(
+                    { pos.x - halfThick, pos.y + size.y - halfThick },
+                    { topBottomWidth, thickness },
+                    color,
+                    0.0f,
+                    ShadowDrawFlags_RoundCornersNone
+                );
+            }
+
+            if (sideHeight > 0.0f) {
+                AddRectFilled(
+                    { pos.x - halfThick, pos.y + halfThick },
+                    { thickness, sideHeight },
+                    color,
+                    0.0f,
+                    ShadowDrawFlags_RoundCornersNone
+                );
+
+                AddRectFilled(
+                    { pos.x + size.x - halfThick, pos.y + halfThick },
+                    { thickness, sideHeight },
+                    color,
+                    0.0f,
+                    ShadowDrawFlags_RoundCornersNone
+                );
+            }
+
+            return;
+        }
+
+        GetCmdBuffer().push_back({
+            ShadowDrawCmdType::Rect,
+            pos,
+            size,
+            color,
+            thickness,
+            "",
+            ShadowFont{},
+            1.0f,
+            ctx ? ctx->ClippingEnabled : false,
+            ctx ? ctx->ClipMin : Vec2{ 0, 0 },
+            ctx ? ctx->ClipMax : Vec2{ 0, 0 },
+            { 0, 0 },
+            { 0, 0 },
+            { 0, 0 },
+            { 0, 0, 0, 0 },
+            { 0, 0, 0, 0 },
+            false,
+            false,
+            tex,
+            rounding,
+            flags,
+            GetCurrentGamma()
+            });
+    }
+
+    inline void ShadowDrawList::AddRectFilled(Vec2 pos, Vec2 size, Color color, float rounding, ShadowDrawFlags flags) {
+        GuiContext* ctx = GetCurrentContext();
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::RectFilled, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, rounding, flags, GetCurrentGamma() });
+    }
+
+    inline void ShadowDrawList::AddTexture(Vec2 pos, Vec2 size, Color color, ShadowTexture texture) {
+        GuiContext* ctx = GetCurrentContext();
+        ShadowTexture tex = texture ? texture : ((ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{});
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Texture, pos, size, color, 1.0f, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0 },{ 0,0,0,0 },{ 0,0,0,0 }, false, false, tex, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
+    }
+
+    inline void ShadowDrawList::AddTriangle(Vec2 p1, Vec2 p2, Vec2 p3, Color color, float thickness) {
+        GuiContext* ctx = GetCurrentContext();
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Triangle,{ 0,0 },{ 0,0 }, color, thickness, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 }, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
+    }
+
+    inline void ShadowDrawList::AddTriangleFilled(Vec2 p1, Vec2 p2, Vec2 p3, Color color) {
+        GuiContext* ctx = GetCurrentContext();
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::TriangleFilled,{ 0,0 },{ 0,0 }, color, 1.0f, "", ShadowFont{}, 1.0f, ctx ? ctx->ClippingEnabled : false, ctx ? ctx->ClipMin : Vec2{ 0,0 }, ctx ? ctx->ClipMax : Vec2{ 0,0 }, p1, p2, p3,{ 0,0,0,0 },{ 0,0,0,0 }, false, false, (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
+    }
+
+    inline void ShadowDrawList::AddCircle(Vec2 center, float radius, Color color, int num_segments, float thickness, ShadowDrawFlags flags) {
+        if (radius <= 0.0f || thickness <= 0.0f) {
+            return;
+        }
+        const int segments = (num_segments <= 0)
+            ? CalcCircleAutoSegmentCount(radius)
+            : std::max(num_segments, 3);
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments));
+        const float angleStep = SHADOW_TWO_PI / static_cast<float>(segments);
+        for (int i = 0; i < segments; ++i) {
+            const float a = static_cast<float>(i) * angleStep;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
+        }
+        AddPolyline(pts.data(), segments, color, thickness, flags | ShadowDrawFlags_Closed);
+    }
+
+    inline void ShadowDrawList::AddCircleFilled(Vec2 center, float radius, Color color) {
+        if (radius <= 0.0f) return;
+        GuiContext* ctx = GetCurrentContext();
+        GetCmdBuffer().push_back({
+            ShadowDrawCmdType::CircleFilled,
+            center,
+            { radius, radius },
+            color,
+            1.0f,
+            "",
+            ShadowFont{},
+            1.0f,
+            ctx ? ctx->ClippingEnabled : false,
+            ctx ? ctx->ClipMin : Vec2{ 0, 0 },
+            ctx ? ctx->ClipMax : Vec2{ 0, 0 },
+            { 0, 0 },
+            { 0, 0 },
+            { 0, 0 },
+            { 0, 0, 0, 0 },
+            { 0, 0, 0, 0 },
+            false,
+            false,
+            ShadowTexture{},
+            0.f,
+            ShadowDrawFlags_RoundCornersAll,
+            GetCurrentGamma()
+            });
+    }
+
     inline void ShadowDrawList::AddPolyline(const Vec2* points, int num_points, Color color, float thickness, ShadowDrawFlags flags) {
         PushPolylineCmd(this, points, nullptr, num_points, color, thickness, flags);
     }
@@ -4279,42 +3428,391 @@ namespace Shadow {
         AddPolyline(pts.data(), static_cast<int>(pts.size()), color, thickness, flags);
     }
 
-    inline void ShadowDrawList::AddCircle(Vec2 center, float radius, Color color, int num_segments, float thickness, ShadowDrawFlags flags) {
+    inline void ShadowDrawList::AddArc(Vec2 center, float radius, float a_min, float a_max, Color color, float thickness, int num_segments, ShadowDrawFlags flags) {
         if (radius <= 0.0f || thickness <= 0.0f) {
             return;
         }
-        const int segments = (num_segments <= 0)
-            ? CalcCircleAutoSegmentCount(radius)
-            : std::max(num_segments, 3);
+        const float span = a_max - a_min;
+        if (std::abs(span) < 1e-4f) {
+            return;
+        }
+        if (std::abs(span) >= SHADOW_TWO_PI - 1e-3f) {
+            AddCircle(center, radius, color, num_segments, thickness, flags);
+            return;
+        }
+
+        int segments = num_segments;
+        if (segments <= 0) {
+            const int fullSegs = CalcCircleAutoSegmentCount(radius);
+            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (std::abs(span) / SHADOW_TWO_PI))));
+        }
 
         std::vector<Vec2> pts;
-        pts.reserve(static_cast<size_t>(segments));
-        const float angleStep = SHADOW_TWO_PI / static_cast<float>(segments);
-        for (int i = 0; i < segments; ++i) {
-            const float a = static_cast<float>(i) * angleStep;
+        pts.reserve(static_cast<size_t>(segments) + 1);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segments);
+            const float a = a_min + span * t;
             pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
         }
-        AddPolyline(pts.data(), segments, color, thickness, flags | ShadowDrawFlags_Closed);
+        AddPolyline(pts.data(), segments + 1, color, thickness, flags);
     }
 
-    // 剪贴板操作
-    inline void SetClipboardText(const std::string& text) {
+    inline void ShadowDrawList::AddArcFilled(Vec2 center, float inner_radius, float outer_radius, float a_min, float a_max, Color color, int num_segments, ShadowDrawFlags flags) {
+        if (outer_radius <= inner_radius || outer_radius <= 0.0f || inner_radius < 0.0f) {
+            return;
+        }
+        const float span = a_max - a_min;
+        if (std::abs(span) < 1e-4f) {
+            return;
+        }
+
+        const float midR = (inner_radius + outer_radius) * 0.5f;
+        const float thickness = outer_radius - inner_radius;
+        if (std::abs(span) >= SHADOW_TWO_PI - 1e-3f) {
+            AddCircle(center, midR, color, num_segments, thickness, flags);
+            return;
+        }
+
+        int segments = num_segments;
+        if (segments <= 0) {
+            const int fullSegs = CalcCircleAutoSegmentCount(outer_radius);
+            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (std::abs(span) / SHADOW_TWO_PI))));
+        }
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 1);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segments);
+            const float a = a_min + span * t;
+            pts.push_back({ center.x + std::cos(a) * midR, center.y + std::sin(a) * midR });
+        }
+        AddPolyline(pts.data(), segments + 1, color, thickness, flags);
+
+        if (flags & ShadowDrawFlags_RoundCaps) {
+            const float capR = thickness * 0.5f;
+            AddCircleFilled(pts.front(), capR, color);
+            AddCircleFilled(pts.back(), capR, color);
+        }
+    }
+
+    inline void ShadowDrawList::AddGrid(Vec2 pos, Vec2 size, float step, Color color, float thickness) {
+        if (step <= 1.0f || size.x <= 0.0f || size.y <= 0.0f || thickness <= 0.0f) {
+            return;
+        }
+        for (float x = pos.x + step; x < pos.x + size.x; x += step) {
+            AddLine({ x, pos.y }, { x, pos.y + size.y }, color, thickness);
+        }
+        for (float y = pos.y + step; y < pos.y + size.y; y += step) {
+            AddLine({ pos.x, y }, { pos.x + size.x, y }, color, thickness);
+        }
+    }
+
+    inline void ShadowDrawList::AddConvexPolyFilled(const Vec2* points, int num_points, Color color, ShadowDrawFlags flags) {
+        PushPolygonFilledCmd(this, ShadowDrawCmdType::ConvexPolyFilled, points, num_points, color, flags);
+    }
+
+    inline void ShadowDrawList::AddConcavePolyFilled(const Vec2* points, int num_points, Color color) {
+        PushPolygonFilledCmd(this, ShadowDrawCmdType::ConcavePolyFilled, points, num_points, color, ShadowDrawFlags_None);
+    }
+
+    inline void ShadowDrawList::AddPieFilled(Vec2 center, float radius, float a_min, float a_max, Color color, int num_segments) {
+        if (radius <= 0.0f) {
+            return;
+        }
+        const float span = a_max - a_min;
+        const float absSpan = std::abs(span);
+        if (absSpan < 1e-4f) {
+            return;
+        }
+        if (absSpan >= SHADOW_TWO_PI - 1e-3f) {
+            AddCircleFilled(center, radius, color);
+            return;
+        }
+
+        int segments = num_segments;
+        if (segments <= 0) {
+            const int fullSegs = CalcCircleAutoSegmentCount(radius);
+            segments = std::max(2, static_cast<int>(std::ceil(static_cast<float>(fullSegs) * (absSpan / SHADOW_TWO_PI))));
+        }
+
+        std::vector<Vec2> pts;
+        pts.reserve(static_cast<size_t>(segments) + 2);
+        pts.push_back(center);
+        for (int i = 0; i <= segments; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(segments);
+            const float a = a_min + span * t;
+            pts.push_back({ center.x + std::cos(a) * radius, center.y + std::sin(a) * radius });
+        }
+
+        if (absSpan <= SHADOW_PI + 1e-4f) {
+            AddConvexPolyFilled(pts.data(), static_cast<int>(pts.size()), color);
+        }
+        else {
+            AddConcavePolyFilled(pts.data(), static_cast<int>(pts.size()), color);
+        }
+    }
+
+    inline void ShadowDrawList::AddText(Vec2 pos, Color color, std::string_view text) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || text.empty()) return;
+
+        ShadowFont font = ctx->DefaultFont;
+        float scaleVal = 1.0f;
+        bool noSDF = false;
+        if (!ctx->FontStack.empty()) {
+            font = ctx->FontStack.back().Font;
+            scaleVal = ctx->FontStack.back().Scale;
+            noSDF = ctx->FontStack.back().NoSDF;
+        }
+        if (!font) return;
+
+        bool outline = false;
+        Color outlineColor = GetColor(GuiCol_TextOutline);
+        if (!ctx->TextOutlineStack.empty()) {
+            outline = ctx->TextOutlineStack.back().Outline;
+            outlineColor = ctx->TextOutlineStack.back().OutlineColor;
+        }
+
+        AddText(font, scaleVal, GetColor(GuiCol_TextShadow), outlineColor, pos, color, text, outline, noSDF);
+    }
+
+    inline void ShadowDrawList::AddText(ShadowFont font, float fontScale, Color shadowColor, Color outlineColor, Vec2 pos, Color color, std::string_view text, bool outline, bool noSDF) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !font || text.empty()) return;
+
+        if (!ctx->TextPixelSnapStack.empty() && ctx->TextPixelSnapStack.back()) {
+            pos.x = std::round(pos.x);
+            pos.y = std::round(pos.y);
+        }
+
+        Vec2 clippedPos = pos;
+        std::string drawText;
+        Vec2 textSize{ 0.f, 0.f };
+
+        if (ctx->BackendSupportsTextPixelClipping) {
+            if (ctx->ClippingEnabled) {
+                if (ctx->ClipMin.x >= ctx->ClipMax.x || ctx->ClipMin.y >= ctx->ClipMax.y) {
+                    return;
+                }
+
+                float padMinX = (outline && outlineColor.a > 0.0f) ? 1.0f : 0.0f;
+                float padMaxX = padMinX;
+                float padMinY = padMinX;
+                float padMaxY = padMinX;
+                if (shadowColor.a > 0.0f) {
+                    if (ctx->Style.TextShadowOffsetX < 0.0f) padMinX = std::max(padMinX, -ctx->Style.TextShadowOffsetX);
+                    else padMaxX = std::max(padMaxX, ctx->Style.TextShadowOffsetX);
+                    if (ctx->Style.TextShadowOffsetY < 0.0f) padMinY = std::max(padMinY, -ctx->Style.TextShadowOffsetY);
+                    else padMaxY = std::max(padMaxY, ctx->Style.TextShadowOffsetY);
+                }
+
+                if (pos.x - padMinX > ctx->ClipMax.x || pos.y - padMinY >= ctx->ClipMax.y) {
+                    return;
+                }
+
+                if (ctx->TextSizeFn) {
+                    textSize = ctx->TextSizeFn(font, fontScale, noSDF, text);
+                }
+
+                if ((textSize.x > 0.f || textSize.y > 0.f) &&
+                    (pos.x + textSize.x + padMaxX < ctx->ClipMin.x || pos.y + textSize.y + padMaxY < ctx->ClipMin.y)) {
+                    return;
+                }
+            }
+            else if (ctx->TextSizeFn) {
+                textSize = ctx->TextSizeFn(font, fontScale, noSDF, text);
+            }
+            drawText.assign(text);
+        }
+        else {
+            bool shouldDraw = true;
+            drawText = ClipTextStringEx(text, pos, clippedPos, shouldDraw, font, fontScale, noSDF, &textSize);
+            if (!shouldDraw || drawText.empty()) return;
+        }
+
+        GetCmdBuffer().push_back({ ShadowDrawCmdType::Text, clippedPos, textSize, color, 1.0f, std::move(drawText), font, fontScale, ctx->ClippingEnabled, ctx->ClipMin, ctx->ClipMax,{ 0,0 },{ 0,0 },{ 0,0 }, shadowColor, outlineColor, outline, noSDF, ShadowTexture{}, 0.f, ShadowDrawFlags_RoundCornersAll, GetCurrentGamma() });
+    }
+
+    inline void DrawRectFilledClippedToRoundedRect(ShadowDrawList* drawList, Vec2 rectPos, Vec2 rectSize, Vec2 outerPos, Vec2 outerSize, float rounding, Color color) {
+        if (!drawList || rectSize.x <= 0.0f || rectSize.y <= 0.0f || outerSize.x <= 0.0f || outerSize.y <= 0.0f) {
+            return;
+        }
+
+        const float radius = CalcEffectiveRounding(rounding, outerSize);
+        if (radius <= 0.0f) {
+            drawList->AddRectFilled(rectPos, rectSize, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+            return;
+        }
+
+        const float rectLeft = std::max(rectPos.x, outerPos.x);
+        const float rectRight = std::min(rectPos.x + rectSize.x, outerPos.x + outerSize.x);
+        const float rectTop = std::max(rectPos.y, outerPos.y);
+        const float rectBottom = std::min(rectPos.y + rectSize.y, outerPos.y + outerSize.y);
+        if (rectRight <= rectLeft || rectBottom <= rectTop) {
+            return;
+        }
+
+        const float topBandEnd = outerPos.y + radius;
+        const float bottomBandStart = outerPos.y + outerSize.y - radius;
+
+        if (rectTop < topBandEnd) {
+            const float bandBottom = std::min(rectBottom, topBandEnd);
+            for (float y = rectTop; y < bandBottom; y += ROUNDED_BAND_SCANLINE_HEIGHT) {
+                const float rh = std::min(ROUNDED_BAND_SCANLINE_HEIGHT, bandBottom - y);
+                const float yMid = y + rh * 0.5f;
+                const float inset = CalcRoundedCornerInsetAtOffset(radius, yMid - outerPos.y);
+                const float x1 = std::max(rectLeft, outerPos.x + inset);
+                const float x2 = std::min(rectRight, outerPos.x + outerSize.x - inset);
+                if (x2 > x1) {
+                    drawList->AddRectFilled({ x1, y }, { x2 - x1, rh }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+                }
+            }
+        }
+
+        const float midTop = std::max(rectTop, topBandEnd);
+        const float midBottom = std::min(rectBottom, bottomBandStart);
+        if (midBottom > midTop) {
+            drawList->AddRectFilled({ rectLeft, midTop }, { rectRight - rectLeft, midBottom - midTop }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+        }
+
+        if (rectBottom > bottomBandStart) {
+            const float bandTop = std::max(rectTop, bottomBandStart);
+            for (float y = bandTop; y < rectBottom; y += ROUNDED_BAND_SCANLINE_HEIGHT) {
+                const float rh = std::min(ROUNDED_BAND_SCANLINE_HEIGHT, rectBottom - y);
+                const float yMid = y + rh * 0.5f;
+                const float inset = CalcRoundedCornerInsetAtOffset(radius, (outerPos.y + outerSize.y) - yMid);
+                const float x1 = std::max(rectLeft, outerPos.x + inset);
+                const float x2 = std::min(rectRight, outerPos.x + outerSize.x - inset);
+                if (x2 > x1) {
+                    drawList->AddRectFilled({ x1, y }, { x2 - x1, rh }, color, 0.0f, ShadowDrawFlags_RoundCornersNone);
+                }
+            }
+        }
+    }
+
+    inline void DrawResizeGripFilled(ShadowDrawList* drawList, Vec2 gripMin, Vec2 windowSize, float gripSize, float windowRounding, Color color) {
+        if (!drawList || gripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
+            return;
+        }
+
+        const float right = gripMin.x + gripSize;
+        const float bottom = gripMin.y + gripSize;
+        const float cornerRadius = std::clamp(windowRounding, 0.0f, std::min(windowSize.x, windowSize.y) * 0.5f);
+        const float rowHeight = RESIZE_GRIP_SCANLINE_HEIGHT;
+        const float x0 = gripMin.x;
+
+        for (float y = gripMin.y; y < bottom; y += rowHeight) {
+            const float rh = std::min(rowHeight, bottom - y);
+            const float yMid = y + rh * 0.5f;
+            const float xLeft = x0 + (bottom - yMid);
+
+            float xRight = right;
+            if (cornerRadius > 0.0f && yMid > bottom - cornerRadius) {
+                const float dy = yMid - (bottom - cornerRadius);
+                const float dx = std::sqrt(std::max(0.0f, cornerRadius * cornerRadius - dy * dy));
+                xRight = right - cornerRadius + dx;
+            }
+
+            if (xRight > xLeft) {
+                drawList->AddRectFilled(
+                    { xLeft, y },
+                    { xRight - xLeft, rh },
+                    color,
+                    0.0f,
+                    ShadowDrawFlags_RoundCornersNone
+                );
+            }
+        }
+    }
+
+    // 窗口几何、边距、换行、光标与滚动
+    inline Vec2 GetWindowSize() {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx ? ctx->WindowSize : Vec2{ 0.f, 0.f };
+    }
+
+    inline Vec2 GetWindowPos() {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx ? ctx->WindowPos : Vec2{ 0.f, 0.f };
+    }
+
+    inline void SetNextWindowPos(Vec2 pos, ShadowCond flags = ShadowCond_Always) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
+        ctx->HasNextWindowPos = true;
+        ctx->NextWindowPos = pos;
+        ctx->NextWindowPosCond = flags;
+    }
 
-        if (ctx->SetClipboardTextCallback) {
-            ctx->SetClipboardTextCallback(text);
+    inline void SetWindowPos(Vec2 pos) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+        if (ctx->CurrentWindow) {
+            ctx->CurrentWindow->Pos = pos;
+            ctx->WindowPos = pos;
+        }
+        else {
+            SetNextWindowPos(pos, ShadowCond_Always);
         }
     }
 
-    inline std::string GetClipboardText() {
+    inline void SetNextWindowSizeConstraints(Vec2 min_size, Vec2 max_size) {
         GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return "";
+        if (!ctx) return;
+        ctx->HasWindowSizeConstraints = true;
+        ctx->WindowSizeConstraintMin = min_size;
+        ctx->WindowSizeConstraintMax = max_size;
+    }
 
-        if (ctx->GetClipboardTextCallback) {
-            return ctx->GetClipboardTextCallback();
-        }
-        return "";
+    inline void SetNextWindowSize(Vec2 size, ShadowCond flags = ShadowCond_Always) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+        ctx->HasNextWindowSize = true;
+        ctx->NextWindowSize = size;
+        ctx->NextWindowSizeCond = flags;
+    }
+
+    inline float GetEffectiveWindowPaddingX() noexcept {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.0f;
+        return std::max(ctx->Style.WindowPadding.x, CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding));
+    }
+
+    inline float GetEffectiveWindowPaddingY() noexcept {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.0f;
+        return std::max(ctx->Style.WindowPadding.y, CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding));
+    }
+
+    inline void GetWindowContentClipRect(Vec2& outMin, Vec2& outMax, float extraRightReserve = 0.0f) noexcept {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+        const float safePad = CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding);
+        const float rightInset = std::max(safePad, extraRightReserve > 0.0f ? (extraRightReserve + ctx->Style.ScrollbarMargin) : 0.0f);
+        outMin = { ctx->WindowPos.x + safePad, ctx->ContentStartY };
+        outMax = {
+            std::max(outMin.x, ctx->WindowPos.x + ctx->WindowSize.x - rightInset),
+            std::max(outMin.y, ctx->WindowPos.y + ctx->WindowSize.y - safePad)
+        };
+    }
+
+    inline void GetWindowScrollbarTrackRect(Vec2 windowPos, Vec2 windowSize, float contentStartY, float windowRounding, Vec2& outPos, Vec2& outSize) noexcept {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+        const float scrollbarWidth = ctx->Style.ScrollbarSize;
+        const float scrollbarMarginRight = ctx->Style.ScrollbarMargin;
+        const float cornerInsetY = CalcRoundedCornerInsetAtOffset(windowRounding, scrollbarMarginRight);
+        const float trackTop = std::max(contentStartY, windowPos.y + cornerInsetY);
+        const float trackBottom = windowPos.y + windowSize.y - std::max(ctx->Style.WindowScrollBottomPadding, cornerInsetY);
+        outPos = { windowPos.x + windowSize.x - scrollbarWidth - scrollbarMarginRight, trackTop };
+        outSize = { scrollbarWidth, std::max(0.0f, trackBottom - trackTop) };
+    }
+
+    inline float GetRightMargin() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.f;
+
+        return GetEffectiveWindowPaddingX() + ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin;
     }
 
     inline float GetControlOffsetX() {
@@ -4324,6 +3822,547 @@ namespace Shadow {
         return std::max(ctx->Style.ControlOffsetMin, ctx->WindowSize.x * ctx->Style.ControlOffsetRatio);
     }
 
+    inline void PushTextWrapPos(float wrap_pos_x = 0.0f) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        // 如果传入的是 0.0f（默认参数）或负数，则使用当前窗口的默认右边界
+        if (wrap_pos_x <= 0.0f) {
+            wrap_pos_x = ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin();
+        }
+        else {
+            wrap_pos_x = ctx->Cursor.x + wrap_pos_x;
+        }
+
+        // 如果堆栈不为空，需要将新的位置与上一个位置进行比较，取较小值，确保嵌套时换行越来越靠左。
+        if (!ctx->TextWrapPosStack.empty()) {
+            wrap_pos_x = std::min(wrap_pos_x, ctx->TextWrapPosStack.back());
+        }
+
+        ctx->TextWrapPosStack.push_back(wrap_pos_x);
+    }
+
+    inline void PopTextWrapPos() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (!ctx->TextWrapPosStack.empty()) {
+            ctx->TextWrapPosStack.pop_back();
+        }
+    }
+
+    inline Vec2 GetCursorStartPos() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return { 0.f, 0.f };
+        return { ctx->WindowPos.x + GetEffectiveWindowPaddingX(), ctx->ContentStartY };
+    }
+
+    inline Vec2 GetCursorScreenPos() {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx ? ctx->Cursor : Vec2{ 0.f, 0.f };
+    }
+
+    inline void SetCursorScreenPos(Vec2 pos) {
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->Cursor = pos;
+        }
+    }
+
+    inline Vec2 GetCursorPos() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return { 0.f, 0.f };
+        return {
+            ctx->Cursor.x - (ctx->WindowPos.x + GetEffectiveWindowPaddingX()),
+            ctx->Cursor.y - ctx->ContentStartY + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f)
+        };
+    }
+
+    inline float GetCursorPosX() {
+        return GetCursorPos().x;
+    }
+
+    inline float GetCursorPosY() {
+        return GetCursorPos().y;
+    }
+
+    inline void SetCursorPosX(float x) {
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->Cursor.x = ctx->WindowPos.x + GetEffectiveWindowPaddingX() + x;
+        }
+    }
+
+    inline void SetCursorPosY(float y) {
+        if (GuiContext* ctx = GetCurrentContext()) {
+            ctx->Cursor.y = ctx->ContentStartY + y - (ctx->IsScrollApplied ? ctx->ScrollY : 0.f);
+        }
+    }
+
+    inline void SetCursorPos(Vec2 pos) {
+        SetCursorPosX(pos.x);
+        SetCursorPosY(pos.y);
+    }
+
+    inline float GetScrollX() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.f;
+        if (ctx->CurrentTabBarId != 0) {
+            auto it = ctx->TabBarScrollX.find(ctx->CurrentTabBarId);
+            if (it != ctx->TabBarScrollX.end()) {
+                return it->second;
+            }
+        }
+        return 0.f;
+    }
+
+    inline float GetScrollY() {
+        GuiContext* ctx = GetCurrentContext();
+        return ctx ? ctx->ScrollY : 0.f;
+    }
+
+    inline float GetScrollMaxX() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.f;
+        if (ctx->CurrentTabBarId != 0) {
+            return std::max(0.f, ctx->TabBarContentWidth - ctx->TabBarViewWidth);
+        }
+        return 0.f;
+    }
+
+    inline float GetWindowScrollViewHeight() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.f;
+        float bottomInset = std::max(ctx->Style.WindowScrollBottomPadding, CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding));
+        float viewHeight = (ctx->WindowPos.y + ctx->WindowSize.y) - ctx->ContentStartY - bottomInset;
+        if (viewHeight < ctx->Style.WindowScrollMinViewHeight) viewHeight = ctx->Style.WindowScrollMinViewHeight;
+        return viewHeight;
+    }
+
+    inline float GetScrollMaxY() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return 0.f;
+        if (!ctx->ListBoxStateStack.empty()) {
+            size_t id = ctx->ListBoxStateStack.back().Id;
+            float boxHeight = ctx->ListBoxStateStack.back().Size.y;
+            auto it = ctx->ListBoxContentHeight.find(id);
+            float contentHeight = (it != ctx->ListBoxContentHeight.end()) ? it->second : 0.f;
+            return std::max(0.f, contentHeight - boxHeight);
+        }
+
+        float viewHeight = GetWindowScrollViewHeight();
+        return std::max(0.f, ctx->ContentHeight - viewHeight);
+    }
+
+    // 鼠标/键盘输入、命中测试、光标与热键系统
+    inline bool IsMouseHoveringRaw(Vec2 pos, Vec2 size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+        return ctx->MousePos.x >= pos.x && ctx->MousePos.x <= pos.x + size.x &&
+            ctx->MousePos.y >= pos.y && ctx->MousePos.y <= pos.y + size.y;
+    }
+
+    inline bool IsMouseHoveringResizeGrip(Vec2 windowPos, Vec2 windowSize, float effectiveGripSize, float cornerRadius) noexcept {
+        GuiContext* ctx = GetCurrentContext(); 
+        if (!ctx) return false;
+
+        if (effectiveGripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
+            return false;
+        }
+
+        const float u = (windowPos.x + windowSize.x) - ctx->MousePos.x;
+        const float v = (windowPos.y + windowSize.y) - ctx->MousePos.y;
+
+        if (u < 0.0f || v < 0.0f || (u + v) > effectiveGripSize) {
+            return false;
+        }
+
+        if (cornerRadius > 0.0f && u < cornerRadius && v < cornerRadius) {
+            const float dx = cornerRadius - u;
+            const float dy = cornerRadius - v;
+
+            if (dx * dx + dy * dy > cornerRadius * cornerRadius) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    inline bool CanMouseHoverCurrentContext(bool allowWhileActive = true) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        if (ctx->CurrentWindowFlags & ShadowWindowFlags_NoMouseInputs) {
+            return false;
+        }
+
+        // 弹窗存在且当前正在绘制背景控件时屏蔽交互（弹窗优先级最高，多层级弹窗互相遮挡判定）
+        if (!ctx->ActivePopups.empty()) {
+            if (!ctx->InPopup) {
+                return false; // 不是任何弹窗内的控件，直接屏蔽
+            }
+            if (!ctx->PopupStack.empty()) {
+                size_t currentPopupId = ctx->PopupStack.back().Id;
+                bool foundCurrent = false;
+                for (size_t pid : ctx->ActivePopups) {
+                    if (foundCurrent) {
+                        // 在 ActivePopups 里排名靠后的属于更顶层的弹窗
+                        auto it = ctx->Windows.find(pid);
+                        if (it != ctx->Windows.end() && it->second.Id != 0) {
+                            if (IsMouseHoveringRaw(it->second.Pos, it->second.Size)) {
+                                return false;
+                            }
+                        }
+                    }
+                    if (pid == currentPopupId) {
+                        foundCurrent = true;
+                    }
+                }
+            }
+        }
+
+        // 窗口 Z 轴遮挡处理：不属于当前悬停窗口的背景元素直接屏蔽交互（排除当前窗口内的拖拽操作本身）
+        if (!ctx->InPopup && !ctx->InTooltip && ctx->CurrentWindow) {
+            if (ctx->HoveredWindowId != ctx->CurrentWindow->Id) {
+                if (!allowWhileActive) {
+                    return false;
+                }
+                bool activeInThisWindow = ctx->IsDragging || ctx->IsResizing || ctx->IsDraggingScrollbar ||
+                    (ctx->ActiveDragWindowId == ctx->CurrentWindow->Id &&
+                        (ctx->DraggingSliderId != 0 || ctx->DraggingTabId != 0 ||
+                            ctx->DraggingTabBarScrollId != 0 || ctx->DraggingListBoxScrollId != 0));
+
+                if (!activeInThisWindow) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    inline bool IsAnyOtherWindowDragging(size_t selfId) noexcept {
+        GuiContext* ctx = GetCurrentContext(); 
+        if (!ctx) return false;
+
+        if (ctx->DraggingSliderId != 0 || ctx->IsDraggingSV || ctx->IsDraggingHue ||
+            ctx->IsDraggingAlpha || ctx->DraggingTabId != 0 ||
+            ctx->DraggingTabBarScrollId != 0 || ctx->DraggingListBoxScrollId != 0) {
+            return true;
+        }
+
+        for (size_t i = 0; i < ctx->PopupStack.size(); ++i) {
+            const auto& frame = ctx->PopupStack.Data[i];
+            if (frame.Id != 0 && frame.CurrentWindowId != 0 && frame.CurrentWindowId != selfId) {
+                if (frame.IsDragging || frame.IsResizing || frame.IsDraggingScrollbar) {
+                    return true;
+                }
+            }
+        }
+
+        for (const auto& pair : ctx->Windows) {
+            if (pair.first == selfId) continue;
+            if (ctx->FrameCount - pair.second.LastAccessedFrame > 1) continue;
+
+            bool overriddenByStack = false;
+            for (size_t i = 0; i < ctx->PopupStack.size(); ++i) {
+                if (ctx->PopupStack.Data[i].CurrentWindowId == pair.first) {
+                    overriddenByStack = true;
+                    break;
+                }
+            }
+            if (overriddenByStack) continue;
+
+            if (pair.second.IsDragging || pair.second.IsResizing || pair.second.IsDraggingScrollbar) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    inline bool IsMouseHovering(Vec2 pos, Vec2 size) {
+        if (!CanMouseHoverCurrentContext(true)) {
+            return false;
+        }
+        return IsMouseHoveringRaw(pos, size);
+    }
+
+    inline bool TryAssignKey(ShadowKey key) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        if (ctx->AssigningHotkey) {
+            if (key == ShadowKey_Escape) {
+                *ctx->AssigningHotkey = ShadowKey_None;
+            }
+            else {
+                *ctx->AssigningHotkey = key;
+            }
+            ctx->AssigningHotkey = nullptr;
+            return true;
+        }
+        return false;
+    }
+
+    inline bool HandleKeyDown(ShadowKey key, bool isRepeat = false) {
+        GuiContext* ctx = GetCurrentContext(); 
+        if (!ctx) return false;
+
+        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
+        if (TryAssignKey(key)) return true;
+        if (!ctx->KeyStates[key]) {
+            ctx->HotkeyToggles[key] = !ctx->HotkeyToggles[key];
+            ctx->KeyPressed[key] = true; // 仅在初次按下的那一帧置为 true
+            ctx->KeyPressTime[key] = ctx->RealTimeSeconds;
+        }
+        else if (isRepeat) {
+            // 当接收到操作系统/引擎发出的重复按键事件时，触发单帧脉冲以支持长按连发
+            ctx->KeyPressed[key] = true;
+        }
+        ctx->KeyStates[key] = true;
+        return false;
+    }
+
+    inline void HandleKeyUp(ShadowKey key) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || key <= ShadowKey_None || key >= ShadowKey_COUNT) return;
+        ctx->KeyStates[key] = false;
+        ctx->KeyPressTime[key] = 0.0;
+    }
+
+    // 检查某个按键是否是已注册的热键
+    inline bool IsHotkeyRegistered(ShadowKey key) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
+        for (auto& info : ctx->RegisteredHotkeyInfos) {
+            if (*info.hotkey == key && key != ShadowKey_None) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // 更新所有已注册热键的 is_active 状态（每帧调用，无论菜单是否打开）
+    inline void UpdateAllHotkeyStates() {
+        GuiContext* ctx = GetCurrentContext(); 
+        if (!ctx) return;
+
+        for (auto& info : ctx->RegisteredHotkeyInfos) {
+            bool validKey = info.hotkey && (*info.hotkey > ShadowKey_None && *info.hotkey < ShadowKey_COUNT);
+            if (info.is_active && info.mode) {
+                switch (*info.mode) {
+                case HotkeyMode::None:
+                    *info.is_active = false;
+                    break;
+                case HotkeyMode::HoldOn:
+                    *info.is_active = validKey && ctx->KeyStates[*info.hotkey];
+                    break;
+                case HotkeyMode::HoldOff:
+                    *info.is_active = validKey && !ctx->KeyStates[*info.hotkey];
+                    break;
+                case HotkeyMode::ToggleOn:
+                    *info.is_active = validKey && ctx->HotkeyToggles[*info.hotkey];
+                    break;
+                case HotkeyMode::AlwaysOn:
+                    *info.is_active = true;
+                    break;
+                }
+            }
+            else if (info.is_active) {
+                // 没有模式指针（简单版本的HotKey），is_active 就是 hotkey 是否被按下
+                *info.is_active = validKey && ctx->KeyStates[*info.hotkey];
+            }
+        }
+    }
+
+    // 注册函数
+    inline void RegisterHotkey(int* hotkey, HotkeyMode* mode, bool* is_active) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        // 检查是否已注册（通过hotkey指针判断）
+        for (auto& info : ctx->RegisteredHotkeyInfos) {
+            if (info.hotkey == hotkey) {
+                // 已注册，更新信息
+                info.mode = mode;
+                info.is_active = is_active;
+                return;
+            }
+        }
+        // 未注册，添加新条目
+        ctx->RegisteredHotkeyInfos.push_back({ hotkey, mode, is_active });
+    }
+
+    inline ShadowMouseCursor GetMouseCursor() {
+        GuiContext* ctx = GetCurrentContext(); 
+        return ctx ? ctx->MouseCursor : ShadowMouseCursor_Arrow;
+    }
+
+    inline void SetMouseCursor(ShadowMouseCursor cursor_type) {
+        if (GuiContext* ctx = GetCurrentContext()) { 
+            ctx->MouseCursor = cursor_type; 
+        }
+    }
+
+    inline void AddMousePosEvent(float x, float y) {
+        if (GuiContext* ctx = GetCurrentContext()) { 
+            ctx->MousePos.x = x; ctx->MousePos.y = y; 
+        }
+    }
+
+    inline void AddMouseButtonEvent(ShadowMouseButton button, bool down) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ShadowKey mouseKey = ShadowKey_None;
+        switch (button) {
+        case ShadowMouseButton_Left:   mouseKey = ShadowKey_MouseLeft; break;
+        case ShadowMouseButton_Right:  mouseKey = ShadowKey_MouseRight; break;
+        case ShadowMouseButton_Middle: mouseKey = ShadowKey_MouseMiddle; break;
+        case 3:                        mouseKey = ShadowKey_MouseX1; break;
+        case 4:                        mouseKey = ShadowKey_MouseX2; break;
+        default: break;
+        }
+
+        if (down) {
+            bool wasDown = (mouseKey != ShadowKey_None) ? ctx->KeyStates[mouseKey] : false;
+            if (mouseKey != ShadowKey_None && HandleKeyDown(mouseKey)) {
+                return;
+            }
+            if (button == ShadowMouseButton_Left) {
+                ctx->MouseDown = true;
+                if (!wasDown) ctx->MouseClicked = true;
+            }
+            else if (button == ShadowMouseButton_Right) {
+                ctx->RightMouseDown = true;
+                if (!wasDown) ctx->RightMouseClicked = true;
+            }
+            else if (button == ShadowMouseButton_Middle) {
+                ctx->MiddleMouseDown = true;
+                if (!wasDown) ctx->MiddleMouseClicked = true;
+            }
+        }
+        else {
+            if (mouseKey != ShadowKey_None) {
+                HandleKeyUp(mouseKey);
+            }
+            if (button == ShadowMouseButton_Left) {
+                ctx->MouseDown = false;
+                ctx->IsDragging = false;
+                ctx->IsResizing = false;
+            }
+            else if (button == ShadowMouseButton_Right) {
+                ctx->RightMouseDown = false;
+            }
+            else if (button == ShadowMouseButton_Middle) {
+                ctx->MiddleMouseDown = false;
+            }
+        }
+    }
+
+    inline void AddMouseWheelEvent(float wheelY) {
+        if (GuiContext* ctx = GetCurrentContext()) { 
+            ctx->MouseWheel += wheelY; 
+        }
+    }
+
+    inline bool AddKeyEvent(ShadowKey key, bool down, bool isRepeat = false) {
+        if (key <= ShadowKey_None || key >= ShadowKey_COUNT) return false;
+        if (down) {
+            return HandleKeyDown(key, isRepeat);
+        }
+        else {
+            HandleKeyUp(key);
+            return false;
+        }
+    }
+
+    inline void AddInputCharacter(unsigned int c) {
+        if (GuiContext* ctx = GetCurrentContext()) { 
+            if (IsValidInputCodepoint(static_cast<uint32_t>(c))) { 
+                ctx->InputChars.push_back(static_cast<uint32_t>(c)); 
+            } 
+        }
+    }
+
+    inline void AddInputCharacterUTF16(unsigned short c) {
+        GuiContext* ctx = GetCurrentContext(); 
+        if (!ctx) return;
+
+        uint32_t cp = static_cast<uint32_t>(c);
+        if (cp >= UNICODE_SURROGATE_HIGH_MIN && cp <= UNICODE_SURROGATE_HIGH_MAX) {
+            ctx->InputPendingSurrogate = static_cast<uint16_t>(cp);
+            return;
+        }
+        if (cp >= UNICODE_SURROGATE_LOW_MIN && cp <= UNICODE_SURROGATE_LOW_MAX) {
+            if (ctx->InputPendingSurrogate >= UNICODE_SURROGATE_HIGH_MIN &&
+                ctx->InputPendingSurrogate <= UNICODE_SURROGATE_HIGH_MAX) {
+                uint32_t high = static_cast<uint32_t>(ctx->InputPendingSurrogate) - UNICODE_SURROGATE_HIGH_MIN;
+                uint32_t low = cp - UNICODE_SURROGATE_LOW_MIN;
+                ctx->InputPendingSurrogate = 0;
+                AddInputCharacter(UNICODE_BMP_SUPPLEMENT_BASE + ((high << 10) | low));
+            }
+            else {
+                ctx->InputPendingSurrogate = 0;
+            }
+            return;
+        }
+        ctx->InputPendingSurrogate = 0;
+        AddInputCharacter(cp);
+    }
+
+    inline void AddInputCharactersUTF8(std::string_view utf8_str) {
+        size_t pos = 0;
+        while (pos < utf8_str.size()) {
+            size_t nextPos = pos;
+            uint32_t cp = DecodeUTF8Codepoint(utf8_str, pos, nextPos);
+            pos = nextPos;
+            AddInputCharacter(cp);
+        }
+    }
+
+    // 弹窗状态控制
+    inline void OpenPopup(size_t id) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (std::find(ctx->ActivePopups.begin(), ctx->ActivePopups.end(), id) == ctx->ActivePopups.end()) {
+            ctx->ActivePopups.push_back(id);
+        }
+    }
+
+    inline void OpenPopup(std::string_view name) {
+        OpenPopup(GetID(name));
+    }
+
+    inline bool IsPopupOpen(size_t id) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        return std::find(ctx->ActivePopups.begin(), ctx->ActivePopups.end(), id) != ctx->ActivePopups.end();
+    }
+
+    inline bool IsPopupOpen(std::string_view name) {
+        return IsPopupOpen(GetID(name));
+    }
+
+    inline void CloseCurrentPopup() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (ctx->ActivePopups.empty())
+            return;
+
+        // 如果当前处于弹窗上下文，标记栈顶备份为已关闭
+        if (ctx->InPopup && !ctx->PopupStack.empty()) {
+            auto& backup = ctx->PopupStack.back();
+            backup.Closed = true;
+        }
+
+        ctx->ActivePopups.pop_back();
+    }
+
+    // 控件布局与状态查询
     inline void SetLastItemInfo(Vec2 min, Vec2 max, size_t id, bool disabled = false) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
@@ -4415,486 +4454,6 @@ namespace Shadow {
         Vec2 size = { ctx->LastItemMax.x - ctx->LastItemMin.x, ctx->LastItemMax.y - ctx->LastItemMin.y };
         if (size.x <= 0.0f && size.y <= 0.0f) return false;
         return IsRectVisible(ctx->LastItemMin, size);
-    }
-
-    inline Vec2 GetItemRectMin() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->LastItemMin : Vec2{ 0.f, 0.f };
-    }
-
-    inline Vec2 GetItemRectMax() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->LastItemMax : Vec2{ 0.f, 0.f };
-    }
-
-    inline Vec2 GetItemRectSize() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? Vec2{ ctx->LastItemMax.x - ctx->LastItemMin.x, ctx->LastItemMax.y - ctx->LastItemMin.y } : Vec2{ 0.f, 0.f };
-    }
-
-    inline size_t GetItemID() {
-        GuiContext* ctx = GetCurrentContext();
-        return ctx ? ctx->LastItemId : 0;
-    }
-
-    inline void BeginDisabled(bool disabled = true) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        bool current = IsDisabled();
-        // 如果外层已经被禁用，内层强制继承禁用状态
-        ctx->DisabledStack.push_back(current || disabled);
-    }
-
-    inline void EndDisabled() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        if (!ctx->DisabledStack.empty()) {
-            ctx->DisabledStack.pop_back();
-        }
-    }
-
-    inline bool BeginPopup(std::string_view name, ShadowWindowFlags flags = ShadowWindowFlags_None) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        std::string_view display; size_t id;
-        ParseLabel(name, display, id);
-
-        if (!IsPopupOpen(id)) {
-            PopupBackupState& dummy = ctx->PopupStack.PushSlot();
-            dummy.Id = 0;
-            dummy.Closed = false;
-            dummy.ClipStack.clear();
-            dummy.RightAlignCmds.clear();
-            return false;
-        }
-
-        PopupBackupState& backup = ctx->PopupStack.PushSlot();
-        backup.Id = id;
-        backup.WindowPos = ctx->WindowPos;
-        backup.WindowSize = ctx->WindowSize;
-        backup.Cursor = ctx->Cursor;
-        backup.ContentStartY = ctx->ContentStartY;
-        backup.ScrollY = ctx->ScrollY;
-        backup.LastItemMaxX = ctx->LastItemMaxX;
-        backup.IsScrollApplied = ctx->IsScrollApplied;
-        backup.CurrentWindowFlags = ctx->CurrentWindowFlags;
-        backup.CurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
-        backup.IndentX = ctx->IndentX;
-        backup.ClippingEnabled = ctx->ClippingEnabled;
-        backup.ClipMin = ctx->ClipMin;
-        backup.ClipMax = ctx->ClipMax;
-        backup.ClipStack = ctx->ClipStack;
-        backup.CurrentWindowId = ctx->CurrentWindow ? ctx->CurrentWindow->Id : 0;
-        backup.IsDragging = ctx->IsDragging;
-        backup.DragOffset = ctx->DragOffset;
-        backup.IsResizing = ctx->IsResizing;
-        backup.IsDraggingScrollbar = ctx->IsDraggingScrollbar;
-        backup.Closed = false;
-        backup.BgBorderCmdIdx = 0;
-        backup.BgFilledCmdIdx = 0;
-        backup.PopupOldClipMax = { 0.f, 0.f };
-        backup.PopupMaxX = 0.f;
-        backup.RightAlignCmds.clear();
-        backup.LineStartY = ctx->LineStartY;
-        backup.LineMaxY = ctx->LineMaxY;
-        backup.SameLineActive = ctx->SameLineActive;
-        backup.CurrentWindowRounding = ctx->CurrentWindowRounding;
-
-        ctx->InPopup = true;
-        ctx->IsResizing = false;
-        ctx->IsDraggingScrollbar = false;
-
-        auto& win = ctx->Windows[id];
-        ctx->CurrentWindow = &win;
-
-        if (win.Id == 0) {
-            win.Id = id;
-            win.Name = std::string(display);
-            win.Pos = ctx->WindowPos;
-            win.Size = { ctx->Style.PopupInitialSize, ctx->Style.PopupInitialSize };
-        }
-
-        win.LastAccessedFrame = ctx->FrameCount;
-
-        if (ctx->HasNextWindowPos) {
-            if (ctx->NextWindowPosCond == ShadowCond_Always || !win.PosSetOnce) {
-                win.Pos = ctx->NextWindowPos;
-                win.PosSetOnce = true;
-            }
-            ctx->HasNextWindowPos = false;
-        }
-        ctx->WindowPos = win.Pos;
-
-        if (ctx->HasNextWindowSize) {
-            if (ctx->NextWindowSizeCond == ShadowCond_Always || !win.SizeSetOnce) {
-                win.Size = ctx->NextWindowSize;
-                if (win.Size.x <= 0.f) {
-                    win.Size.x = ctx->Style.PopupInitialSize; // 初始安全宽度，防止裁剪区域过小导致后续控件无法显示
-                }
-                if (win.Size.y <= 0.f) {
-                    win.Size.y = ctx->ItemHeight;
-                }
-                win.SizeSetOnce = true;
-            }
-            ctx->HasNextWindowSize = false;
-        }
-        ctx->WindowSize = win.Size;
-
-        const float effectivePopupRounding = CalcEffectiveRounding(ctx->Style.PopupRounding, ctx->WindowSize);
-        ctx->CurrentWindowRounding = effectivePopupRounding;
-        const float safePad = CalcRoundedCornerSafePadding(effectivePopupRounding);
-        const float padX = std::max(ctx->Style.WindowPadding.x, safePad);
-        const float padY = std::max(ctx->Style.WindowPadding.y, safePad);
-        backup.PopupPadX = padX;
-        backup.PopupPadY = padY;
-        backup.PopupSafePad = safePad;
-
-        ctx->IsDragging = win.IsDragging;
-        ctx->DragOffset = win.DragOffset;
-        ctx->CurrentWindowFlags = flags | ShadowWindowFlags_NoTitleBar | ShadowWindowFlags_NoResize | ShadowWindowFlags_NoScrollbar;
-        ctx->CurrentScrollbarWidth = 0.f;
-
-        bool noMove = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoMove) != 0;
-        bool hoveringWholeWindow = IsMouseHovering(ctx->WindowPos, ctx->WindowSize);
-
-        bool isOtherDragging = IsAnyOtherWindowDragging(id);
-
-        bool isTopmostPopup = !ctx->ActivePopups.empty() && ctx->ActivePopups.back() == id;
-
-        if (!noMove && !ctx->IsDragging && hoveringWholeWindow && ctx->MouseClicked && !isOtherDragging && isTopmostPopup) {
-            ctx->IsDragging = true;
-            ctx->DragOffset.x = ctx->MousePos.x - ctx->WindowPos.x;
-            ctx->DragOffset.y = ctx->MousePos.y - ctx->WindowPos.y;
-        }
-        if (ctx->IsDragging && isOtherDragging) ctx->IsDragging = false;
-
-        if (!noMove && ctx->IsDragging) {
-            ctx->WindowPos.x = ctx->MousePos.x - ctx->DragOffset.x;
-            ctx->WindowPos.y = ctx->MousePos.y - ctx->DragOffset.y;
-            win.Pos = ctx->WindowPos;
-            if (!ctx->MouseDown) ctx->IsDragging = false;
-        }
-
-        ctx->LastItemMaxX = 0.f;
-        ctx->LastItemMin = { 0.f, 0.f };
-        ctx->LastItemMax = { 0.f, 0.f };
-        ctx->LastItemId = 0;
-        ctx->LastItemDisabled = false;
-
-        ctx->ClippingEnabled = false;
-        ctx->ClipStack.clear();
-
-        ShadowDrawList* drawList = GetWindowDrawList();
-        ctx->PopupStack.back().BgBorderCmdIdx = drawList->GetCmdBuffer().size();
-        drawList->AddRect(ctx->WindowPos, ctx->WindowSize, GetColor(GuiCol_PopupBorder), 1.0f, ctx->Style.PopupRounding);
-        ctx->PopupStack.back().BgFilledCmdIdx = drawList->GetCmdBuffer().size();
-        drawList->AddRectFilled({ ctx->WindowPos.x + ctx->Style.PopupBorderInset, ctx->WindowPos.y + ctx->Style.PopupBorderInset }, { ctx->WindowSize.x - ctx->Style.PopupFillInset, ctx->WindowSize.y - ctx->Style.PopupFillInset }, GetColor(GuiCol_PopupBg), ctx->Style.PopupRounding);
-
-        ctx->IndentX = 0.f;
-        ctx->Cursor = { ctx->WindowPos.x + padX, ctx->WindowPos.y + padY };
-        ctx->PopupStack.back().PopupMaxX = ctx->Cursor.x;
-        ctx->ContentStartY = ctx->Cursor.y;
-        ctx->LineStartY = ctx->Cursor.y;
-        ctx->LineMaxY = ctx->Cursor.y;
-        ctx->SameLineActive = false;
-        ctx->ScrollY = 0.f;
-        ctx->IsScrollApplied = false;
-
-        ctx->PopupStack.back().PopupOldClipMax = { ctx->WindowPos.x + ctx->WindowSize.x - safePad, ctx->WindowPos.y + ctx->WindowSize.y - safePad };
-        PushClipRect({ ctx->WindowPos.x + safePad, ctx->WindowPos.y + safePad }, ctx->PopupStack.back().PopupOldClipMax);
-
-        return true;
-    }
-
-    inline void EndPopup() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-
-        if (ctx->PopupStack.empty()) return;
-
-        PopupBackupState& backup = ctx->PopupStack.back();
-
-        // 跳过无效的 dummy 状态
-        if (backup.Id == 0) {
-            ctx->PopupStack.PopSlot();
-            return;
-        }
-
-        PopClipRect();
-
-        // 如果弹窗已被提前关闭，不更新窗口尺寸（其他状态仍需要恢复）
-        if (!backup.Closed) {
-            auto& win = ctx->Windows[backup.Id];
-            win.Size.y = ctx->Cursor.y - ctx->WindowPos.y + backup.PopupPadY;
-            // 完全跟随内容宽度，仅保留最小宽度限制
-            win.Size.x = std::max(ctx->Style.PopupMinWidth, backup.PopupMaxX - ctx->WindowPos.x + backup.PopupPadX);
-
-            // 追溯修复首帧弹窗闪烁问题 (更新已发射的背景命令与子裁剪区域)
-            auto& cmds = win.DrawList.GetCmdBuffer();
-            if (backup.BgBorderCmdIdx < cmds.size()) {
-                cmds[backup.BgBorderCmdIdx].size = win.Size;
-            }
-            if (backup.BgFilledCmdIdx < cmds.size()) {
-                cmds[backup.BgFilledCmdIdx].size = { win.Size.x - ctx->Style.PopupFillInset, win.Size.y - ctx->Style.PopupFillInset };
-            }
-
-            Vec2 trueClipMax = { ctx->WindowPos.x + win.Size.x - backup.PopupSafePad, ctx->WindowPos.y + win.Size.y - backup.PopupSafePad };
-            for (size_t i = backup.BgBorderCmdIdx; i < cmds.size(); ++i) {
-                if (cmds[i].clippingEnabled &&
-                    std::abs(cmds[i].clipMax.x - backup.PopupOldClipMax.x) < 0.1f &&
-                    std::abs(cmds[i].clipMax.y - backup.PopupOldClipMax.y) < 0.1f) {
-                    cmds[i].clipMax = trueClipMax;
-                }
-            }
-
-            for (const auto& raCmd : backup.RightAlignCmds) {
-                if (raCmd.CmdIndex < cmds.size()) {
-                    float itemDx = (ctx->WindowPos.x + win.Size.x - raCmd.RightInset) - raCmd.CurrentRightX;
-                    if (itemDx != 0.f) {
-                        if (raCmd.CmdType == RightAlignCmdType::RectBackground) {
-                            cmds[raCmd.CmdIndex].size.x += itemDx;
-                        }
-                        else if (raCmd.CmdType == RightAlignCmdType::TriangleArrow) {
-                            cmds[raCmd.CmdIndex].p1.x += itemDx;
-                            cmds[raCmd.CmdIndex].p2.x += itemDx;
-                            cmds[raCmd.CmdIndex].p3.x += itemDx;
-                        }
-                        else if (raCmd.CmdType == RightAlignCmdType::TextShortcut) {
-                            cmds[raCmd.CmdIndex].pos.x += itemDx;
-                        }
-                    }
-                }
-            }
-
-            win.IsDragging = ctx->IsDragging;
-            win.DragOffset = ctx->DragOffset;
-        }
-
-        // 恢复父级状态（无论如何都需要恢复）
-        ctx->WindowPos = backup.WindowPos;
-        ctx->WindowSize = backup.WindowSize;
-        ctx->Cursor = backup.Cursor;
-        ctx->ContentStartY = backup.ContentStartY;
-        ctx->ScrollY = backup.ScrollY;
-        ctx->LastItemMaxX = backup.LastItemMaxX;
-        ctx->IsScrollApplied = backup.IsScrollApplied;
-        ctx->CurrentWindowFlags = backup.CurrentWindowFlags;
-        ctx->CurrentScrollbarWidth = backup.CurrentScrollbarWidth;
-        ctx->IndentX = backup.IndentX;
-
-        ctx->ClippingEnabled = backup.ClippingEnabled;
-        ctx->ClipMin = backup.ClipMin;
-        ctx->ClipMax = backup.ClipMax;
-        ctx->ClipStack = backup.ClipStack;
-        if (backup.CurrentWindowId != 0) {
-            auto itWin = ctx->Windows.find(backup.CurrentWindowId);
-            ctx->CurrentWindow = (itWin != ctx->Windows.end()) ? &itWin->second : nullptr;
-        }
-        else {
-            ctx->CurrentWindow = nullptr;
-        }
-        ctx->IsDragging = backup.IsDragging;
-        ctx->DragOffset = backup.DragOffset;
-        ctx->IsResizing = backup.IsResizing;
-        ctx->IsDraggingScrollbar = backup.IsDraggingScrollbar;
-
-        ctx->LineStartY = backup.LineStartY;
-        ctx->LineMaxY = backup.LineMaxY;
-        ctx->SameLineActive = backup.SameLineActive;
-        ctx->CurrentWindowRounding = backup.CurrentWindowRounding;
-
-        ctx->PopupStack.PopSlot();
-        if (ctx->PopupStack.empty()) {
-            ctx->InPopup = false;
-        }
-    }
-
-    inline bool TreeNode(std::string_view name, ShadowTreeNodeFlags flags = ShadowTreeNodeFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        // 无条件压栈：与其他 Begin 函数一致，用户必须在 if 作用域外调用 TreePop()
-        ctx->TreeNodeStack++;
-
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-        ctx->WidgetCount++;
-
-        bool noIndent = (flags & ShadowTreeNodeFlags_NoIndent) != 0;
-        ctx->TreeNodeNoIndentStack.push_back(noIndent);
-
-        if (!ctx->InActiveTab) {
-            if (!noIndent) {
-                ctx->IndentX += ctx->Style.TreeNodeIndent;
-            }
-            SetCursorPosX(ctx->IndentX);
-            return false;
-        }
-
-        if (ctx->TreeNodeOpenStates.find(id) == ctx->TreeNodeOpenStates.end()) {
-            ctx->TreeNodeOpenStates[id] = (flags & ShadowTreeNodeFlags_DefaultOpen) != 0;
-        }
-
-        bool isOpen = ctx->TreeNodeOpenStates[id];
-        bool isFramed = (flags & ShadowTreeNodeFlags_Framed) != 0;
-        bool isFitText = (flags & ShadowTreeNodeFlags_FitText) != 0;
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
-        bool disabled = IsDisabled();
-        Vec2 pos = ctx->Cursor;
-
-        float arrowSize = itemHeight * ctx->Style.TreeNodeArrowSizeRatio;
-        float textWidth = (isFramed && !isFitText && size_arg.x <= 0.f) ? 0.f : MeasureTextSize(display).x;
-        Vec2 interactSize = { arrowSize + ctx->Style.LabelSpacing + textWidth, itemHeight };
-
-        if (isFramed) {
-            if (isFitText) {
-                interactSize.x = ctx->Style.FramePadding.x + arrowSize + ctx->Style.TreeNodeTextSpacing + textWidth + ctx->Style.FramePadding.x;
-            }
-            else {
-                float rightMargin = GetRightMargin();
-                interactSize.x = std::max(interactSize.x, ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - ctx->Cursor.x);
-            }
-        }
-
-        if (size_arg.x > 0.f) interactSize.x = size_arg.x;
-
-        Vec2 min = pos;
-        Vec2 max = { pos.x + interactSize.x, pos.y + itemHeight };
-
-        ItemSize(min, max);
-        if (!noIndent) {
-            ctx->IndentX += ctx->Style.TreeNodeIndent;
-            SetCursorPosX(ctx->IndentX);
-        }
-
-        if (!ItemAdd(min, max, id, disabled)) {
-            return isOpen;
-        }
-
-        bool hovered = !disabled && IsMouseHovering(pos, interactSize);
-        if (hovered && ctx->MouseDown) {
-            ctx->ActiveId = id;
-        }
-
-        if (hovered && ctx->MouseClicked) {
-            isOpen = !isOpen;
-            ctx->TreeNodeOpenStates[id] = isOpen;
-            ctx->MouseClicked = false;
-        }
-
-        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-        Color arrowColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-        if (hovered && !disabled) {
-            textColor = GetColor(GuiCol_TextHighlight);
-            arrowColor = GetColor(GuiCol_TextHighlight);
-        }
-
-        if (isFramed) {
-            Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg));
-            GetWindowDrawList()->AddRectFilled(pos, interactSize, bgColor, ctx->Style.FrameRounding);
-        }
-
-        float centerY = pos.y + itemHeight * 0.5f;
-        float arrowX = pos.x + (isFramed ? ctx->Style.FramePadding.x : 0.f);
-
-        if (isOpen) {
-            Vec2 p1 = { arrowX, centerY - arrowSize * 0.25f };
-            Vec2 p2 = { arrowX + arrowSize, centerY - arrowSize * 0.25f };
-            Vec2 p3 = { arrowX + arrowSize * 0.5f, centerY + arrowSize * 0.25f };
-            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, arrowColor);
-        }
-        else {
-            Vec2 p1 = { arrowX + arrowSize * 0.25f, centerY - arrowSize * 0.5f };
-            Vec2 p2 = { arrowX + arrowSize * 0.75f, centerY };
-            Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
-            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, arrowColor);
-        }
-
-        float textStartX = std::round(arrowX + arrowSize + ctx->Style.TreeNodeTextSpacing);
-        GetWindowDrawList()->AddText({ textStartX, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, textColor, display);
-
-        return isOpen;
-    }
-
-    inline void TreePop() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        
-        // 无条件弹出：与 TreeNode 头部无条件压栈对应，用户必须在 if 作用域外调用
-        ctx->TreeNodeStack--;
-
-        bool noIndent = false;
-        if (!ctx->TreeNodeNoIndentStack.empty()) {
-            noIndent = ctx->TreeNodeNoIndentStack.back();
-            ctx->TreeNodeNoIndentStack.pop_back();
-        }
-
-        if (!noIndent) {
-            ctx->IndentX = std::max(0.f, ctx->IndentX - ctx->Style.TreeNodeIndent);
-        }
-
-        SetCursorPosX(ctx->IndentX);
-    }
-
-    inline void Indent(float indent_w = 0.0f) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        float actual_indent = (indent_w > 0.0f) ? indent_w : ctx->Style.IndentSpacing;
-        ctx->IndentX += actual_indent;
-        SetCursorPosX(ctx->IndentX);
-    }
-
-    inline void Unindent(float indent_w = 0.0f) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        float actual_indent = (indent_w > 0.0f) ? indent_w : ctx->Style.IndentSpacing;
-        ctx->IndentX = std::max(0.f, ctx->IndentX - actual_indent);
-        SetCursorPosX(ctx->IndentX);
-    }
-
-    inline void Spacing(Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        SetCursorPosY(GetCursorPosY() + (size_arg.y > 0.f ? size_arg.y : ctx->Style.ItemSpacing.y));
-        if (size_arg.x > 0.f) SetCursorPosX(GetCursorPosX() + size_arg.x);
-    }
-
-    inline void SameLine(float offset_from_start_x = 0.0f, float spacing = -1.0f) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        // 撤销上一个控件产生的Y轴换行递增
-        SetCursorPosY(GetCursorPosY() - (ctx->LineMaxY - ctx->LineStartY + ctx->Style.ItemSpacing.y));
-
-        if (offset_from_start_x > 0.0f) {
-            SetCursorPosX(offset_from_start_x + ctx->IndentX);
-        }
-        else {
-            float sp = (spacing < 0.0f) ? ctx->Style.ItemSpacing.x : spacing;
-            SetCursorScreenPos({ ctx->LastItemMaxX + sp, ctx->Cursor.y });
-        }
-        ctx->SameLineActive = true;
-    }
-
-    inline void NewLine() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        if (ctx->SameLineActive) {
-            SetCursorPosY(GetCursorPosY() + (ctx->LineMaxY - ctx->LineStartY + ctx->Style.ItemSpacing.y));
-            ctx->SameLineActive = false;
-        }
-        else {
-            SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
-        }
-        SetCursorPosX(ctx->IndentX);
-        ctx->LastItemMaxX = ctx->Cursor.x;
     }
 
     inline bool IsItemHovered(ShadowHoveredFlags flags = ShadowHoveredFlags_None) {
@@ -4999,1021 +4558,27 @@ namespace Shadow {
         return true;
     }
 
-    inline bool BeginListBox(std::string_view name, Vec2 size) {
+    inline Vec2 GetItemRectMin() {
         GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        ctx->ListBoxStack++;
-        if (!ctx->InActiveTab) return false;
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-        ctx->WidgetCount++;
-
-        float boxWidth = size.x;
-        if (boxWidth <= 0.f) {
-            boxWidth = std::max(10.f, ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin() - ctx->Cursor.x);
-        }
-        float boxHeight = size.y;
-        if (boxHeight <= 0.f) {
-            boxHeight = ctx->ItemHeight * ctx->Style.ListBoxDefaultHeightItems;
-        }
-
-        if (!display.empty()) {
-            if (IsRectVisible(ctx->Cursor, { boxWidth, ctx->ItemHeight })) {
-                GetWindowDrawList()->AddText({ ctx->Cursor.x, ctx->Cursor.y + ctx->Style.FramePadding.y }, GetColor(GuiCol_Text), display);
-            }
-            SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
-        }
-
-        Vec2 boxPos = ctx->Cursor;
-        ListBoxState backup;
-        backup.ParentWindowPos = ctx->WindowPos;
-        backup.ParentWindowSize = ctx->WindowSize;
-        backup.ParentCursor = ctx->Cursor;
-        backup.ParentContentStartY = ctx->ContentStartY;
-        backup.ParentScrollY = ctx->ScrollY;
-        backup.ParentContentHeight = ctx->ContentHeight;
-        backup.ParentIsScrollApplied = ctx->IsScrollApplied;
-        backup.ParentWindowFlags = ctx->CurrentWindowFlags;
-        backup.ParentCurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
-        backup.ParentIndentX = ctx->IndentX;
-        backup.ParentLineStartY = ctx->LineStartY;
-        backup.ParentLineMaxY = ctx->LineMaxY;
-        backup.ParentSameLineActive = ctx->SameLineActive;
-        backup.ParentWindowRounding = ctx->CurrentWindowRounding;
-        backup.Id = id;
-        backup.Pos = boxPos;
-        backup.Size = { boxWidth, boxHeight };
-        backup.Skipped = false;
-
-        if (!IsRectVisible(boxPos, { boxWidth, boxHeight })) {
-            if (!ctx->MouseDown && ctx->DraggingListBoxScrollId == id) {
-                ctx->DraggingListBoxScrollId = 0;
-            }
-            backup.Skipped = true;
-            ctx->ListBoxStateStack.push_back(backup);
-            return false;
-        }
-
-        ctx->ListBoxStateStack.push_back(backup);
-        ctx->IndentX = 0.f;
-
-        GetWindowDrawList()->AddRectFilled(boxPos, { boxWidth, boxHeight }, GetColor(GuiCol_FrameBg), ctx->Style.ChildRounding);
-        GetWindowDrawList()->AddRect(boxPos, { boxWidth, boxHeight }, GetColor(GuiCol_Border), 1.0f, ctx->Style.ChildRounding);
-
-        const float effectiveChildRounding = CalcEffectiveRounding(ctx->Style.ChildRounding, { boxWidth, boxHeight });
-        const float safePad = CalcRoundedCornerSafePadding(effectiveChildRounding);
-        ctx->WindowPos = boxPos;
-        ctx->WindowSize = { boxWidth, boxHeight };
-        ctx->CurrentWindowRounding = effectiveChildRounding;
-        ctx->CurrentWindowFlags = ShadowWindowFlags_NoResize | ShadowWindowFlags_NoMove | ShadowWindowFlags_NoTitleBar;
-        PushStyleVar(GuiStyleVar_WindowPadding, { ctx->Style.FramePadding.x, ctx->Style.FramePadding.y });
-
-        SetCursorScreenPos({ boxPos.x + GetEffectiveWindowPaddingX() + ctx->IndentX, boxPos.y + GetEffectiveWindowPaddingY() });
-        ctx->ContentStartY = ctx->Cursor.y;
-        ctx->LineStartY = ctx->Cursor.y;
-        ctx->LineMaxY = ctx->Cursor.y;
-        ctx->SameLineActive = false;
-
-        float maxScroll = GetScrollMaxY();
-        float& scrollY = ctx->ListBoxScrollY[id];
-        scrollY = std::clamp(scrollY, 0.f, maxScroll);
-        ctx->ScrollY = scrollY;
-        ctx->IsScrollApplied = true;
-
-        if (maxScroll > 0.f) {
-            ctx->CurrentScrollbarWidth = ctx->Style.ScrollbarSize;
-        }
-        else {
-            ctx->CurrentScrollbarWidth = 0.f;
-        }
-
-        bool hoveringListBox = IsMouseHovering(boxPos, { boxWidth, boxHeight });
-        if (hoveringListBox) {
-            ctx->HoveredListBoxIdCurrentFrame = id;
-            if (ctx->MouseWheel != 0.f) {
-                scrollY -= ctx->MouseWheel * ctx->Style.ScrollSpeed;
-                scrollY = std::clamp(scrollY, 0.f, maxScroll);
-                ctx->ScrollY = scrollY;
-                ctx->MouseWheel = 0.f;
-            }
-        }
-
-        SetCursorPosY(GetCursorPosY() - ctx->ScrollY);
-        PushClipRect({ boxPos.x + safePad, boxPos.y + safePad }, { std::max(boxPos.x + safePad, boxPos.x + boxWidth - safePad), std::max(boxPos.y + safePad, boxPos.y + boxHeight - safePad) });
-
-        return true;
+        return ctx ? ctx->LastItemMin : Vec2{ 0.f, 0.f };
     }
 
-    inline void EndListBox() {
+    inline Vec2 GetItemRectMax() {
         GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        
-        ctx->ListBoxStack--;
-
-        if (!ctx->InActiveTab) return;
-        if (ctx->ListBoxStateStack.empty()) return;
-
-        ListBoxState backup = ctx->ListBoxStateStack.back();
-        if (backup.Skipped) {
-            ctx->ListBoxStateStack.pop_back();
-            SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
-            ctx->LastItemMaxX = backup.Pos.x + backup.Size.x;
-            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
-            }
-            SetCursorPosY(GetCursorPosY() + backup.Size.y + ctx->Style.ItemSpacing.y);
-            SetCursorPosX(ctx->IndentX);
-            return;
-        }
-        // 暂时不 pop，先更新内容高度，让 GetScrollMaxY() 能读取到正确的 ListBox 上下文
-
-        const float effectiveChildRounding = ctx->CurrentWindowRounding;
-        float actualCursorY = ctx->Cursor.y + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f);
-        ctx->ListBoxContentHeight[backup.Id] = actualCursorY - ctx->ContentStartY + GetEffectiveWindowPaddingY();
-
-        float maxScroll = GetScrollMaxY();   // 此时栈顶仍是 backup，返回该 ListBox 的 maxScroll
-        float viewHeight = backup.Size.y;
-        float contentHeight = ctx->ListBoxContentHeight[backup.Id];
-
-        ctx->ListBoxStateStack.pop_back();
-
-        PopClipRect();
-        float& scrollY = ctx->ListBoxScrollY[backup.Id];
-
-        ctx->CurrentScrollbarWidth = 0.f;
-
-        if (contentHeight > viewHeight) {
-            float scrollbarWidth = ctx->Style.ScrollbarSize;
-            float scrollbarMarginRight = ctx->Style.ScrollbarMargin;
-            float insetY = CalcRoundedCornerInsetAtOffset(effectiveChildRounding, scrollbarMarginRight);
-
-            Vec2 trackPos = { backup.Pos.x + backup.Size.x - scrollbarWidth - scrollbarMarginRight, backup.Pos.y + insetY };
-            Vec2 trackSize = { scrollbarWidth, std::max(0.f, viewHeight - insetY * 2.f) };
-
-            if (trackSize.y > 0.f) {
-                GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), ctx->Style.ScrollbarRounding);
-
-                float thumbHeight = std::min(trackSize.y, std::max(ctx->Style.ScrollbarThumbMinSize, (viewHeight / contentHeight) * trackSize.y));
-                float thumbY = trackPos.y + (maxScroll > 0.f ? (scrollY / maxScroll) * (trackSize.y - thumbHeight) : 0.f);
-                Vec2 thumbPos = { trackPos.x, thumbY };
-                Vec2 thumbSize = { scrollbarWidth, thumbHeight };
-
-                bool canHoverListScroll = CanMouseHoverCurrentContext(false);
-                bool hoveringThumb = canHoverListScroll && IsMouseHoveringRaw(thumbPos, thumbSize);
-                bool hoveringTrack = canHoverListScroll && IsMouseHoveringRaw(trackPos, trackSize);
-
-                if (ctx->MouseClicked && hoveringThumb) {
-                    ctx->DraggingListBoxScrollId = backup.Id;
-                    ctx->ActiveDragWindowId = ctx->CurrentWindow ? ctx->CurrentWindow->Id : 0;
-                    ctx->ListBoxScrollDragOffset = ctx->MousePos.y - thumbPos.y;
-                    ctx->IsDragging = false;
-                    ctx->MouseClicked = false;
-                }
-                else if (ctx->MouseClicked && hoveringTrack) {
-                    if (ctx->MousePos.y < thumbPos.y) scrollY -= viewHeight;
-                    else scrollY += viewHeight;
-                    scrollY = std::clamp(scrollY, 0.f, maxScroll);
-                    ctx->IsDragging = false;
-                    ctx->MouseClicked = false;
-                }
-
-                if (ctx->DraggingListBoxScrollId == backup.Id) {
-                    if (ctx->MouseDown) {
-                        float newThumbY = ctx->MousePos.y - ctx->ListBoxScrollDragOffset;
-                        float ratio = (newThumbY - trackPos.y) / std::max(1.f, trackSize.y - thumbHeight);
-                        scrollY = std::clamp(ratio * maxScroll, 0.f, maxScroll);
-                    }
-                    else {
-                        ctx->DraggingListBoxScrollId = 0;
-                    }
-                }
-
-                Color thumbColor = (ctx->DraggingListBoxScrollId == backup.Id)
-                    ? GetColor(GuiCol_SliderGrab)
-                    : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
-                GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, ctx->Style.ScrollbarRounding);
-            }
-            else if (ctx->DraggingListBoxScrollId == backup.Id) {
-                ctx->DraggingListBoxScrollId = 0;
-            }
-        }
-        else {
-            if (ctx->DraggingListBoxScrollId == backup.Id) {
-                ctx->DraggingListBoxScrollId = 0;
-            }
-        }
-
-        ctx->WindowPos = backup.ParentWindowPos;
-        ctx->WindowSize = backup.ParentWindowSize;
-        SetCursorScreenPos(backup.ParentCursor);
-        ctx->ContentStartY = backup.ParentContentStartY;
-        ctx->ScrollY = backup.ParentScrollY;
-        ctx->ContentHeight = backup.ParentContentHeight;
-        ctx->IsScrollApplied = backup.ParentIsScrollApplied;
-        ctx->CurrentWindowFlags = backup.ParentWindowFlags;
-        ctx->CurrentScrollbarWidth = backup.ParentCurrentScrollbarWidth;
-        PopStyleVar();
-        ctx->CurrentWindowRounding = backup.ParentWindowRounding;
-        ctx->IndentX = backup.ParentIndentX;
-
-        ctx->LineStartY = backup.ParentLineStartY;
-        ctx->LineMaxY = backup.ParentLineMaxY;
-        ctx->SameLineActive = backup.ParentSameLineActive;
-
-        SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
-        ctx->LastItemMaxX = backup.Pos.x + backup.Size.x;
-        if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
-            ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
-        }
-
-        SetCursorPosY(GetCursorPosY() + backup.Size.y + ctx->Style.ItemSpacing.y);
-        SetCursorPosX(ctx->IndentX);
+        return ctx ? ctx->LastItemMax : Vec2{ 0.f, 0.f };
     }
 
-    struct ListClipper {
-        int DisplayStart = 0;
-        int DisplayEnd = 0;
-        int ItemsCount = 0;
-        float ItemsHeight = 0.0f;
-        float StartPosY = 0.0f;
-        int StepNo = 0;
-
-        ListClipper() = default;
-
-        void Begin(int items_count, float items_height = -1.0f) {
-            ItemsCount = std::max(0, items_count);
-            ItemsHeight = items_height;
-            StartPosY = GetCursorPosY();
-            DisplayStart = 0;
-            DisplayEnd = 0;
-            StepNo = 0;
-        }
-
-        void End() {
-            GuiContext* ctx = GetCurrentContext();
-            if (!ctx) return;
-
-            if (ItemsCount > 0 && ItemsHeight > 0.0f) {
-                SetCursorPosY(StartPosY + static_cast<float>(ItemsCount) * ItemsHeight);
-                SetCursorPosX(ctx->IndentX);
-                ctx->SameLineActive = false;
-                ctx->LineStartY = ctx->Cursor.y;
-                ctx->LineMaxY = ctx->Cursor.y;
-            }
-            ItemsCount = 0;
-        }
-
-        bool Step() {
-            GuiContext* ctx = GetCurrentContext();
-            if (!ctx || !ctx->InActiveTab || ItemsCount <= 0) {
-                End();
-                return false;
-            }
-
-            if (StepNo == 0) {
-                if (ItemsHeight <= 0.0f) {
-                    DisplayStart = 0;
-                    DisplayEnd = 1;
-                    StepNo = 1;
-                    return true;
-                }
-            }
-            else if (StepNo == 1 && ItemsHeight <= 0.0f) {
-                float measuredHeight = GetCursorPosY() - StartPosY;
-                ItemsHeight = (measuredHeight > 0.0f) ? measuredHeight : (ctx->ItemHeight + ctx->Style.ItemSpacing.y);
-            }
-
-            if (StepNo >= 2) {
-                End();
-                return false;
-            }
-
-            float scrollY = ctx->IsScrollApplied ? ctx->ScrollY : 0.0f;
-            float startScreenY = ctx->ContentStartY + StartPosY - scrollY;
-
-            float clipMinY = ctx->ClippingEnabled ? ctx->ClipMin.y : ctx->WindowPos.y;
-            float clipMaxY = ctx->ClippingEnabled ? ctx->ClipMax.y : (ctx->WindowPos.y + ctx->WindowSize.y);
-
-            int firstVisible = 0;
-            int lastVisible = 0;
-
-            if (clipMaxY > clipMinY && ItemsHeight > 0.0f) {
-                firstVisible = static_cast<int>(std::floor((clipMinY - startScreenY) / ItemsHeight));
-                lastVisible = static_cast<int>(std::ceil((clipMaxY - startScreenY) / ItemsHeight));
-            }
-
-            int minStart = (StepNo == 1) ? 1 : 0;
-            DisplayStart = std::clamp(firstVisible, minStart, ItemsCount);
-            DisplayEnd = std::clamp(lastVisible, DisplayStart, ItemsCount);
-
-            StepNo = 2;
-
-            if (DisplayStart >= DisplayEnd) {
-                End();
-                return false;
-            }
-
-            SetCursorPosY(StartPosY + static_cast<float>(DisplayStart) * ItemsHeight);
-            SetCursorPosX(ctx->IndentX);
-            ctx->SameLineActive = false;
-            return true;
-        }
-    };
-
-    inline bool InputTextEx(size_t id, Vec2 pos, Vec2 size, std::string& text, ShadowInputTextFlags flags = 0, bool is_popup = false, std::string_view hint = "") {
+    inline Vec2 GetItemRectSize() {
         GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        bool disabled = IsDisabled();
-        (void)is_popup;
-        bool hovered = IsMouseHovering(pos, size);
-
-        bool isReadOnly = (flags & ShadowInputTextFlags_ReadOnly) != 0;
-        bool isPassword = (flags & ShadowInputTextFlags_Password) != 0;
-
-        if (ctx->MouseClicked) {
-            if (hovered && !disabled) {
-                ctx->IsDragging = false;
-                ctx->ActiveInputId = id;
-                ctx->ActiveId = id;
-                ctx->InputCursorPos = static_cast<int>(text.size());
-                ctx->InputSelectionStart = -1;
-                ctx->InputSelectionEnd = -1;
-                ctx->MouseClicked = false;
-
-                if (flags & ShadowInputTextFlags_AutoSelectAll) {
-                    ctx->InputSelectionStart = 0;
-                    ctx->InputSelectionEnd = static_cast<int>(text.size());
-                    ctx->InputCursorPos = static_cast<int>(text.size());
-                }
-            }
-            else if (ctx->ActiveInputId == id) {
-                ctx->ActiveInputId = 0;
-            }
-        }
-
-        bool isActive = (ctx->ActiveInputId == id) && !disabled;
-        if (isActive) {
-            ctx->ActiveId = id;
-        }
-        if (!disabled && hovered) {
-            ctx->MouseCursor = ShadowMouseCursor_TextInput;
-        }
-        bool valueChanged = false;
-
-        if (isActive) {
-            ctx->InputCursorPos = Utf8AlignPos(text, ctx->InputCursorPos);
-            if (ctx->InputSelectionStart != -1) {
-                ctx->InputSelectionStart = Utf8AlignPos(text, ctx->InputSelectionStart);
-            }
-            if (ctx->InputSelectionEnd != -1) {
-                ctx->InputSelectionEnd = Utf8AlignPos(text, ctx->InputSelectionEnd);
-            }
-
-            bool ctrlDown = ctx->KeyStates[ShadowKey_LeftCtrl] || ctx->KeyStates[ShadowKey_RightCtrl];
-            bool shiftDown = ctx->KeyStates[ShadowKey_LeftShift] || ctx->KeyStates[ShadowKey_RightShift];
-
-            auto DeleteSelection = [&]() {
-                if (isReadOnly) return false;
-                if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
-                    int s = Utf8AlignPos(text, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd));
-                    int e = Utf8AlignPos(text, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd));
-                    text.erase(s, e - s);
-                    ctx->InputCursorPos = s;
-                    ctx->InputSelectionStart = ctx->InputSelectionEnd = -1;
-                    valueChanged = true;
-                    return true;
-                }
-                return false;
-                };
-
-            if (!isReadOnly) {
-                for (uint32_t cp : ctx->InputChars) {
-                    if (!FilterInputCodepoint(cp, flags)) continue;
-
-                    DeleteSelection();
-                    std::string utf8Char;
-                    AppendCodepointUTF8(utf8Char, cp);
-                    text.insert(ctx->InputCursorPos, utf8Char);
-                    ctx->InputCursorPos += static_cast<int>(utf8Char.size());
-                    valueChanged = true;
-                }
-            }
-
-            if (ctrlDown) {
-                if (ctx->KeyPressed[ShadowKey_A]) {
-                    ctx->InputSelectionStart = 0;
-                    ctx->InputSelectionEnd = static_cast<int>(text.size());
-                    ctx->InputCursorPos = static_cast<int>(text.size());
-                }
-                if (ctx->KeyPressed[ShadowKey_C] || ctx->KeyPressed[ShadowKey_X]) {
-                    if (!isPassword) {
-                        if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
-                            int s = Utf8AlignPos(text, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd));
-                            int e = Utf8AlignPos(text, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd));
-                            SetClipboardText(text.substr(s, e - s));
-                            if (ctx->KeyPressed[ShadowKey_X] && !isReadOnly) DeleteSelection();
-                        }
-                        else if (ctx->KeyPressed[ShadowKey_C]) {
-                            SetClipboardText(text);
-                        }
-                    }
-                }
-                if (ctx->KeyPressed[ShadowKey_V] && !isReadOnly) {
-                    std::string clip = GetClipboardText();
-                    if (!clip.empty()) {
-                        std::string filtered;
-                        size_t clipPos = 0;
-                        while (clipPos < clip.size()) {
-                            size_t nextPos = clipPos;
-                            uint32_t cp = DecodeUTF8Codepoint(clip, clipPos, nextPos);
-                            clipPos = nextPos;
-                            if (!FilterInputCodepoint(cp, flags)) continue;
-                            AppendCodepointUTF8(filtered, cp);
-                        }
-                        if (!filtered.empty()) {
-                            DeleteSelection();
-                            text.insert(ctx->InputCursorPos, filtered);
-                            ctx->InputCursorPos += static_cast<int>(filtered.size());
-                            valueChanged = true;
-                        }
-                    }
-                }
-            }
-            else {
-                if (ctx->KeyPressed[ShadowKey_LeftArrow]) {
-                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
-                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
-                    ctx->InputCursorPos = Utf8PrevCharPos(text, ctx->InputCursorPos);
-                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
-                }
-                if (ctx->KeyPressed[ShadowKey_RightArrow]) {
-                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
-                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
-                    ctx->InputCursorPos = Utf8NextCharPos(text, ctx->InputCursorPos);
-                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
-                }
-                if (ctx->KeyPressed[ShadowKey_Backspace] && !isReadOnly) {
-                    if (!DeleteSelection() && ctx->InputCursorPos > 0) {
-                        int prevPos = Utf8PrevCharPos(text, ctx->InputCursorPos);
-                        text.erase(prevPos, ctx->InputCursorPos - prevPos);
-                        ctx->InputCursorPos = prevPos;
-                        valueChanged = true;
-                    }
-                }
-                if (ctx->KeyPressed[ShadowKey_Delete] && !isReadOnly) {
-                    if (!DeleteSelection() && ctx->InputCursorPos < static_cast<int>(text.size())) {
-                        int nextPos = Utf8NextCharPos(text, ctx->InputCursorPos);
-                        text.erase(ctx->InputCursorPos, nextPos - ctx->InputCursorPos);
-                        valueChanged = true;
-                    }
-                }
-                if (ctx->KeyPressed[ShadowKey_Home]) {
-                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
-                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
-                    ctx->InputCursorPos = 0;
-                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
-                }
-                if (ctx->KeyPressed[ShadowKey_End]) {
-                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
-                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
-                    ctx->InputCursorPos = static_cast<int>(text.size());
-                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
-                }
-                if (ctx->KeyPressed[ShadowKey_Enter] || ctx->KeyPressed[ShadowKey_KeypadEnter] || ctx->KeyPressed[ShadowKey_Escape]) {
-                    if (ctx->KeyPressed[ShadowKey_Escape] && (flags & ShadowInputTextFlags_EscapeClearsAll)) {
-                        if (!text.empty() && !isReadOnly) {
-                            text.clear();
-                            ctx->InputCursorPos = 0;
-                            ctx->InputSelectionStart = -1;
-                            ctx->InputSelectionEnd = -1;
-                            valueChanged = true;
-                        }
-                        else {
-                            ctx->ActiveInputId = 0;
-                        }
-                    }
-                    else {
-                        ctx->ActiveInputId = 0;
-                    }
-                }
-            }
-
-            isActive = (ctx->ActiveInputId == id) && !disabled;
-        }
-
-        if (!IsRectVisible(pos, size)) {
-            return valueChanged;
-        }
-
-        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (isActive ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg)));
-        GetWindowDrawList()->AddRectFilled(pos, size, bgColor, ctx->Style.FrameRounding);
-
-        PushClipRect(pos, { pos.x + size.x, pos.y + size.y });
-
-        float visClipMinX = ctx->ClippingEnabled ? ctx->ClipMin.x : pos.x;
-        float visClipMaxX = ctx->ClippingEnabled ? ctx->ClipMax.x : (pos.x + size.x);
-        if (visClipMinX >= visClipMaxX || (ctx->ClippingEnabled && ctx->ClipMin.y >= ctx->ClipMax.y)) {
-            PopClipRect();
-            return valueChanged;
-        }
-
-        float maxTextWidth = std::max(0.f, size.x - ctx->Style.FramePadding.x * 2.f);
-        float textXBase = pos.x + ctx->Style.FramePadding.x;
-        float textY = pos.y + ctx->Style.FramePadding.y;
-
-        if (text.empty()) {
-            if (!isActive && !hint.empty()) {
-                Color hintColor = GetColor(GuiCol_TextDisabled);
-                GetWindowDrawList()->AddText({ textXBase, textY }, hintColor, hint);
-            }
-            if (isActive) {
-                if (!isReadOnly) {
-                    ctx->ImeDataPending.WantVisible = true;
-                    ctx->ImeDataPending.InputPos = { textXBase, textY };
-                    ctx->ImeDataPending.InputLineHeight = size.y;
-                }
-                uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
-                if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
-                    Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                    GetWindowDrawList()->AddRectFilled({ textXBase, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
-                }
-            }
-            PopClipRect();
-            return valueChanged;
-        }
-
-        auto MeasureSliceFn = [](std::string_view s) -> Vec2 {
-            return MeasureTextSize(s);
-            };
-
-        if (isPassword) {
-            float singleStarW = MeasureTextSize("*").x;
-            float starWStep = (singleStarW > 0.0f) ? singleStarW : INPUT_TEXT_MIN_CHAR_WIDTH_FALLBACK;
-            size_t maxBoxStars = static_cast<size_t>(std::ceil(size.x / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
-
-            if (!isActive) {
-                size_t drawCount = Utf8CountCodepointsUpTo(text, text.size(), maxBoxStars);
-                if (drawCount > 0 && textXBase < visClipMaxX) {
-                    std::string stars(drawCount, '*');
-                    Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                    GetWindowDrawList()->AddText({ textXBase, textY }, textColor, stars);
-                }
-                PopClipRect();
-                return valueChanged;
-            }
-
-            size_t cursorByte = static_cast<size_t>(Utf8AlignPos(text, ctx->InputCursorPos));
-            size_t cursorChars = static_cast<size_t>(Utf8CountCodepoints(text, cursorByte));
-
-            float needLeftWidth = std::max(maxTextWidth, (textXBase + maxTextWidth) - visClipMinX);
-            size_t maxLeftStars = static_cast<size_t>(std::ceil(needLeftWidth / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
-            size_t leftCount = std::min(cursorChars, maxLeftStars);
-            std::string leftStars(leftCount, '*');
-
-            float curWOrLeftW = 0.0f;
-            size_t visStartOffsetInLeft = FindUtf8SuffixStartByWidth(leftStars, leftStars.size(), needLeftWidth, curWOrLeftW, MeasureSliceFn);
-
-            size_t visStartChar = cursorChars - (leftCount - visStartOffsetInLeft);
-            float cursorScreenX = textXBase + maxTextWidth;
-            float visStartX = 0.0f;
-
-            if (visStartChar == 0 && curWOrLeftW <= maxTextWidth) {
-                cursorScreenX = textXBase + curWOrLeftW;
-                visStartX = textXBase;
-            }
-            else {
-                visStartX = cursorScreenX - curWOrLeftW;
-            }
-
-            size_t maxRightStars = (cursorScreenX < visClipMaxX)
-                ? (static_cast<size_t>(std::ceil((visClipMaxX - cursorScreenX) / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS)
-                : 0;
-            size_t remainingBytes = text.size() - cursorByte;
-            size_t afterCountCheck = (maxRightStars > 0 && remainingBytes > 0)
-                ? Utf8CountCodepointsUpTo(std::string_view(text).substr(cursorByte), remainingBytes, maxRightStars + 1)
-                : 0;
-            bool reachedTextEnd = (cursorByte == text.size()) || (maxRightStars > 0 && afterCountCheck <= maxRightStars);
-            size_t afterCount = std::min(afterCountCheck, maxRightStars);
-            size_t visEndChar = cursorChars + afterCount;
-
-            std::string visStars(visEndChar - visStartChar, '*');
-            if (!visStars.empty() && visStartX < visClipMaxX) {
-                size_t origSize = visStars.size();
-                size_t visEndInStars = FindUtf8PrefixEndByWidth(visStars, 0, visClipMaxX - visStartX, MeasureSliceFn);
-                if (visEndInStars < origSize) {
-                    reachedTextEnd = false;
-                }
-                visEndChar = visStartChar + visEndInStars;
-                visStars.resize(visEndInStars);
-            }
-
-            if (!isReadOnly) {
-                ctx->ImeDataPending.WantVisible = true;
-                ctx->ImeDataPending.InputPos = { cursorScreenX, textY };
-                ctx->ImeDataPending.InputLineHeight = size.y;
-            }
-
-            if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
-                size_t selMinByte = static_cast<size_t>(Utf8AlignPos(text, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
-                size_t selMaxByte = static_cast<size_t>(Utf8AlignPos(text, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
-                size_t selMinChar = static_cast<size_t>(Utf8CountCodepoints(text, selMinByte));
-                size_t selMaxChar = selMinChar + static_cast<size_t>(Utf8CountCodepoints(std::string_view(text).substr(selMinByte, selMaxByte - selMinByte), selMaxByte - selMinByte));
-
-                if (selMaxChar > visStartChar && selMinChar < visEndChar) {
-                    float selStartX = visStartX;
-                    if (selMinChar > visStartChar) {
-                        selStartX = visStartX + MeasureTextSize(std::string_view(visStars).substr(0, selMinChar - visStartChar)).x;
-                    }
-                    float selEndX = visClipMaxX;
-                    if (selMaxChar < visEndChar) {
-                        selEndX = visStartX + MeasureTextSize(std::string_view(visStars).substr(0, selMaxChar - visStartChar)).x;
-                    }
-                    else if (reachedTextEnd && selMaxChar == visEndChar) {
-                        selEndX = visStartX + MeasureTextSize(visStars).x;
-                    }
-                    if (selEndX > selStartX) {
-                        GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + ctx->Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
-                    }
-                }
-            }
-
-            if (!visStars.empty()) {
-                Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddText({ visStartX, textY }, textColor, visStars);
-            }
-
-            uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
-            if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
-                Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddRectFilled({ cursorScreenX, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
-            }
-
-            PopClipRect();
-            return valueChanged;
-        }
-
-        std::string_view sv(text);
-        size_t visStartByte = 0;
-        size_t visEndByte = 0;
-        float visStartX = textXBase;
-        float cursorScreenX = textXBase;
-
-        if (!isActive) {
-            visStartByte = 0;
-            visStartX = textXBase;
-            visEndByte = (visStartX < visClipMaxX) ? FindUtf8PrefixEndByWidth(sv, 0, visClipMaxX - visStartX, MeasureSliceFn) : 0;
-        }
-        else {
-            size_t cursorByte = static_cast<size_t>(Utf8AlignPos(sv, ctx->InputCursorPos));
-            float needLeftWidth = std::max(maxTextWidth, (textXBase + maxTextWidth) - visClipMinX);
-            float curWOrLeftW = 0.0f;
-            visStartByte = FindUtf8SuffixStartByWidth(sv, cursorByte, needLeftWidth, curWOrLeftW, MeasureSliceFn);
-
-            if (visStartByte == 0 && curWOrLeftW <= maxTextWidth) {
-                cursorScreenX = textXBase + curWOrLeftW;
-                visStartX = textXBase;
-            }
-            else {
-                cursorScreenX = textXBase + maxTextWidth;
-                visStartX = cursorScreenX - curWOrLeftW;
-            }
-
-            if (cursorScreenX < visClipMaxX) {
-                visEndByte = FindUtf8PrefixEndByWidth(sv, cursorByte, visClipMaxX - cursorScreenX, MeasureSliceFn);
-            }
-            else {
-                visEndByte = cursorByte;
-            }
-
-            if (!isReadOnly) {
-                ctx->ImeDataPending.WantVisible = true;
-                ctx->ImeDataPending.InputPos = { cursorScreenX, textY };
-                ctx->ImeDataPending.InputLineHeight = size.y;
-            }
-
-            if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
-                size_t selMinByte = static_cast<size_t>(Utf8AlignPos(sv, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
-                size_t selMaxByte = static_cast<size_t>(Utf8AlignPos(sv, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
-                if (selMaxByte > visStartByte && selMinByte < visEndByte) {
-                    float selStartX = visStartX;
-                    if (selMinByte > visStartByte) {
-                        selStartX = visStartX + MeasureTextSize(sv.substr(visStartByte, selMinByte - visStartByte)).x;
-                    }
-                    float selEndX = visClipMaxX;
-                    if (selMaxByte < visEndByte) {
-                        selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, selMaxByte - visStartByte)).x;
-                    }
-                    else if (visEndByte == sv.size()) {
-                        selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, visEndByte - visStartByte)).x;
-                    }
-                    if (selEndX > selStartX) {
-                        GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + ctx->Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
-                    }
-                }
-            }
-        }
-
-        if (visEndByte > visStartByte) {
-            Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-            GetWindowDrawList()->AddText({ visStartX, textY }, textColor, sv.substr(visStartByte, visEndByte - visStartByte));
-        }
-
-        if (isActive) {
-            uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
-
-            if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
-                Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddRectFilled({ cursorScreenX, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
-            }
-        }
-        PopClipRect();
-
-        return valueChanged;
+        return ctx ? Vec2{ ctx->LastItemMax.x - ctx->LastItemMin.x, ctx->LastItemMax.y - ctx->LastItemMin.y } : Vec2{ 0.f, 0.f };
     }
 
-    inline bool BeginMenuBar() {
+    inline size_t GetItemID() {
         GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        ctx->MenuBarStack++;
-        if (!ctx->CurrentWindow || !(ctx->CurrentWindowFlags & ShadowWindowFlags_MenuBar)) {
-            ctx->MenuStateStack.push_back({ false });
-            return false;
-        }
-
-        // 暂时弹出 Begin 压入的内容区专属剪裁区域，回到受主窗口保护的层级，防止菜单栏被误切
-        PopClipRect();
-
-        ctx->BackupMenuBarCursor = ctx->Cursor;
-        ctx->BackupMenuBarLastItemMaxX = ctx->LastItemMaxX;
-        ctx->BackupMenuBarClipMin = ctx->ClipMin;
-        ctx->BackupMenuBarClipMax = ctx->ClipMax;
-        ctx->BackupMenuBarClippingEnabled = ctx->ClippingEnabled;
-
-        float titleBarHeight = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoTitleBar) ? 0.f : std::max(ctx->Style.TitleBarMinHeight, ctx->ItemHeight + ctx->Style.TitleBarPaddingY);
-
-        // 与 Dear ImGui 一致：菜单栏高度等于 ItemHeight，菜单项本身占满菜单栏高度
-        float menuBarHeight = ctx->ItemHeight;
-        float menuBarInsetX = std::max(GetEffectiveWindowPaddingX(), CalcRoundedCornerInsetAtOffset(ctx->CurrentWindowRounding, titleBarHeight));
-
-        SetCursorScreenPos({ ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.y + titleBarHeight });
-        ctx->LastItemMaxX = ctx->Cursor.x;
-
-        PushClipRect({ ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.y + titleBarHeight }, { std::max(ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.x + ctx->WindowSize.x - menuBarInsetX), ctx->WindowPos.y + titleBarHeight + menuBarHeight });
-
-        ctx->MenuStateStack.push_back({ true });
-        return true;
+        return ctx ? ctx->LastItemId : 0;
     }
 
-    inline void EndMenuBar() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        if (ctx->MenuStateStack.empty()) return;
-
-        MenuState state = ctx->MenuStateStack.back();
-        ctx->MenuStateStack.pop_back();
-
-        if (state.IsOpen) {
-            PopClipRect();
-            SetCursorScreenPos(ctx->BackupMenuBarCursor);
-            ctx->LastItemMaxX = ctx->BackupMenuBarLastItemMaxX;
-
-            // 菜单栏绘制完毕，重新压入内容区专属剪裁区域，继续保护下方滚动内容
-            Vec2 contentClipMin, contentClipMax;
-            GetWindowContentClipRect(contentClipMin, contentClipMax);
-            PushClipRect(contentClipMin, contentClipMax);
-        }
-        ctx->MenuBarStack--;
-    }
-
-    inline bool BeginMenu(std::string_view name, bool enabled = true) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        ctx->MenuStack++;
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-
-        bool in_menubar = (ctx->MenuBarStack > 0 && ctx->MenuStack == 1);
-        float textWidth = MeasureTextSize(display).x;
-        float paddingX = ctx->Style.FramePadding.x * 2.f;
-        float arrowSize = ctx->ItemHeight * ctx->Style.MenuArrowSizeRatio;
-
-        float minWidth;
-        Vec2 itemSize;
-        if (in_menubar) {
-            minWidth = textWidth + paddingX;
-            itemSize = { minWidth, ctx->ItemHeight };
-        }
-        else {
-            minWidth = textWidth + paddingX + arrowSize + ctx->Style.MenuArrowSpacing;
-            float availableWidth = ctx->WindowSize.x - GetEffectiveWindowPaddingX() * 2.f;
-            itemSize = { std::max(minWidth, availableWidth), ctx->ItemHeight };
-        }
-
-        bool disabled = IsDisabled() || !enabled;
-
-        Vec2 pos;
-        if (in_menubar) {
-            pos = { ctx->LastItemMaxX, ctx->Cursor.y };
-            SetCursorScreenPos(pos);
-        }
-        else {
-            pos = ctx->Cursor;
-        }
-
-        bool hovered = !disabled && IsMouseHovering(pos, itemSize);
-        if (hovered && !in_menubar) {
-            while (ctx->ActivePopups.size() > ctx->PopupStack.size()) {
-                ctx->ActivePopups.pop_back();
-            }
-        }
-        if (hovered && ctx->MouseDown) ctx->ActiveId = id;
-
-        bool clicked = hovered && ctx->MouseClicked;
-        bool is_open = IsPopupOpen(id);
-
-        if (hovered && !is_open) {
-            if (clicked || (in_menubar && ctx->MenuBarClickedThisFrame)) {
-                if (in_menubar) {
-                    ctx->ActivePopups.clear();
-                    ctx->MenuBarClickedThisFrame = true;
-                }
-                OpenPopup(id);
-                is_open = true;
-            }
-            else if (!in_menubar) {
-                OpenPopup(id);
-                is_open = true;
-            }
-        }
-
-        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-        Color bgColor = is_open ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Transparent));
-
-        if (bgColor.a > 0.0f) {
-            if (!in_menubar && ctx->InPopup && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
-            }
-            GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, ctx->Style.FrameRounding);
-        }
-
-        GetWindowDrawList()->AddText({ pos.x + ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, textColor, display);
-
-        if (!in_menubar) {
-            float centerY = pos.y + itemSize.y * 0.5f;
-            float arrowX = pos.x + itemSize.x - arrowSize - ctx->Style.FramePadding.x;
-            Vec2 p1 = { arrowX + arrowSize * 0.25f, centerY - arrowSize * 0.5f };
-            Vec2 p2 = { arrowX + arrowSize * 0.75f, centerY };
-            Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
-            Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-            if (ctx->InPopup && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
-            }
-            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
-        }
-
-        if (in_menubar) {
-            ctx->LastItemMaxX = pos.x + itemSize.x;
-            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
-        }
-        else {
-            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
-            ctx->LastItemMaxX = pos.x + itemSize.x;
-            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minWidth);
-            }
-            SetCursorPosY(GetCursorPosY() + itemSize.y);
-            SetCursorPosX(ctx->IndentX);
-        }
-
-        bool popup_ret = false;
-        if (is_open) {
-            if (in_menubar) {
-                SetNextWindowPos({ pos.x, pos.y + itemSize.y });
-            }
-            else {
-                SetNextWindowPos({ pos.x + itemSize.x, pos.y });
-            }
-            PushStyleVar(GuiStyleVar_WindowPadding, { ctx->Style.FramePadding.x, ctx->Style.FramePadding.y });
-            popup_ret = BeginPopup(name, ShadowWindowFlags_NoMove | ShadowWindowFlags_NoTitleBar | ShadowWindowFlags_NoScrollbar | ShadowWindowFlags_NoResize);
-
-            if (!popup_ret) {
-                PopStyleVar();
-                is_open = false;
-            }
-        }
-
-        ctx->MenuStateStack.push_back({ popup_ret });
-        return popup_ret;
-    }
-
-    inline void EndMenu() {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        if (ctx->MenuStateStack.empty()) return;
-
-        MenuState state = ctx->MenuStateStack.back();
-        ctx->MenuStateStack.pop_back();
-
-        if (state.IsOpen) {
-            EndPopup();
-            PopStyleVar();
-        }
-
-        ctx->MenuStack--;
-    }
-
-    inline bool MenuItem(std::string_view name, std::string_view shortcut = "", bool* p_selected = nullptr, bool enabled = true) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-
-        bool in_menubar = (ctx->MenuBarStack > 0 && ctx->MenuStack == 0);
-
-        float textWidth = MeasureTextSize(display).x;
-        float shortcutWidth = shortcut.empty() ? 0.f : MeasureTextSize(shortcut).x;
-        float paddingX = ctx->Style.FramePadding.x * 2.f;
-
-        float minWidth;
-        Vec2 itemSize;
-        if (in_menubar) {
-            minWidth = textWidth + paddingX;
-            itemSize = { minWidth, ctx->ItemHeight };
-        }
-        else {
-            minWidth = textWidth + (shortcutWidth > 0.f ? shortcutWidth + ctx->Style.MenuShortcutSpacing : 0.f) + paddingX;
-            float availableWidth = ctx->WindowSize.x - GetEffectiveWindowPaddingX() * 2.f;
-            itemSize = { std::max(minWidth, availableWidth), ctx->ItemHeight };
-        }
-
-        bool disabled = IsDisabled() || !enabled;
-
-        Vec2 pos;
-        if (in_menubar) {
-            pos = { ctx->LastItemMaxX, ctx->Cursor.y };
-            SetCursorScreenPos(pos);
-        }
-        else {
-            pos = ctx->Cursor;
-        }
-
-        bool hovered = !disabled && IsMouseHovering(pos, itemSize);
-        if (hovered && !in_menubar) {
-            while (ctx->ActivePopups.size() > ctx->PopupStack.size()) {
-                ctx->ActivePopups.pop_back();
-            }
-        }
-        if (hovered && ctx->MouseDown) ctx->ActiveId = id;
-
-        bool clicked = hovered && ctx->MouseClicked;
-        bool selected = p_selected ? *p_selected : false;
-
-        if (clicked) {
-            if (p_selected) *p_selected = !*p_selected;
-            ctx->ActivePopups.clear();
-            ctx->MenuBarClickedThisFrame = false;
-            ctx->MouseClicked = false;
-        }
-
-        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-        Color bgColor = (hovered || selected) ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Transparent);
-
-        if (bgColor.a > 0.0f) {
-            if (!in_menubar && ctx->InPopup && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
-            }
-            GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, ctx->Style.FrameRounding);
-        }
-
-        GetWindowDrawList()->AddText({ pos.x + ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, textColor, display);
-
-        if (!shortcut.empty() && !in_menubar) {
-            Color shortcutColor = GetColor(GuiCol_TextDisabled);
-            if (ctx->InPopup && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
-            }
-            GetWindowDrawList()->AddText({ pos.x + itemSize.x - shortcutWidth - ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, shortcutColor, shortcut);
-        }
-
-        if (in_menubar) {
-            ctx->LastItemMaxX = pos.x + itemSize.x;
-            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
-        }
-        else {
-            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
-            ctx->LastItemMaxX = pos.x + itemSize.x;
-            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
-                ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minWidth);
-            }
-            SetCursorPosY(GetCursorPosY() + itemSize.y);
-            SetCursorPosX(ctx->IndentX);
-        }
-
-        return clicked;
-    }
-
+    // 调试错误检查与帧生命周期
     inline void CheckAndDrawErrors() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
@@ -6049,273 +4614,6 @@ namespace Shadow {
         if (!errorMsg.empty()) {
             GetWindowDrawList()->AddText(ctx->DefaultFont, 1.0f, GetColor(GuiCol_TextShadow), GetColor(GuiCol_TextOutline), { 5.f, 5.f }, GetColor(GuiCol_ErrorText), errorMsg);
         }
-    }
-
-    inline void TextColored(Color color, std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext(); 
-        if (!ctx || !ctx->InActiveTab) return;
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
-        bool disabled = IsDisabled();
-        Vec2 pos = ctx->Cursor;
-
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
-
-        Vec2 min = pos;
-        Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, ++ctx->WidgetCount, disabled)) {
-            return;
-        }
-
-        Color drawColor = GetColor(color);
-
-        GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, drawColor, text);
-    }
-
-    inline void TextWrapped(Color color, std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        bool disabled = IsDisabled();
-
-        Color drawColor = GetColor(color);
-
-        float wrapMaxX = ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin();
-        if (ctx->ClippingEnabled) {
-            wrapMaxX = std::min(wrapMaxX, ctx->ClipMax.x);
-        }
-
-        if (!ctx->TextWrapPosStack.empty()) {
-            wrapMaxX = ctx->TextWrapPosStack.back();
-        }
-
-        float maxLineWidth = wrapMaxX - ctx->Cursor.x;
-        if (size_arg.x > 0.f) maxLineWidth = size_arg.x;
-        if (maxLineWidth <= 1.0f) maxLineWidth = 1.0f;
-
-        float startY = ctx->Cursor.y;
-        float maxLineX = ctx->Cursor.x;
-
-        size_t lineStart = 0;
-        size_t lineEnd = 0;
-        float currentLineWidth = 0.f;
-
-        auto MeasureSliceFn = [](std::string_view sv) -> Vec2 {
-            return MeasureTextSize(sv);
-            };
-
-        auto FlushLine = [&](bool addSpacing) {
-            if (lineEnd > lineStart) {
-                std::string_view lineView = text.substr(lineStart, lineEnd - lineStart);
-                if (IsRectVisible(ctx->Cursor, { currentLineWidth, ctx->ItemHeight })) {
-                    GetWindowDrawList()->AddText({ ctx->Cursor.x, ctx->Cursor.y + ctx->Style.FramePadding.y }, drawColor, lineView);
-                }
-                maxLineX = std::max(maxLineX, ctx->Cursor.x + currentLineWidth);
-            }
-            if (addSpacing) {
-                SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
-                SetCursorPosX(ctx->IndentX);
-            }
-            lineStart = lineEnd;
-            currentLineWidth = 0.f;
-            };
-
-        size_t i = 0;
-        const size_t len = text.size();
-
-        while (i < len) {
-            if (text[i] == '\n') {
-                FlushLine(true);
-                i++;
-                lineStart = i;
-                lineEnd = i;
-                continue;
-            }
-
-            size_t wordStart = i;
-            bool isSpace = (text[i] == ' ');
-            if (isSpace) {
-                while (i < len && text[i] == ' ') {
-                    i++;
-                }
-            }
-            else {
-                while (i < len && text[i] != ' ' && text[i] != '\n') {
-                    i++;
-                }
-            }
-
-            std::string_view token = text.substr(wordStart, i - wordStart);
-            float tokenWidth = MeasureTextSize(token).x;
-
-            if (isSpace) {
-                if (currentLineWidth + tokenWidth <= maxLineWidth) {
-                    lineEnd = i;
-                    currentLineWidth += tokenWidth;
-                }
-                else {
-                    FlushLine(true);
-                    lineStart = i;
-                    lineEnd = i;
-                }
-            }
-            else {
-                if (currentLineWidth + tokenWidth <= maxLineWidth) {
-                    lineEnd = i;
-                    currentLineWidth += tokenWidth;
-                }
-                else {
-                    if (lineEnd > lineStart) {
-                        FlushLine(true);
-                        lineStart = wordStart;
-                        lineEnd = wordStart;
-                    }
-
-                    if (tokenWidth <= maxLineWidth) {
-                        lineEnd = i;
-                        currentLineWidth = tokenWidth;
-                    }
-                    else {
-                        size_t pos = wordStart;
-                        float remWidth = tokenWidth;
-                        while (pos < i) {
-                            std::string_view rem = text.substr(pos, i - pos);
-                            if (pos > wordStart) {
-                                remWidth = MeasureTextSize(rem).x;
-                            }
-                            if (remWidth <= maxLineWidth) {
-                                lineStart = pos;
-                                lineEnd = i;
-                                currentLineWidth = remWidth;
-                                break;
-                            }
-
-                            size_t relEnd = FindUtf8PrefixEndByWidth(rem, 0, maxLineWidth, MeasureSliceFn);
-                            float sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
-                            if (sliceWidth > maxLineWidth && relEnd > 0) {
-                                size_t prevEnd = static_cast<size_t>(Utf8PrevCharPos(rem, static_cast<int>(relEnd)));
-                                if (prevEnd > 0) {
-                                    relEnd = prevEnd;
-                                    sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
-                                }
-                            }
-                            if (relEnd == 0) {
-                                relEnd = static_cast<size_t>(Utf8NextCharPos(rem, 0));
-                                sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
-                            }
-
-                            lineStart = pos;
-                            lineEnd = pos + relEnd;
-                            currentLineWidth = sliceWidth;
-                            pos = lineEnd;
-                            if (pos < i) {
-                                FlushLine(true);
-                                lineStart = pos;
-                                lineEnd = pos;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (lineEnd > lineStart) {
-            FlushLine(false);
-            SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
-        }
-
-        float finalY = ctx->Cursor.y - ctx->Style.ItemSpacing.y;
-        float blockHeight = finalY - startY;
-        if (size_arg.y > 0.f && size_arg.y > blockHeight) {
-            ctx->Cursor.y += (size_arg.y - blockHeight);
-            finalY = startY + size_arg.y;
-        }
-
-        SetLastItemInfo({ ctx->WindowPos.x + GetEffectiveWindowPaddingX() + ctx->IndentX, startY }, { maxLineX, finalY }, ++ctx->WidgetCount, disabled);
-        ctx->LastItemMaxX = maxLineX;
-        if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
-            ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, maxLineX);
-        }
-        SetCursorPosX(ctx->IndentX);
-    }
-
-    inline void Separator(Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->Style.SeparatorHeight;
-        float x1 = ctx->Cursor.x;
-        float y = ctx->Cursor.y + itemHeight * 0.5f;
-        float x2 = size_arg.x > 0.f ? (ctx->Cursor.x + size_arg.x) : (ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin());
-
-        Vec2 min = { x1, ctx->Cursor.y };
-        Vec2 max = { x2, ctx->Cursor.y + itemHeight };
-
-        ItemSize(min, max, size_arg.x > 0.f);
-        if (size_arg.x > 0.f) {
-            ctx->LastItemMaxX = std::max(ctx->LastItemMaxX, x2);
-        }
-
-        if (ItemAdd(min, max, ++ctx->WidgetCount, false)) {
-            GetWindowDrawList()->AddLine({ x1, y }, { x2, y }, GetColor(GuiCol_Separator), ctx->Style.SeparatorThickness);
-        }
-    }
-
-    inline void Dummy(Vec2 size) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        Vec2 min = ctx->Cursor;
-        Vec2 max = { ctx->Cursor.x + size.x, ctx->Cursor.y + size.y };
-
-        ItemSize(min, max);
-        ItemAdd(min, max, ++ctx->WidgetCount, false);
-    }
-
-    inline void Text(std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
-        bool disabled = IsDisabled();
-        Vec2 pos = ctx->Cursor;
-
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
-
-        Vec2 min = pos;
-        Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, ++ctx->WidgetCount, disabled)) {
-            return;
-        }
-
-        Color drawColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-
-        GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, drawColor, text);
-    }
-
-    inline void TextDisabled(std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
-        Vec2 pos = ctx->Cursor;
-
-        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
-
-        Vec2 min = pos;
-        Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, ++ctx->WidgetCount, true)) {
-            return;
-        }
-
-        Color drawColor = GetColor(GuiCol_TextDisabled);
-        GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, drawColor, text);
     }
 
     inline void NewFrame() {
@@ -6490,6 +4788,51 @@ namespace Shadow {
         ctx->ImeDataPending = {};
     }
 
+    inline void Render() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        CheckAndDrawErrors();
+
+        ctx->DrawData.Clear();
+        ctx->DrawData.Valid = true;
+        ctx->DrawData.DisplaySize = ctx->IO.DisplaySize;
+
+        ctx->DrawData.CmdLists.push_back(&ctx->BackgroundDrawList);
+
+        for (size_t id : ctx->WindowDisplayOrder) {
+            auto it = ctx->Windows.find(id);
+            if (it != ctx->Windows.end()) {
+                ctx->DrawData.CmdLists.push_back(&it->second.DrawList);
+            }
+        }
+
+        // 依序迭代所有已被激活打开的弹窗，越深的层级越晚渲染，从而永远叠在最上层
+        for (size_t id : ctx->ActivePopups) {
+            auto it = ctx->Windows.find(id);
+            if (it != ctx->Windows.end()) {
+                ctx->DrawData.CmdLists.push_back(&it->second.DrawList);
+            }
+        }
+
+        ctx->DrawData.CmdLists.push_back(&ctx->TooltipDrawList);
+        ctx->DrawData.CmdLists.push_back(&ctx->ForegroundDrawList);
+
+        ctx->ImeData = ctx->ImeDataPending;
+        if (ctx->ActiveInputId == 0) {
+            ctx->InputPendingSurrogate = 0;
+        }
+
+        ctx->MouseClicked = false;
+        ctx->RightMouseClicked = false;
+        ctx->MiddleMouseClicked = false;
+        memset(ctx->KeyPressed, 0, sizeof(ctx->KeyPressed));
+        ctx->InputChars.clear();
+        ctx->MouseWheel = 0.f;
+    }
+
+    // 4. 容器与布局
+    // 窗口
     inline bool Begin(std::string_view name, ShadowWindowFlags flags = ShadowWindowFlags_None) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
@@ -6803,6 +5146,343 @@ namespace Shadow {
         return true;
     }
 
+    inline void End() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        ctx->BeginStack--;
+
+        float actualCursorY = ctx->Cursor.y + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f);
+        ctx->ContentHeight = actualCursorY - ctx->ContentStartY;
+
+        // 弹出内容区专用剪裁框，接着再弹出整个主窗口剪裁框
+        PopClipRect();
+        PopClipRect();
+
+        bool noResize = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoResize) != 0;
+        bool noScrollbar = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoScrollbar) != 0;
+
+        float viewHeight = GetWindowScrollViewHeight();
+
+        float maxScroll = GetScrollMaxY();
+
+        ctx->CurrentScrollbarWidth = 0.f;
+
+        if (!noScrollbar && maxScroll > 0.f) {
+            Vec2 trackPos, trackSize;
+            GetWindowScrollbarTrackRect(ctx->WindowPos, ctx->WindowSize, ctx->ContentStartY, ctx->CurrentWindowRounding, trackPos, trackSize);
+
+            if (trackSize.y > 0.f) {
+                ctx->CurrentScrollbarWidth = ctx->Style.ScrollbarSize;
+
+                GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), ctx->Style.ScrollbarRounding);
+
+                float thumbHeight = std::min(trackSize.y, std::max(ctx->Style.ScrollbarThumbMinSize, (viewHeight / ctx->ContentHeight) * trackSize.y));
+                float thumbY = trackPos.y + (ctx->ScrollY / maxScroll) * (trackSize.y - thumbHeight);
+                Vec2 thumbPos = { trackPos.x, thumbY };
+                Vec2 thumbSize = { trackSize.x, thumbHeight };
+
+                bool hoveringThumb = !ctx->IsHoveringResize && !ctx->IsResizing && CanMouseHoverCurrentContext(false) && IsMouseHoveringRaw(thumbPos, thumbSize);
+                Color thumbColor = ctx->IsDraggingScrollbar ? GetColor(GuiCol_SliderGrab) : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
+                GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, ctx->Style.ScrollbarRounding);
+            }
+        }
+
+        if (!noResize) {
+            float effectiveGripSize = CalcEffectiveResizeGripSize(ctx->Style.ResizeGripSize, ctx->CurrentWindowRounding, ctx->WindowSize);
+            float x = ctx->WindowPos.x + ctx->WindowSize.x - effectiveGripSize;
+            float y = ctx->WindowPos.y + ctx->WindowSize.y - effectiveGripSize;
+
+            Color triColor = ctx->IsResizing
+                ? GetColor(GuiCol_ResizeGripActive)
+                : (ctx->IsHoveringResize ? GetColor(GuiCol_ResizeGripHovered) : GetColor(GuiCol_ResizeGrip));
+
+            DrawResizeGripFilled(GetWindowDrawList(), { x, y }, ctx->WindowSize, effectiveGripSize, ctx->Style.WindowRounding, triColor);
+        }
+
+        if (!ctx->MouseDown) ctx->IsResizing = false;
+
+        if (ctx->CurrentWindow) {
+            auto& win = *ctx->CurrentWindow;
+            win.Pos = ctx->WindowPos;
+            win.Size = ctx->WindowSize;
+            win.IsDragging = ctx->IsDragging;
+            win.DragOffset = ctx->DragOffset;
+            win.IsResizing = ctx->IsResizing;
+            win.ResizeStartPos = ctx->ResizeStartPos;
+            win.ResizeStartSize = ctx->ResizeStartSize;
+            win.IsHoveringResize = ctx->IsHoveringResize;
+            win.ScrollY = ctx->ScrollY;
+            win.ContentHeight = ctx->ContentHeight;
+            win.IsDraggingScrollbar = ctx->IsDraggingScrollbar;
+            win.ScrollDragOffset = ctx->ScrollDragOffset;
+            win.ContentStartY = ctx->ContentStartY;
+            win.IsScrollApplied = ctx->IsScrollApplied;
+            win.CurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
+        }
+
+        ctx->CurrentWindow = nullptr;
+    }
+
+    // 弹窗
+    inline bool BeginPopup(std::string_view name, ShadowWindowFlags flags = ShadowWindowFlags_None) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        std::string_view display; size_t id;
+        ParseLabel(name, display, id);
+
+        if (!IsPopupOpen(id)) {
+            PopupBackupState& dummy = ctx->PopupStack.PushSlot();
+            dummy.Id = 0;
+            dummy.Closed = false;
+            dummy.ClipStack.clear();
+            dummy.RightAlignCmds.clear();
+            return false;
+        }
+
+        PopupBackupState& backup = ctx->PopupStack.PushSlot();
+        backup.Id = id;
+        backup.WindowPos = ctx->WindowPos;
+        backup.WindowSize = ctx->WindowSize;
+        backup.Cursor = ctx->Cursor;
+        backup.ContentStartY = ctx->ContentStartY;
+        backup.ScrollY = ctx->ScrollY;
+        backup.LastItemMaxX = ctx->LastItemMaxX;
+        backup.IsScrollApplied = ctx->IsScrollApplied;
+        backup.CurrentWindowFlags = ctx->CurrentWindowFlags;
+        backup.CurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
+        backup.IndentX = ctx->IndentX;
+        backup.ClippingEnabled = ctx->ClippingEnabled;
+        backup.ClipMin = ctx->ClipMin;
+        backup.ClipMax = ctx->ClipMax;
+        backup.ClipStack = ctx->ClipStack;
+        backup.CurrentWindowId = ctx->CurrentWindow ? ctx->CurrentWindow->Id : 0;
+        backup.IsDragging = ctx->IsDragging;
+        backup.DragOffset = ctx->DragOffset;
+        backup.IsResizing = ctx->IsResizing;
+        backup.IsDraggingScrollbar = ctx->IsDraggingScrollbar;
+        backup.Closed = false;
+        backup.BgBorderCmdIdx = 0;
+        backup.BgFilledCmdIdx = 0;
+        backup.PopupOldClipMax = { 0.f, 0.f };
+        backup.PopupMaxX = 0.f;
+        backup.RightAlignCmds.clear();
+        backup.LineStartY = ctx->LineStartY;
+        backup.LineMaxY = ctx->LineMaxY;
+        backup.SameLineActive = ctx->SameLineActive;
+        backup.CurrentWindowRounding = ctx->CurrentWindowRounding;
+
+        ctx->InPopup = true;
+        ctx->IsResizing = false;
+        ctx->IsDraggingScrollbar = false;
+
+        auto& win = ctx->Windows[id];
+        ctx->CurrentWindow = &win;
+
+        if (win.Id == 0) {
+            win.Id = id;
+            win.Name = std::string(display);
+            win.Pos = ctx->WindowPos;
+            win.Size = { ctx->Style.PopupInitialSize, ctx->Style.PopupInitialSize };
+        }
+
+        win.LastAccessedFrame = ctx->FrameCount;
+
+        if (ctx->HasNextWindowPos) {
+            if (ctx->NextWindowPosCond == ShadowCond_Always || !win.PosSetOnce) {
+                win.Pos = ctx->NextWindowPos;
+                win.PosSetOnce = true;
+            }
+            ctx->HasNextWindowPos = false;
+        }
+        ctx->WindowPos = win.Pos;
+
+        if (ctx->HasNextWindowSize) {
+            if (ctx->NextWindowSizeCond == ShadowCond_Always || !win.SizeSetOnce) {
+                win.Size = ctx->NextWindowSize;
+                if (win.Size.x <= 0.f) {
+                    win.Size.x = ctx->Style.PopupInitialSize; // 初始安全宽度，防止裁剪区域过小导致后续控件无法显示
+                }
+                if (win.Size.y <= 0.f) {
+                    win.Size.y = ctx->ItemHeight;
+                }
+                win.SizeSetOnce = true;
+            }
+            ctx->HasNextWindowSize = false;
+        }
+        ctx->WindowSize = win.Size;
+
+        const float effectivePopupRounding = CalcEffectiveRounding(ctx->Style.PopupRounding, ctx->WindowSize);
+        ctx->CurrentWindowRounding = effectivePopupRounding;
+        const float safePad = CalcRoundedCornerSafePadding(effectivePopupRounding);
+        const float padX = std::max(ctx->Style.WindowPadding.x, safePad);
+        const float padY = std::max(ctx->Style.WindowPadding.y, safePad);
+        backup.PopupPadX = padX;
+        backup.PopupPadY = padY;
+        backup.PopupSafePad = safePad;
+
+        ctx->IsDragging = win.IsDragging;
+        ctx->DragOffset = win.DragOffset;
+        ctx->CurrentWindowFlags = flags | ShadowWindowFlags_NoTitleBar | ShadowWindowFlags_NoResize | ShadowWindowFlags_NoScrollbar;
+        ctx->CurrentScrollbarWidth = 0.f;
+
+        bool noMove = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoMove) != 0;
+        bool hoveringWholeWindow = IsMouseHovering(ctx->WindowPos, ctx->WindowSize);
+
+        bool isOtherDragging = IsAnyOtherWindowDragging(id);
+
+        bool isTopmostPopup = !ctx->ActivePopups.empty() && ctx->ActivePopups.back() == id;
+
+        if (!noMove && !ctx->IsDragging && hoveringWholeWindow && ctx->MouseClicked && !isOtherDragging && isTopmostPopup) {
+            ctx->IsDragging = true;
+            ctx->DragOffset.x = ctx->MousePos.x - ctx->WindowPos.x;
+            ctx->DragOffset.y = ctx->MousePos.y - ctx->WindowPos.y;
+        }
+        if (ctx->IsDragging && isOtherDragging) ctx->IsDragging = false;
+
+        if (!noMove && ctx->IsDragging) {
+            ctx->WindowPos.x = ctx->MousePos.x - ctx->DragOffset.x;
+            ctx->WindowPos.y = ctx->MousePos.y - ctx->DragOffset.y;
+            win.Pos = ctx->WindowPos;
+            if (!ctx->MouseDown) ctx->IsDragging = false;
+        }
+
+        ctx->LastItemMaxX = 0.f;
+        ctx->LastItemMin = { 0.f, 0.f };
+        ctx->LastItemMax = { 0.f, 0.f };
+        ctx->LastItemId = 0;
+        ctx->LastItemDisabled = false;
+
+        ctx->ClippingEnabled = false;
+        ctx->ClipStack.clear();
+
+        ShadowDrawList* drawList = GetWindowDrawList();
+        ctx->PopupStack.back().BgBorderCmdIdx = drawList->GetCmdBuffer().size();
+        drawList->AddRect(ctx->WindowPos, ctx->WindowSize, GetColor(GuiCol_PopupBorder), 1.0f, ctx->Style.PopupRounding);
+        ctx->PopupStack.back().BgFilledCmdIdx = drawList->GetCmdBuffer().size();
+        drawList->AddRectFilled({ ctx->WindowPos.x + ctx->Style.PopupBorderInset, ctx->WindowPos.y + ctx->Style.PopupBorderInset }, { ctx->WindowSize.x - ctx->Style.PopupFillInset, ctx->WindowSize.y - ctx->Style.PopupFillInset }, GetColor(GuiCol_PopupBg), ctx->Style.PopupRounding);
+
+        ctx->IndentX = 0.f;
+        ctx->Cursor = { ctx->WindowPos.x + padX, ctx->WindowPos.y + padY };
+        ctx->PopupStack.back().PopupMaxX = ctx->Cursor.x;
+        ctx->ContentStartY = ctx->Cursor.y;
+        ctx->LineStartY = ctx->Cursor.y;
+        ctx->LineMaxY = ctx->Cursor.y;
+        ctx->SameLineActive = false;
+        ctx->ScrollY = 0.f;
+        ctx->IsScrollApplied = false;
+
+        ctx->PopupStack.back().PopupOldClipMax = { ctx->WindowPos.x + ctx->WindowSize.x - safePad, ctx->WindowPos.y + ctx->WindowSize.y - safePad };
+        PushClipRect({ ctx->WindowPos.x + safePad, ctx->WindowPos.y + safePad }, ctx->PopupStack.back().PopupOldClipMax);
+
+        return true;
+    }
+
+    inline void EndPopup() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        if (ctx->PopupStack.empty()) return;
+
+        PopupBackupState& backup = ctx->PopupStack.back();
+
+        // 跳过无效的 dummy 状态
+        if (backup.Id == 0) {
+            ctx->PopupStack.PopSlot();
+            return;
+        }
+
+        PopClipRect();
+
+        // 如果弹窗已被提前关闭，不更新窗口尺寸（其他状态仍需要恢复）
+        if (!backup.Closed) {
+            auto& win = ctx->Windows[backup.Id];
+            win.Size.y = ctx->Cursor.y - ctx->WindowPos.y + backup.PopupPadY;
+            // 完全跟随内容宽度，仅保留最小宽度限制
+            win.Size.x = std::max(ctx->Style.PopupMinWidth, backup.PopupMaxX - ctx->WindowPos.x + backup.PopupPadX);
+
+            // 追溯修复首帧弹窗闪烁问题 (更新已发射的背景命令与子裁剪区域)
+            auto& cmds = win.DrawList.GetCmdBuffer();
+            if (backup.BgBorderCmdIdx < cmds.size()) {
+                cmds[backup.BgBorderCmdIdx].size = win.Size;
+            }
+            if (backup.BgFilledCmdIdx < cmds.size()) {
+                cmds[backup.BgFilledCmdIdx].size = { win.Size.x - ctx->Style.PopupFillInset, win.Size.y - ctx->Style.PopupFillInset };
+            }
+
+            Vec2 trueClipMax = { ctx->WindowPos.x + win.Size.x - backup.PopupSafePad, ctx->WindowPos.y + win.Size.y - backup.PopupSafePad };
+            for (size_t i = backup.BgBorderCmdIdx; i < cmds.size(); ++i) {
+                if (cmds[i].clippingEnabled &&
+                    std::abs(cmds[i].clipMax.x - backup.PopupOldClipMax.x) < 0.1f &&
+                    std::abs(cmds[i].clipMax.y - backup.PopupOldClipMax.y) < 0.1f) {
+                    cmds[i].clipMax = trueClipMax;
+                }
+            }
+
+            for (const auto& raCmd : backup.RightAlignCmds) {
+                if (raCmd.CmdIndex < cmds.size()) {
+                    float itemDx = (ctx->WindowPos.x + win.Size.x - raCmd.RightInset) - raCmd.CurrentRightX;
+                    if (itemDx != 0.f) {
+                        if (raCmd.CmdType == RightAlignCmdType::RectBackground) {
+                            cmds[raCmd.CmdIndex].size.x += itemDx;
+                        }
+                        else if (raCmd.CmdType == RightAlignCmdType::TriangleArrow) {
+                            cmds[raCmd.CmdIndex].p1.x += itemDx;
+                            cmds[raCmd.CmdIndex].p2.x += itemDx;
+                            cmds[raCmd.CmdIndex].p3.x += itemDx;
+                        }
+                        else if (raCmd.CmdType == RightAlignCmdType::TextShortcut) {
+                            cmds[raCmd.CmdIndex].pos.x += itemDx;
+                        }
+                    }
+                }
+            }
+
+            win.IsDragging = ctx->IsDragging;
+            win.DragOffset = ctx->DragOffset;
+        }
+
+        // 恢复父级状态（无论如何都需要恢复）
+        ctx->WindowPos = backup.WindowPos;
+        ctx->WindowSize = backup.WindowSize;
+        ctx->Cursor = backup.Cursor;
+        ctx->ContentStartY = backup.ContentStartY;
+        ctx->ScrollY = backup.ScrollY;
+        ctx->LastItemMaxX = backup.LastItemMaxX;
+        ctx->IsScrollApplied = backup.IsScrollApplied;
+        ctx->CurrentWindowFlags = backup.CurrentWindowFlags;
+        ctx->CurrentScrollbarWidth = backup.CurrentScrollbarWidth;
+        ctx->IndentX = backup.IndentX;
+
+        ctx->ClippingEnabled = backup.ClippingEnabled;
+        ctx->ClipMin = backup.ClipMin;
+        ctx->ClipMax = backup.ClipMax;
+        ctx->ClipStack = backup.ClipStack;
+        if (backup.CurrentWindowId != 0) {
+            auto itWin = ctx->Windows.find(backup.CurrentWindowId);
+            ctx->CurrentWindow = (itWin != ctx->Windows.end()) ? &itWin->second : nullptr;
+        }
+        else {
+            ctx->CurrentWindow = nullptr;
+        }
+        ctx->IsDragging = backup.IsDragging;
+        ctx->DragOffset = backup.DragOffset;
+        ctx->IsResizing = backup.IsResizing;
+        ctx->IsDraggingScrollbar = backup.IsDraggingScrollbar;
+
+        ctx->LineStartY = backup.LineStartY;
+        ctx->LineMaxY = backup.LineMaxY;
+        ctx->SameLineActive = backup.SameLineActive;
+        ctx->CurrentWindowRounding = backup.CurrentWindowRounding;
+
+        ctx->PopupStack.PopSlot();
+        if (ctx->PopupStack.empty()) {
+            ctx->InPopup = false;
+        }
+    }
+
+    // Tooltip
     inline void BeginTooltip() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
@@ -6892,206 +5572,382 @@ namespace Shadow {
         ctx->InTooltip = false;
     }
 
-    inline void HelpMarker(std::string_view desc, std::string_view text = "(?)", float textWrap = 200.f, bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
+    // 布局辅助
+    inline void Indent(float indent_w = 0.0f) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx || !ctx->InActiveTab) return;
 
-        std::string_view effectiveMarker = text.empty() ? std::string_view("(?)") : text;
+        float actual_indent = (indent_w > 0.0f) ? indent_w : ctx->Style.IndentSpacing;
+        ctx->IndentX += actual_indent;
+        SetCursorPosX(ctx->IndentX);
+    }
 
-        bool pushedFont = false;
-        if (font) {
-            PushFont(font, fontScale > 0.f ? fontScale : 1.0f);
-            pushedFont = true;
-        }
-        else if (fontScale > 0.f && fontScale != 1.0f) {
-            ShadowFont curFont = !ctx->FontStack.empty() ? ctx->FontStack.back().Font : ctx->DefaultFont;
-            float curScale = !ctx->FontStack.empty() ? ctx->FontStack.back().Scale : 1.0f;
-            bool curNoSDF = !ctx->FontStack.empty() ? ctx->FontStack.back().NoSDF : false;
-            if (curFont) {
-                if (curNoSDF) PushFontNoSDF(curFont, curScale * fontScale);
-                else PushFont(curFont, curScale * fontScale);
-                pushedFont = true;
-            }
-        }
+    inline void Unindent(float indent_w = 0.0f) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
 
-        if (noWrap) {
-            if (!ctx->SameLineActive && ctx->LastItemMaxX > ctx->Cursor.x) {
-                SameLine();
-            }
+        float actual_indent = (indent_w > 0.0f) ? indent_w : ctx->Style.IndentSpacing;
+        ctx->IndentX = std::max(0.f, ctx->IndentX - actual_indent);
+        SetCursorPosX(ctx->IndentX);
+    }
+
+    inline void Spacing(Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        SetCursorPosY(GetCursorPosY() + (size_arg.y > 0.f ? size_arg.y : ctx->Style.ItemSpacing.y));
+        if (size_arg.x > 0.f) SetCursorPosX(GetCursorPosX() + size_arg.x);
+    }
+
+    inline void SameLine(float offset_from_start_x = 0.0f, float spacing = -1.0f) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        // 撤销上一个控件产生的Y轴换行递增
+        SetCursorPosY(GetCursorPosY() - (ctx->LineMaxY - ctx->LineStartY + ctx->Style.ItemSpacing.y));
+
+        if (offset_from_start_x > 0.0f) {
+            SetCursorPosX(offset_from_start_x + ctx->IndentX);
         }
         else {
-            float markerWidth = MeasureTextSize(effectiveMarker).x;
-            float safePad = CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding);
-            float scrollbarReserve = (ctx->CurrentScrollbarWidth > 0.f) ? (ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin) : 0.f;
-            float rightInset = std::max(safePad, scrollbarReserve);
-            float rightBoundaryX = ctx->WindowPos.x + ctx->WindowSize.x - rightInset;
-            if (ctx->ClippingEnabled) {
-                rightBoundaryX = std::min(rightBoundaryX, ctx->ClipMax.x);
-            }
-
-            bool inAutoSizingPopup = (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty());
-            if (ctx->SameLineActive) {
-                if (inAutoSizingPopup) {
-                    if (ctx->Cursor.x > ctx->PopupStack.back().PopupMaxX + ctx->Style.ItemSpacing.x + 0.5f) {
-                        NewLine();
-                    }
-                }
-                else if (ctx->Cursor.x + markerWidth > rightBoundaryX) {
-                    NewLine();
-                }
-            }
-            else if (ctx->LastItemMaxX > ctx->Cursor.x) {
-                if (inAutoSizingPopup) {
-                    if (ctx->LastItemMaxX <= ctx->PopupStack.back().PopupMaxX + 0.5f) {
-                        SameLine();
-                    }
-                }
-                else if (ctx->LastItemMaxX + ctx->Style.ItemSpacing.x + markerWidth <= rightBoundaryX) {
-                    SameLine();
-                }
-            }
+            float sp = (spacing < 0.0f) ? ctx->Style.ItemSpacing.x : spacing;
+            SetCursorScreenPos({ ctx->LastItemMaxX + sp, ctx->Cursor.y });
         }
-
-        TextColored(ctx->Style.Colors[GuiCol_TextDisabled], effectiveMarker);
-
-        if (pushedFont) {
-            PopFont();
-        }
-
-        if (IsItemHovered(ShadowHoveredFlags_DelayNone)) {
-            BeginTooltip();
-            PushTextWrapPos(textWrap);
-            TextWrapped({ 1.0f, 1.0f, 1.0f, 1.0f }, desc);
-            PopTextWrapPos();
-            EndTooltip();
-        }
+        ctx->SameLineActive = true;
     }
 
-    inline void HelpMarker(std::string_view desc, std::string_view text, float textWrap, ShadowFont font, float fontScale = 1.0f, bool noWrap = false) {
-        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    inline void NewLine() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        if (ctx->SameLineActive) {
+            SetCursorPosY(GetCursorPosY() + (ctx->LineMaxY - ctx->LineStartY + ctx->Style.ItemSpacing.y));
+            ctx->SameLineActive = false;
+        }
+        else {
+            SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
+        }
+        SetCursorPosX(ctx->IndentX);
+        ctx->LastItemMaxX = ctx->Cursor.x;
     }
 
-    inline void HelpMarker(std::string_view desc, std::string_view text, ShadowFont font, float fontScale = 1.0f, float textWrap = 200.f, bool noWrap = false) {
-        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    inline void Dummy(Vec2 size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        Vec2 min = ctx->Cursor;
+        Vec2 max = { ctx->Cursor.x + size.x, ctx->Cursor.y + size.y };
+
+        ItemSize(min, max);
+        ItemAdd(min, max, ++ctx->WidgetCount, false);
     }
 
-    inline void HelpMarker(std::string_view desc, float textWrap, std::string_view text = "(?)", bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
-        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
-    }
+    inline void Separator(Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
 
-    inline void DrawResizeGripFilled(ShadowDrawList* drawList, Vec2 gripMin, Vec2 windowSize, float gripSize, float windowRounding, Color color) {
-        if (!drawList || gripSize <= 0.0f || windowSize.x <= 0.0f || windowSize.y <= 0.0f) {
-            return;
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->Style.SeparatorHeight;
+        float x1 = ctx->Cursor.x;
+        float y = ctx->Cursor.y + itemHeight * 0.5f;
+        float x2 = size_arg.x > 0.f ? (ctx->Cursor.x + size_arg.x) : (ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin());
+
+        Vec2 min = { x1, ctx->Cursor.y };
+        Vec2 max = { x2, ctx->Cursor.y + itemHeight };
+
+        ItemSize(min, max, size_arg.x > 0.f);
+        if (size_arg.x > 0.f) {
+            ctx->LastItemMaxX = std::max(ctx->LastItemMaxX, x2);
         }
 
-        const float right = gripMin.x + gripSize;
-        const float bottom = gripMin.y + gripSize;
-        const float cornerRadius = std::clamp(windowRounding, 0.0f, std::min(windowSize.x, windowSize.y) * 0.5f);
-        const float rowHeight = RESIZE_GRIP_SCANLINE_HEIGHT;
-        const float x0 = gripMin.x;
-
-        for (float y = gripMin.y; y < bottom; y += rowHeight) {
-            const float rh = std::min(rowHeight, bottom - y);
-            const float yMid = y + rh * 0.5f;
-            const float xLeft = x0 + (bottom - yMid);
-
-            float xRight = right;
-            if (cornerRadius > 0.0f && yMid > bottom - cornerRadius) {
-                const float dy = yMid - (bottom - cornerRadius);
-                const float dx = std::sqrt(std::max(0.0f, cornerRadius * cornerRadius - dy * dy));
-                xRight = right - cornerRadius + dx;
-            }
-
-            if (xRight > xLeft) {
-                drawList->AddRectFilled(
-                    { xLeft, y },
-                    { xRight - xLeft, rh },
-                    color,
-                    0.0f,
-                    ShadowDrawFlags_RoundCornersNone
-                );
-            }
+        if (ItemAdd(min, max, ++ctx->WidgetCount, false)) {
+            GetWindowDrawList()->AddLine({ x1, y }, { x2, y }, GetColor(GuiCol_Separator), ctx->Style.SeparatorThickness);
         }
     }
 
-    inline void End() {
+    // 菜单栏与菜单（依赖 BeginPopup / EndPopup）
+    inline bool BeginMenuBar() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        ctx->MenuBarStack++;
+        if (!ctx->CurrentWindow || !(ctx->CurrentWindowFlags & ShadowWindowFlags_MenuBar)) {
+            ctx->MenuStateStack.push_back({ false });
+            return false;
+        }
+
+        // 暂时弹出 Begin 压入的内容区专属剪裁区域，回到受主窗口保护的层级，防止菜单栏被误切
+        PopClipRect();
+
+        ctx->BackupMenuBarCursor = ctx->Cursor;
+        ctx->BackupMenuBarLastItemMaxX = ctx->LastItemMaxX;
+        ctx->BackupMenuBarClipMin = ctx->ClipMin;
+        ctx->BackupMenuBarClipMax = ctx->ClipMax;
+        ctx->BackupMenuBarClippingEnabled = ctx->ClippingEnabled;
+
+        float titleBarHeight = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoTitleBar) ? 0.f : std::max(ctx->Style.TitleBarMinHeight, ctx->ItemHeight + ctx->Style.TitleBarPaddingY);
+
+        // 与 Dear ImGui 一致：菜单栏高度等于 ItemHeight，菜单项本身占满菜单栏高度
+        float menuBarHeight = ctx->ItemHeight;
+        float menuBarInsetX = std::max(GetEffectiveWindowPaddingX(), CalcRoundedCornerInsetAtOffset(ctx->CurrentWindowRounding, titleBarHeight));
+
+        SetCursorScreenPos({ ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.y + titleBarHeight });
+        ctx->LastItemMaxX = ctx->Cursor.x;
+
+        PushClipRect({ ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.y + titleBarHeight }, { std::max(ctx->WindowPos.x + menuBarInsetX, ctx->WindowPos.x + ctx->WindowSize.x - menuBarInsetX), ctx->WindowPos.y + titleBarHeight + menuBarHeight });
+
+        ctx->MenuStateStack.push_back({ true });
+        return true;
+    }
+
+    inline void EndMenuBar() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
+        if (ctx->MenuStateStack.empty()) return;
 
-        ctx->BeginStack--;
+        MenuState state = ctx->MenuStateStack.back();
+        ctx->MenuStateStack.pop_back();
 
-        float actualCursorY = ctx->Cursor.y + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f);
-        ctx->ContentHeight = actualCursorY - ctx->ContentStartY;
+        if (state.IsOpen) {
+            PopClipRect();
+            SetCursorScreenPos(ctx->BackupMenuBarCursor);
+            ctx->LastItemMaxX = ctx->BackupMenuBarLastItemMaxX;
 
-        // 弹出内容区专用剪裁框，接着再弹出整个主窗口剪裁框
-        PopClipRect();
-        PopClipRect();
+            // 菜单栏绘制完毕，重新压入内容区专属剪裁区域，继续保护下方滚动内容
+            Vec2 contentClipMin, contentClipMax;
+            GetWindowContentClipRect(contentClipMin, contentClipMax);
+            PushClipRect(contentClipMin, contentClipMax);
+        }
+        ctx->MenuBarStack--;
+    }
 
-        bool noResize = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoResize) != 0;
-        bool noScrollbar = (ctx->CurrentWindowFlags & ShadowWindowFlags_NoScrollbar) != 0;
+    inline bool BeginMenu(std::string_view name, bool enabled = true) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
 
-        float viewHeight = GetWindowScrollViewHeight();
+        ctx->MenuStack++;
+        std::string_view display; size_t id; ParseLabel(name, display, id);
 
-        float maxScroll = GetScrollMaxY();
+        bool in_menubar = (ctx->MenuBarStack > 0 && ctx->MenuStack == 1);
+        float textWidth = MeasureTextSize(display).x;
+        float paddingX = ctx->Style.FramePadding.x * 2.f;
+        float arrowSize = ctx->ItemHeight * ctx->Style.MenuArrowSizeRatio;
 
-        ctx->CurrentScrollbarWidth = 0.f;
+        float minWidth;
+        Vec2 itemSize;
+        if (in_menubar) {
+            minWidth = textWidth + paddingX;
+            itemSize = { minWidth, ctx->ItemHeight };
+        }
+        else {
+            minWidth = textWidth + paddingX + arrowSize + ctx->Style.MenuArrowSpacing;
+            float availableWidth = ctx->WindowSize.x - GetEffectiveWindowPaddingX() * 2.f;
+            itemSize = { std::max(minWidth, availableWidth), ctx->ItemHeight };
+        }
 
-        if (!noScrollbar && maxScroll > 0.f) {
-            Vec2 trackPos, trackSize;
-            GetWindowScrollbarTrackRect(ctx->WindowPos, ctx->WindowSize, ctx->ContentStartY, ctx->CurrentWindowRounding, trackPos, trackSize);
+        bool disabled = IsDisabled() || !enabled;
 
-            if (trackSize.y > 0.f) {
-                ctx->CurrentScrollbarWidth = ctx->Style.ScrollbarSize;
+        Vec2 pos;
+        if (in_menubar) {
+            pos = { ctx->LastItemMaxX, ctx->Cursor.y };
+            SetCursorScreenPos(pos);
+        }
+        else {
+            pos = ctx->Cursor;
+        }
 
-                GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), ctx->Style.ScrollbarRounding);
+        bool hovered = !disabled && IsMouseHovering(pos, itemSize);
+        if (hovered && !in_menubar) {
+            while (ctx->ActivePopups.size() > ctx->PopupStack.size()) {
+                ctx->ActivePopups.pop_back();
+            }
+        }
+        if (hovered && ctx->MouseDown) ctx->ActiveId = id;
 
-                float thumbHeight = std::min(trackSize.y, std::max(ctx->Style.ScrollbarThumbMinSize, (viewHeight / ctx->ContentHeight) * trackSize.y));
-                float thumbY = trackPos.y + (ctx->ScrollY / maxScroll) * (trackSize.y - thumbHeight);
-                Vec2 thumbPos = { trackPos.x, thumbY };
-                Vec2 thumbSize = { trackSize.x, thumbHeight };
+        bool clicked = hovered && ctx->MouseClicked;
+        bool is_open = IsPopupOpen(id);
 
-                bool hoveringThumb = !ctx->IsHoveringResize && !ctx->IsResizing && CanMouseHoverCurrentContext(false) && IsMouseHoveringRaw(thumbPos, thumbSize);
-                Color thumbColor = ctx->IsDraggingScrollbar ? GetColor(GuiCol_SliderGrab) : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
-                GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, ctx->Style.ScrollbarRounding);
+        if (hovered && !is_open) {
+            if (clicked || (in_menubar && ctx->MenuBarClickedThisFrame)) {
+                if (in_menubar) {
+                    ctx->ActivePopups.clear();
+                    ctx->MenuBarClickedThisFrame = true;
+                }
+                OpenPopup(id);
+                is_open = true;
+            }
+            else if (!in_menubar) {
+                OpenPopup(id);
+                is_open = true;
             }
         }
 
-        if (!noResize) {
-            float effectiveGripSize = CalcEffectiveResizeGripSize(ctx->Style.ResizeGripSize, ctx->CurrentWindowRounding, ctx->WindowSize);
-            float x = ctx->WindowPos.x + ctx->WindowSize.x - effectiveGripSize;
-            float y = ctx->WindowPos.y + ctx->WindowSize.y - effectiveGripSize;
+        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+        Color bgColor = is_open ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Transparent));
 
-            Color triColor = ctx->IsResizing
-                ? GetColor(GuiCol_ResizeGripActive)
-                : (ctx->IsHoveringResize ? GetColor(GuiCol_ResizeGripHovered) : GetColor(GuiCol_ResizeGrip));
-
-            DrawResizeGripFilled(GetWindowDrawList(), { x, y }, ctx->WindowSize, effectiveGripSize, ctx->Style.WindowRounding, triColor);
+        if (bgColor.a > 0.0f) {
+            if (!in_menubar && ctx->InPopup && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
+            }
+            GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, ctx->Style.FrameRounding);
         }
 
-        if (!ctx->MouseDown) ctx->IsResizing = false;
+        GetWindowDrawList()->AddText({ pos.x + ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, textColor, display);
 
-        if (ctx->CurrentWindow) {
-            auto& win = *ctx->CurrentWindow;
-            win.Pos = ctx->WindowPos;
-            win.Size = ctx->WindowSize;
-            win.IsDragging = ctx->IsDragging;
-            win.DragOffset = ctx->DragOffset;
-            win.IsResizing = ctx->IsResizing;
-            win.ResizeStartPos = ctx->ResizeStartPos;
-            win.ResizeStartSize = ctx->ResizeStartSize;
-            win.IsHoveringResize = ctx->IsHoveringResize;
-            win.ScrollY = ctx->ScrollY;
-            win.ContentHeight = ctx->ContentHeight;
-            win.IsDraggingScrollbar = ctx->IsDraggingScrollbar;
-            win.ScrollDragOffset = ctx->ScrollDragOffset;
-            win.ContentStartY = ctx->ContentStartY;
-            win.IsScrollApplied = ctx->IsScrollApplied;
-            win.CurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
+        if (!in_menubar) {
+            float centerY = pos.y + itemSize.y * 0.5f;
+            float arrowX = pos.x + itemSize.x - arrowSize - ctx->Style.FramePadding.x;
+            Vec2 p1 = { arrowX + arrowSize * 0.25f, centerY - arrowSize * 0.5f };
+            Vec2 p2 = { arrowX + arrowSize * 0.75f, centerY };
+            Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
+            Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+            if (ctx->InPopup && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TriangleArrow, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
+            }
+            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
         }
 
-        ctx->CurrentWindow = nullptr;
+        if (in_menubar) {
+            ctx->LastItemMaxX = pos.x + itemSize.x;
+            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
+        }
+        else {
+            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
+            ctx->LastItemMaxX = pos.x + itemSize.x;
+            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minWidth);
+            }
+            SetCursorPosY(GetCursorPosY() + itemSize.y);
+            SetCursorPosX(ctx->IndentX);
+        }
+
+        bool popup_ret = false;
+        if (is_open) {
+            if (in_menubar) {
+                SetNextWindowPos({ pos.x, pos.y + itemSize.y });
+            }
+            else {
+                SetNextWindowPos({ pos.x + itemSize.x, pos.y });
+            }
+            PushStyleVar(GuiStyleVar_WindowPadding, { ctx->Style.FramePadding.x, ctx->Style.FramePadding.y });
+            popup_ret = BeginPopup(name, ShadowWindowFlags_NoMove | ShadowWindowFlags_NoTitleBar | ShadowWindowFlags_NoScrollbar | ShadowWindowFlags_NoResize);
+
+            if (!popup_ret) {
+                PopStyleVar();
+                is_open = false;
+            }
+        }
+
+        ctx->MenuStateStack.push_back({ popup_ret });
+        return popup_ret;
     }
 
+    inline void EndMenu() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+        if (ctx->MenuStateStack.empty()) return;
+
+        MenuState state = ctx->MenuStateStack.back();
+        ctx->MenuStateStack.pop_back();
+
+        if (state.IsOpen) {
+            EndPopup();
+            PopStyleVar();
+        }
+
+        ctx->MenuStack--;
+    }
+
+    inline bool MenuItem(std::string_view name, std::string_view shortcut = "", bool* p_selected = nullptr, bool enabled = true) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        std::string_view display; size_t id; ParseLabel(name, display, id);
+
+        bool in_menubar = (ctx->MenuBarStack > 0 && ctx->MenuStack == 0);
+
+        float textWidth = MeasureTextSize(display).x;
+        float shortcutWidth = shortcut.empty() ? 0.f : MeasureTextSize(shortcut).x;
+        float paddingX = ctx->Style.FramePadding.x * 2.f;
+
+        float minWidth;
+        Vec2 itemSize;
+        if (in_menubar) {
+            minWidth = textWidth + paddingX;
+            itemSize = { minWidth, ctx->ItemHeight };
+        }
+        else {
+            minWidth = textWidth + (shortcutWidth > 0.f ? shortcutWidth + ctx->Style.MenuShortcutSpacing : 0.f) + paddingX;
+            float availableWidth = ctx->WindowSize.x - GetEffectiveWindowPaddingX() * 2.f;
+            itemSize = { std::max(minWidth, availableWidth), ctx->ItemHeight };
+        }
+
+        bool disabled = IsDisabled() || !enabled;
+
+        Vec2 pos;
+        if (in_menubar) {
+            pos = { ctx->LastItemMaxX, ctx->Cursor.y };
+            SetCursorScreenPos(pos);
+        }
+        else {
+            pos = ctx->Cursor;
+        }
+
+        bool hovered = !disabled && IsMouseHovering(pos, itemSize);
+        if (hovered && !in_menubar) {
+            while (ctx->ActivePopups.size() > ctx->PopupStack.size()) {
+                ctx->ActivePopups.pop_back();
+            }
+        }
+        if (hovered && ctx->MouseDown) ctx->ActiveId = id;
+
+        bool clicked = hovered && ctx->MouseClicked;
+        bool selected = p_selected ? *p_selected : false;
+
+        if (clicked) {
+            if (p_selected) *p_selected = !*p_selected;
+            ctx->ActivePopups.clear();
+            ctx->MenuBarClickedThisFrame = false;
+            ctx->MouseClicked = false;
+        }
+
+        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+        Color bgColor = (hovered || selected) ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Transparent);
+
+        if (bgColor.a > 0.0f) {
+            if (!in_menubar && ctx->InPopup && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::RectBackground, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
+            }
+            GetWindowDrawList()->AddRectFilled(pos, itemSize, bgColor, ctx->Style.FrameRounding);
+        }
+
+        GetWindowDrawList()->AddText({ pos.x + ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, textColor, display);
+
+        if (!shortcut.empty() && !in_menubar) {
+            Color shortcutColor = GetColor(GuiCol_TextDisabled);
+            if (ctx->InPopup && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().RightAlignCmds.push_back({ GetWindowDrawList()->GetCmdBuffer().size(), RightAlignCmdType::TextShortcut, pos.x + itemSize.x, GetEffectiveWindowPaddingX() });
+            }
+            GetWindowDrawList()->AddText({ pos.x + itemSize.x - shortcutWidth - ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y }, shortcutColor, shortcut);
+        }
+
+        if (in_menubar) {
+            ctx->LastItemMaxX = pos.x + itemSize.x;
+            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
+        }
+        else {
+            SetLastItemInfo(pos, { pos.x + itemSize.x, pos.y + itemSize.y }, id, disabled);
+            ctx->LastItemMaxX = pos.x + itemSize.x;
+            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, pos.x + minWidth);
+            }
+            SetCursorPosY(GetCursorPosY() + itemSize.y);
+            SetCursorPosX(ctx->IndentX);
+        }
+
+        return clicked;
+    }
+
+    // 标签页
     inline bool BeginTabBar(std::string_view name, ShadowTabBarFlags flags = ShadowTabBarFlags_None) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
@@ -7509,207 +6365,879 @@ namespace Shadow {
         ctx->InActiveTab = true;
     }
 
-    inline void Render() {
+    // 列表框与虚拟列表裁剪
+    inline bool BeginListBox(std::string_view name, Vec2 size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        ctx->ListBoxStack++;
+        if (!ctx->InActiveTab) return false;
+        std::string_view display; size_t id; ParseLabel(name, display, id);
+        ctx->WidgetCount++;
+
+        float boxWidth = size.x;
+        if (boxWidth <= 0.f) {
+            boxWidth = std::max(10.f, ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin() - ctx->Cursor.x);
+        }
+        float boxHeight = size.y;
+        if (boxHeight <= 0.f) {
+            boxHeight = ctx->ItemHeight * ctx->Style.ListBoxDefaultHeightItems;
+        }
+
+        if (!display.empty()) {
+            if (IsRectVisible(ctx->Cursor, { boxWidth, ctx->ItemHeight })) {
+                GetWindowDrawList()->AddText({ ctx->Cursor.x, ctx->Cursor.y + ctx->Style.FramePadding.y }, GetColor(GuiCol_Text), display);
+            }
+            SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
+        }
+
+        Vec2 boxPos = ctx->Cursor;
+        ListBoxState backup;
+        backup.ParentWindowPos = ctx->WindowPos;
+        backup.ParentWindowSize = ctx->WindowSize;
+        backup.ParentCursor = ctx->Cursor;
+        backup.ParentContentStartY = ctx->ContentStartY;
+        backup.ParentScrollY = ctx->ScrollY;
+        backup.ParentContentHeight = ctx->ContentHeight;
+        backup.ParentIsScrollApplied = ctx->IsScrollApplied;
+        backup.ParentWindowFlags = ctx->CurrentWindowFlags;
+        backup.ParentCurrentScrollbarWidth = ctx->CurrentScrollbarWidth;
+        backup.ParentIndentX = ctx->IndentX;
+        backup.ParentLineStartY = ctx->LineStartY;
+        backup.ParentLineMaxY = ctx->LineMaxY;
+        backup.ParentSameLineActive = ctx->SameLineActive;
+        backup.ParentWindowRounding = ctx->CurrentWindowRounding;
+        backup.Id = id;
+        backup.Pos = boxPos;
+        backup.Size = { boxWidth, boxHeight };
+        backup.Skipped = false;
+
+        if (!IsRectVisible(boxPos, { boxWidth, boxHeight })) {
+            if (!ctx->MouseDown && ctx->DraggingListBoxScrollId == id) {
+                ctx->DraggingListBoxScrollId = 0;
+            }
+            backup.Skipped = true;
+            ctx->ListBoxStateStack.push_back(backup);
+            return false;
+        }
+
+        ctx->ListBoxStateStack.push_back(backup);
+        ctx->IndentX = 0.f;
+
+        GetWindowDrawList()->AddRectFilled(boxPos, { boxWidth, boxHeight }, GetColor(GuiCol_FrameBg), ctx->Style.ChildRounding);
+        GetWindowDrawList()->AddRect(boxPos, { boxWidth, boxHeight }, GetColor(GuiCol_Border), 1.0f, ctx->Style.ChildRounding);
+
+        const float effectiveChildRounding = CalcEffectiveRounding(ctx->Style.ChildRounding, { boxWidth, boxHeight });
+        const float safePad = CalcRoundedCornerSafePadding(effectiveChildRounding);
+        ctx->WindowPos = boxPos;
+        ctx->WindowSize = { boxWidth, boxHeight };
+        ctx->CurrentWindowRounding = effectiveChildRounding;
+        ctx->CurrentWindowFlags = ShadowWindowFlags_NoResize | ShadowWindowFlags_NoMove | ShadowWindowFlags_NoTitleBar;
+        PushStyleVar(GuiStyleVar_WindowPadding, { ctx->Style.FramePadding.x, ctx->Style.FramePadding.y });
+
+        SetCursorScreenPos({ boxPos.x + GetEffectiveWindowPaddingX() + ctx->IndentX, boxPos.y + GetEffectiveWindowPaddingY() });
+        ctx->ContentStartY = ctx->Cursor.y;
+        ctx->LineStartY = ctx->Cursor.y;
+        ctx->LineMaxY = ctx->Cursor.y;
+        ctx->SameLineActive = false;
+
+        float maxScroll = GetScrollMaxY();
+        float& scrollY = ctx->ListBoxScrollY[id];
+        scrollY = std::clamp(scrollY, 0.f, maxScroll);
+        ctx->ScrollY = scrollY;
+        ctx->IsScrollApplied = true;
+
+        if (maxScroll > 0.f) {
+            ctx->CurrentScrollbarWidth = ctx->Style.ScrollbarSize;
+        }
+        else {
+            ctx->CurrentScrollbarWidth = 0.f;
+        }
+
+        bool hoveringListBox = IsMouseHovering(boxPos, { boxWidth, boxHeight });
+        if (hoveringListBox) {
+            ctx->HoveredListBoxIdCurrentFrame = id;
+            if (ctx->MouseWheel != 0.f) {
+                scrollY -= ctx->MouseWheel * ctx->Style.ScrollSpeed;
+                scrollY = std::clamp(scrollY, 0.f, maxScroll);
+                ctx->ScrollY = scrollY;
+                ctx->MouseWheel = 0.f;
+            }
+        }
+
+        SetCursorPosY(GetCursorPosY() - ctx->ScrollY);
+        PushClipRect({ boxPos.x + safePad, boxPos.y + safePad }, { std::max(boxPos.x + safePad, boxPos.x + boxWidth - safePad), std::max(boxPos.y + safePad, boxPos.y + boxHeight - safePad) });
+
+        return true;
+    }
+
+    inline void EndListBox() {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
 
-        CheckAndDrawErrors();
+        ctx->ListBoxStack--;
 
-        ctx->DrawData.Clear();
-        ctx->DrawData.Valid = true;
-        ctx->DrawData.DisplaySize = ctx->IO.DisplaySize;
+        if (!ctx->InActiveTab) return;
+        if (ctx->ListBoxStateStack.empty()) return;
 
-        ctx->DrawData.CmdLists.push_back(&ctx->BackgroundDrawList);
-
-        for (size_t id : ctx->WindowDisplayOrder) {
-            auto it = ctx->Windows.find(id);
-            if (it != ctx->Windows.end()) {
-                ctx->DrawData.CmdLists.push_back(&it->second.DrawList);
+        ListBoxState backup = ctx->ListBoxStateStack.back();
+        if (backup.Skipped) {
+            ctx->ListBoxStateStack.pop_back();
+            SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
+            ctx->LastItemMaxX = backup.Pos.x + backup.Size.x;
+            if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+                ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
             }
+            SetCursorPosY(GetCursorPosY() + backup.Size.y + ctx->Style.ItemSpacing.y);
+            SetCursorPosX(ctx->IndentX);
+            return;
         }
+        // 暂时不 pop，先更新内容高度，让 GetScrollMaxY() 能读取到正确的 ListBox 上下文
 
-        // 依序迭代所有已被激活打开的弹窗，越深的层级越晚渲染，从而永远叠在最上层
-        for (size_t id : ctx->ActivePopups) {
-            auto it = ctx->Windows.find(id);
-            if (it != ctx->Windows.end()) {
-                ctx->DrawData.CmdLists.push_back(&it->second.DrawList);
-            }
-        }
+        const float effectiveChildRounding = ctx->CurrentWindowRounding;
+        float actualCursorY = ctx->Cursor.y + (ctx->IsScrollApplied ? ctx->ScrollY : 0.f);
+        ctx->ListBoxContentHeight[backup.Id] = actualCursorY - ctx->ContentStartY + GetEffectiveWindowPaddingY();
 
-        ctx->DrawData.CmdLists.push_back(&ctx->TooltipDrawList);
-        ctx->DrawData.CmdLists.push_back(&ctx->ForegroundDrawList);
+        float maxScroll = GetScrollMaxY();   // 此时栈顶仍是 backup，返回该 ListBox 的 maxScroll
+        float viewHeight = backup.Size.y;
+        float contentHeight = ctx->ListBoxContentHeight[backup.Id];
 
-        ctx->ImeData = ctx->ImeDataPending;
-        if (ctx->ActiveInputId == 0) {
-            ctx->InputPendingSurrogate = 0;
-        }
+        ctx->ListBoxStateStack.pop_back();
 
-        ctx->MouseClicked = false;
-        ctx->RightMouseClicked = false;
-        ctx->MiddleMouseClicked = false;
-        memset(ctx->KeyPressed, 0, sizeof(ctx->KeyPressed));
-        ctx->InputChars.clear();
-        ctx->MouseWheel = 0.f;
-    }
+        PopClipRect();
+        float& scrollY = ctx->ListBoxScrollY[backup.Id];
 
-    inline bool RenderComboPopup(int* current_item, const std::vector<std::string>& items, float boxWidth) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return false;
-        
-        bool toggled = false;
-        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
+        ctx->CurrentScrollbarWidth = 0.f;
 
-        if (BeginPopup("##ComboPopup", ShadowWindowFlags_NoMove)) {
-            float popupWidth = boxWidth > 0.f ? boxWidth : ctx->WindowSize.x;
-            for (size_t i = 0; i < items.size(); ++i) {
-                Vec2 itemPos = ctx->Cursor;
-                bool itemHovered = IsMouseHovering(itemPos, { popupWidth, ctx->ItemHeight });
-                bool isCurrentItem = (*current_item == static_cast<int>(i));
+        if (contentHeight > viewHeight) {
+            float scrollbarWidth = ctx->Style.ScrollbarSize;
+            float scrollbarMarginRight = ctx->Style.ScrollbarMargin;
+            float insetY = CalcRoundedCornerInsetAtOffset(effectiveChildRounding, scrollbarMarginRight);
 
-                if (itemHovered) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { popupWidth, ctx->ItemHeight }, GetColor(GuiCol_FrameBgHovered), ctx->Style.FrameRounding);
-                    if (ctx->MouseClicked) {
-                        *current_item = static_cast<int>(i);
-                        CloseCurrentPopup();
-                        ctx->MouseClicked = false;
-                        toggled = true;
+            Vec2 trackPos = { backup.Pos.x + backup.Size.x - scrollbarWidth - scrollbarMarginRight, backup.Pos.y + insetY };
+            Vec2 trackSize = { scrollbarWidth, std::max(0.f, viewHeight - insetY * 2.f) };
+
+            if (trackSize.y > 0.f) {
+                GetWindowDrawList()->AddRectFilled(trackPos, trackSize, GetColor(GuiCol_FrameBg), ctx->Style.ScrollbarRounding);
+
+                float thumbHeight = std::min(trackSize.y, std::max(ctx->Style.ScrollbarThumbMinSize, (viewHeight / contentHeight) * trackSize.y));
+                float thumbY = trackPos.y + (maxScroll > 0.f ? (scrollY / maxScroll) * (trackSize.y - thumbHeight) : 0.f);
+                Vec2 thumbPos = { trackPos.x, thumbY };
+                Vec2 thumbSize = { scrollbarWidth, thumbHeight };
+
+                bool canHoverListScroll = CanMouseHoverCurrentContext(false);
+                bool hoveringThumb = canHoverListScroll && IsMouseHoveringRaw(thumbPos, thumbSize);
+                bool hoveringTrack = canHoverListScroll && IsMouseHoveringRaw(trackPos, trackSize);
+
+                if (ctx->MouseClicked && hoveringThumb) {
+                    ctx->DraggingListBoxScrollId = backup.Id;
+                    ctx->ActiveDragWindowId = ctx->CurrentWindow ? ctx->CurrentWindow->Id : 0;
+                    ctx->ListBoxScrollDragOffset = ctx->MousePos.y - thumbPos.y;
+                    ctx->IsDragging = false;
+                    ctx->MouseClicked = false;
+                }
+                else if (ctx->MouseClicked && hoveringTrack) {
+                    if (ctx->MousePos.y < thumbPos.y) scrollY -= viewHeight;
+                    else scrollY += viewHeight;
+                    scrollY = std::clamp(scrollY, 0.f, maxScroll);
+                    ctx->IsDragging = false;
+                    ctx->MouseClicked = false;
+                }
+
+                if (ctx->DraggingListBoxScrollId == backup.Id) {
+                    if (ctx->MouseDown) {
+                        float newThumbY = ctx->MousePos.y - ctx->ListBoxScrollDragOffset;
+                        float ratio = (newThumbY - trackPos.y) / std::max(1.f, trackSize.y - thumbHeight);
+                        scrollY = std::clamp(ratio * maxScroll, 0.f, maxScroll);
+                    }
+                    else {
+                        ctx->DraggingListBoxScrollId = 0;
                     }
                 }
-                else if (isCurrentItem) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { popupWidth, ctx->ItemHeight }, GetColor(GuiCol_DropdownActive), ctx->Style.FrameRounding);
-                }
 
-                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddText({ itemPos.x + ctx->Style.FramePadding.x, itemPos.y + ctx->Style.FramePadding.y }, textCol, items[i]);
-
-                SetCursorPosY(GetCursorPosY() + ctx->ItemHeight);
+                Color thumbColor = (ctx->DraggingListBoxScrollId == backup.Id)
+                    ? GetColor(GuiCol_SliderGrab)
+                    : (hoveringThumb ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_Border));
+                GetWindowDrawList()->AddRectFilled(thumbPos, thumbSize, thumbColor, ctx->Style.ScrollbarRounding);
             }
-            ctx->LastItemMaxX = ctx->Cursor.x + popupWidth;
-            ctx->PopupStack.back().PopupMaxX = ctx->Cursor.x + popupWidth;
+            else if (ctx->DraggingListBoxScrollId == backup.Id) {
+                ctx->DraggingListBoxScrollId = 0;
+            }
         }
-        EndPopup();
+        else {
+            if (ctx->DraggingListBoxScrollId == backup.Id) {
+                ctx->DraggingListBoxScrollId = 0;
+            }
+        }
+
+        ctx->WindowPos = backup.ParentWindowPos;
+        ctx->WindowSize = backup.ParentWindowSize;
+        SetCursorScreenPos(backup.ParentCursor);
+        ctx->ContentStartY = backup.ParentContentStartY;
+        ctx->ScrollY = backup.ParentScrollY;
+        ctx->ContentHeight = backup.ParentContentHeight;
+        ctx->IsScrollApplied = backup.ParentIsScrollApplied;
+        ctx->CurrentWindowFlags = backup.ParentWindowFlags;
+        ctx->CurrentScrollbarWidth = backup.ParentCurrentScrollbarWidth;
         PopStyleVar();
-        return toggled;
+        ctx->CurrentWindowRounding = backup.ParentWindowRounding;
+        ctx->IndentX = backup.ParentIndentX;
+
+        ctx->LineStartY = backup.ParentLineStartY;
+        ctx->LineMaxY = backup.ParentLineMaxY;
+        ctx->SameLineActive = backup.ParentSameLineActive;
+
+        SetLastItemInfo(backup.Pos, { backup.Pos.x + backup.Size.x, backup.Pos.y + backup.Size.y }, backup.Id, false);
+        ctx->LastItemMaxX = backup.Pos.x + backup.Size.x;
+        if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+            ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, backup.Pos.x + backup.Size.x);
+        }
+
+        SetCursorPosY(GetCursorPosY() + backup.Size.y + ctx->Style.ItemSpacing.y);
+        SetCursorPosX(ctx->IndentX);
     }
 
-    inline bool Combo(std::string_view name, int* current_item, const std::vector<std::string>& items, ShadowComboFlags flags = ShadowComboFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
+    struct ListClipper {
+        int DisplayStart = 0;
+        int DisplayEnd = 0;
+        int ItemsCount = 0;
+        float ItemsHeight = 0.0f;
+        float StartPosY = 0.0f;
+        int StepNo = 0;
+
+        ListClipper() = default;
+
+        void Begin(int items_count, float items_height = -1.0f) {
+            ItemsCount = std::max(0, items_count);
+            ItemsHeight = items_height;
+            StartPosY = GetCursorPosY();
+            DisplayStart = 0;
+            DisplayEnd = 0;
+            StepNo = 0;
+        }
+
+        void End() {
+            GuiContext* ctx = GetCurrentContext();
+            if (!ctx) return;
+
+            if (ItemsCount > 0 && ItemsHeight > 0.0f) {
+                SetCursorPosY(StartPosY + static_cast<float>(ItemsCount) * ItemsHeight);
+                SetCursorPosX(ctx->IndentX);
+                ctx->SameLineActive = false;
+                ctx->LineStartY = ctx->Cursor.y;
+                ctx->LineMaxY = ctx->Cursor.y;
+            }
+            ItemsCount = 0;
+        }
+
+        bool Step() {
+            GuiContext* ctx = GetCurrentContext();
+            if (!ctx || !ctx->InActiveTab || ItemsCount <= 0) {
+                End();
+                return false;
+            }
+
+            if (StepNo == 0) {
+                if (ItemsHeight <= 0.0f) {
+                    DisplayStart = 0;
+                    DisplayEnd = 1;
+                    StepNo = 1;
+                    return true;
+                }
+            }
+            else if (StepNo == 1 && ItemsHeight <= 0.0f) {
+                float measuredHeight = GetCursorPosY() - StartPosY;
+                ItemsHeight = (measuredHeight > 0.0f) ? measuredHeight : (ctx->ItemHeight + ctx->Style.ItemSpacing.y);
+            }
+
+            if (StepNo >= 2) {
+                End();
+                return false;
+            }
+
+            float scrollY = ctx->IsScrollApplied ? ctx->ScrollY : 0.0f;
+            float startScreenY = ctx->ContentStartY + StartPosY - scrollY;
+
+            float clipMinY = ctx->ClippingEnabled ? ctx->ClipMin.y : ctx->WindowPos.y;
+            float clipMaxY = ctx->ClippingEnabled ? ctx->ClipMax.y : (ctx->WindowPos.y + ctx->WindowSize.y);
+
+            int firstVisible = 0;
+            int lastVisible = 0;
+
+            if (clipMaxY > clipMinY && ItemsHeight > 0.0f) {
+                firstVisible = static_cast<int>(std::floor((clipMinY - startScreenY) / ItemsHeight));
+                lastVisible = static_cast<int>(std::ceil((clipMaxY - startScreenY) / ItemsHeight));
+            }
+
+            int minStart = (StepNo == 1) ? 1 : 0;
+            DisplayStart = std::clamp(firstVisible, minStart, ItemsCount);
+            DisplayEnd = std::clamp(lastVisible, DisplayStart, ItemsCount);
+
+            StepNo = 2;
+
+            if (DisplayStart >= DisplayEnd) {
+                End();
+                return false;
+            }
+
+            SetCursorPosY(StartPosY + static_cast<float>(DisplayStart) * ItemsHeight);
+            SetCursorPosX(ctx->IndentX);
+            ctx->SameLineActive = false;
+            return true;
+        }
+    };
+
+    // 树节点
+    inline bool TreeNode(std::string_view name, ShadowTreeNodeFlags flags = ShadowTreeNodeFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        // 无条件压栈：与其他 Begin 函数一致，用户必须在 if 作用域外调用 TreePop()
+        ctx->TreeNodeStack++;
+
+        std::string_view display; size_t id; ParseLabel(name, display, id);
+        ctx->WidgetCount++;
+
+        bool noIndent = (flags & ShadowTreeNodeFlags_NoIndent) != 0;
+        ctx->TreeNodeNoIndentStack.push_back(noIndent);
+
+        if (!ctx->InActiveTab) {
+            if (!noIndent) {
+                ctx->IndentX += ctx->Style.TreeNodeIndent;
+            }
+            SetCursorPosX(ctx->IndentX);
+            return false;
+        }
+
+        if (ctx->TreeNodeOpenStates.find(id) == ctx->TreeNodeOpenStates.end()) {
+            ctx->TreeNodeOpenStates[id] = (flags & ShadowTreeNodeFlags_DefaultOpen) != 0;
+        }
+
+        bool isOpen = ctx->TreeNodeOpenStates[id];
+        bool isFramed = (flags & ShadowTreeNodeFlags_Framed) != 0;
+        bool isFitText = (flags & ShadowTreeNodeFlags_FitText) != 0;
+
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
+        bool disabled = IsDisabled();
+        Vec2 pos = ctx->Cursor;
+
+        float arrowSize = itemHeight * ctx->Style.TreeNodeArrowSizeRatio;
+        float textWidth = (isFramed && !isFitText && size_arg.x <= 0.f) ? 0.f : MeasureTextSize(display).x;
+        Vec2 interactSize = { arrowSize + ctx->Style.LabelSpacing + textWidth, itemHeight };
+
+        if (isFramed) {
+            if (isFitText) {
+                interactSize.x = ctx->Style.FramePadding.x + arrowSize + ctx->Style.TreeNodeTextSpacing + textWidth + ctx->Style.FramePadding.x;
+            }
+            else {
+                float rightMargin = GetRightMargin();
+                interactSize.x = std::max(interactSize.x, ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - ctx->Cursor.x);
+            }
+        }
+
+        if (size_arg.x > 0.f) interactSize.x = size_arg.x;
+
+        Vec2 min = pos;
+        Vec2 max = { pos.x + interactSize.x, pos.y + itemHeight };
+
+        ItemSize(min, max);
+        if (!noIndent) {
+            ctx->IndentX += ctx->Style.TreeNodeIndent;
+            SetCursorPosX(ctx->IndentX);
+        }
+
+        if (!ItemAdd(min, max, id, disabled)) {
+            return isOpen;
+        }
+
+        bool hovered = !disabled && IsMouseHovering(pos, interactSize);
+        if (hovered && ctx->MouseDown) {
+            ctx->ActiveId = id;
+        }
+
+        if (hovered && ctx->MouseClicked) {
+            isOpen = !isOpen;
+            ctx->TreeNodeOpenStates[id] = isOpen;
+            ctx->MouseClicked = false;
+        }
+
+        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+        Color arrowColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+        if (hovered && !disabled) {
+            textColor = GetColor(GuiCol_TextHighlight);
+            arrowColor = GetColor(GuiCol_TextHighlight);
+        }
+
+        if (isFramed) {
+            Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg));
+            GetWindowDrawList()->AddRectFilled(pos, interactSize, bgColor, ctx->Style.FrameRounding);
+        }
+
+        float centerY = pos.y + itemHeight * 0.5f;
+        float arrowX = pos.x + (isFramed ? ctx->Style.FramePadding.x : 0.f);
+
+        if (isOpen) {
+            Vec2 p1 = { arrowX, centerY - arrowSize * 0.25f };
+            Vec2 p2 = { arrowX + arrowSize, centerY - arrowSize * 0.25f };
+            Vec2 p3 = { arrowX + arrowSize * 0.5f, centerY + arrowSize * 0.25f };
+            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, arrowColor);
+        }
+        else {
+            Vec2 p1 = { arrowX + arrowSize * 0.25f, centerY - arrowSize * 0.5f };
+            Vec2 p2 = { arrowX + arrowSize * 0.75f, centerY };
+            Vec2 p3 = { arrowX + arrowSize * 0.25f, centerY + arrowSize * 0.5f };
+            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, arrowColor);
+        }
+
+        float textStartX = std::round(arrowX + arrowSize + ctx->Style.TreeNodeTextSpacing);
+        GetWindowDrawList()->AddText({ textStartX, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, textColor, display);
+
+        return isOpen;
+    }
+
+    inline void TreePop() {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        // 无条件弹出：与 TreeNode 头部无条件压栈对应，用户必须在 if 作用域外调用
+        ctx->TreeNodeStack--;
+
+        bool noIndent = false;
+        if (!ctx->TreeNodeNoIndentStack.empty()) {
+            noIndent = ctx->TreeNodeNoIndentStack.back();
+            ctx->TreeNodeNoIndentStack.pop_back();
+        }
+
+        if (!noIndent) {
+            ctx->IndentX = std::max(0.f, ctx->IndentX - ctx->Style.TreeNodeIndent);
+        }
+
+        SetCursorPosX(ctx->IndentX);
+    }
+
+    // 5. 控件 (Widgets)
+    // 文本与提示
+    inline void Text(std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
+        bool disabled = IsDisabled();
+        Vec2 pos = ctx->Cursor;
+
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
+
+        Vec2 min = pos;
+        Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, ++ctx->WidgetCount, disabled)) {
+            return;
+        }
+
+        Color drawColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+
+        GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, drawColor, text);
+    }
+
+    inline void TextDisabled(std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
+        Vec2 pos = ctx->Cursor;
+
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
+
+        Vec2 min = pos;
+        Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, ++ctx->WidgetCount, true)) {
+            return;
+        }
+
+        Color drawColor = GetColor(GuiCol_TextDisabled);
+        GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, drawColor, text);
+    }
+
+    inline void TextColored(Color color, std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
+        bool disabled = IsDisabled();
+        Vec2 pos = ctx->Cursor;
+
+        float itemWidth = size_arg.x > 0.f ? size_arg.x : MeasureTextSize(text).x;
+
+        Vec2 min = pos;
+        Vec2 max = { pos.x + itemWidth, pos.y + itemHeight };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, ++ctx->WidgetCount, disabled)) {
+            return;
+        }
+
+        Color drawColor = GetColor(color);
+
+        GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, drawColor, text);
+    }
+
+    inline void TextWrapped(Color color, std::string_view text, Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        bool disabled = IsDisabled();
+
+        Color drawColor = GetColor(color);
+
+        float wrapMaxX = ctx->WindowPos.x + ctx->WindowSize.x - GetRightMargin();
+        if (ctx->ClippingEnabled) {
+            wrapMaxX = std::min(wrapMaxX, ctx->ClipMax.x);
+        }
+
+        if (!ctx->TextWrapPosStack.empty()) {
+            wrapMaxX = ctx->TextWrapPosStack.back();
+        }
+
+        float maxLineWidth = wrapMaxX - ctx->Cursor.x;
+        if (size_arg.x > 0.f) maxLineWidth = size_arg.x;
+        if (maxLineWidth <= 1.0f) maxLineWidth = 1.0f;
+
+        float startY = ctx->Cursor.y;
+        float maxLineX = ctx->Cursor.x;
+
+        size_t lineStart = 0;
+        size_t lineEnd = 0;
+        float currentLineWidth = 0.f;
+
+        auto MeasureSliceFn = [](std::string_view sv) -> Vec2 {
+            return MeasureTextSize(sv);
+            };
+
+        auto FlushLine = [&](bool addSpacing) {
+            if (lineEnd > lineStart) {
+                std::string_view lineView = text.substr(lineStart, lineEnd - lineStart);
+                if (IsRectVisible(ctx->Cursor, { currentLineWidth, ctx->ItemHeight })) {
+                    GetWindowDrawList()->AddText({ ctx->Cursor.x, ctx->Cursor.y + ctx->Style.FramePadding.y }, drawColor, lineView);
+                }
+                maxLineX = std::max(maxLineX, ctx->Cursor.x + currentLineWidth);
+            }
+            if (addSpacing) {
+                SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
+                SetCursorPosX(ctx->IndentX);
+            }
+            lineStart = lineEnd;
+            currentLineWidth = 0.f;
+            };
+
+        size_t i = 0;
+        const size_t len = text.size();
+
+        while (i < len) {
+            if (text[i] == '\n') {
+                FlushLine(true);
+                i++;
+                lineStart = i;
+                lineEnd = i;
+                continue;
+            }
+
+            size_t wordStart = i;
+            bool isSpace = (text[i] == ' ');
+            if (isSpace) {
+                while (i < len && text[i] == ' ') {
+                    i++;
+                }
+            }
+            else {
+                while (i < len && text[i] != ' ' && text[i] != '\n') {
+                    i++;
+                }
+            }
+
+            std::string_view token = text.substr(wordStart, i - wordStart);
+            float tokenWidth = MeasureTextSize(token).x;
+
+            if (isSpace) {
+                if (currentLineWidth + tokenWidth <= maxLineWidth) {
+                    lineEnd = i;
+                    currentLineWidth += tokenWidth;
+                }
+                else {
+                    FlushLine(true);
+                    lineStart = i;
+                    lineEnd = i;
+                }
+            }
+            else {
+                if (currentLineWidth + tokenWidth <= maxLineWidth) {
+                    lineEnd = i;
+                    currentLineWidth += tokenWidth;
+                }
+                else {
+                    if (lineEnd > lineStart) {
+                        FlushLine(true);
+                        lineStart = wordStart;
+                        lineEnd = wordStart;
+                    }
+
+                    if (tokenWidth <= maxLineWidth) {
+                        lineEnd = i;
+                        currentLineWidth = tokenWidth;
+                    }
+                    else {
+                        size_t pos = wordStart;
+                        float remWidth = tokenWidth;
+                        while (pos < i) {
+                            std::string_view rem = text.substr(pos, i - pos);
+                            if (pos > wordStart) {
+                                remWidth = MeasureTextSize(rem).x;
+                            }
+                            if (remWidth <= maxLineWidth) {
+                                lineStart = pos;
+                                lineEnd = i;
+                                currentLineWidth = remWidth;
+                                break;
+                            }
+
+                            size_t relEnd = FindUtf8PrefixEndByWidth(rem, 0, maxLineWidth, MeasureSliceFn);
+                            float sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
+                            if (sliceWidth > maxLineWidth && relEnd > 0) {
+                                size_t prevEnd = static_cast<size_t>(Utf8PrevCharPos(rem, static_cast<int>(relEnd)));
+                                if (prevEnd > 0) {
+                                    relEnd = prevEnd;
+                                    sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
+                                }
+                            }
+                            if (relEnd == 0) {
+                                relEnd = static_cast<size_t>(Utf8NextCharPos(rem, 0));
+                                sliceWidth = MeasureTextSize(rem.substr(0, relEnd)).x;
+                            }
+
+                            lineStart = pos;
+                            lineEnd = pos + relEnd;
+                            currentLineWidth = sliceWidth;
+                            pos = lineEnd;
+                            if (pos < i) {
+                                FlushLine(true);
+                                lineStart = pos;
+                                lineEnd = pos;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (lineEnd > lineStart) {
+            FlushLine(false);
+            SetCursorPosY(GetCursorPosY() + ctx->ItemHeight + ctx->Style.ItemSpacing.y);
+        }
+
+        float finalY = ctx->Cursor.y - ctx->Style.ItemSpacing.y;
+        float blockHeight = finalY - startY;
+        if (size_arg.y > 0.f && size_arg.y > blockHeight) {
+            ctx->Cursor.y += (size_arg.y - blockHeight);
+            finalY = startY + size_arg.y;
+        }
+
+        SetLastItemInfo({ ctx->WindowPos.x + GetEffectiveWindowPaddingX() + ctx->IndentX, startY }, { maxLineX, finalY }, ++ctx->WidgetCount, disabled);
+        ctx->LastItemMaxX = maxLineX;
+        if (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty()) {
+            ctx->PopupStack.back().PopupMaxX = std::max(ctx->PopupStack.back().PopupMaxX, maxLineX);
+        }
+        SetCursorPosX(ctx->IndentX);
+    }
+
+    inline void HelpMarker(std::string_view desc, std::string_view text = "(?)", float textWrap = 200.f, bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        std::string_view effectiveMarker = text.empty() ? std::string_view("(?)") : text;
+
+        bool pushedFont = false;
+        if (font) {
+            PushFont(font, fontScale > 0.f ? fontScale : 1.0f);
+            pushedFont = true;
+        }
+        else if (fontScale > 0.f && fontScale != 1.0f) {
+            ShadowFont curFont = !ctx->FontStack.empty() ? ctx->FontStack.back().Font : ctx->DefaultFont;
+            float curScale = !ctx->FontStack.empty() ? ctx->FontStack.back().Scale : 1.0f;
+            bool curNoSDF = !ctx->FontStack.empty() ? ctx->FontStack.back().NoSDF : false;
+            if (curFont) {
+                if (curNoSDF) PushFontNoSDF(curFont, curScale * fontScale);
+                else PushFont(curFont, curScale * fontScale);
+                pushedFont = true;
+            }
+        }
+
+        if (noWrap) {
+            if (!ctx->SameLineActive && ctx->LastItemMaxX > ctx->Cursor.x) {
+                SameLine();
+            }
+        }
+        else {
+            float markerWidth = MeasureTextSize(effectiveMarker).x;
+            float safePad = CalcRoundedCornerSafePadding(ctx->CurrentWindowRounding);
+            float scrollbarReserve = (ctx->CurrentScrollbarWidth > 0.f) ? (ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin) : 0.f;
+            float rightInset = std::max(safePad, scrollbarReserve);
+            float rightBoundaryX = ctx->WindowPos.x + ctx->WindowSize.x - rightInset;
+            if (ctx->ClippingEnabled) {
+                rightBoundaryX = std::min(rightBoundaryX, ctx->ClipMax.x);
+            }
+
+            bool inAutoSizingPopup = (ctx->InPopup && !ctx->InTooltip && !ctx->PopupStack.empty());
+            if (ctx->SameLineActive) {
+                if (inAutoSizingPopup) {
+                    if (ctx->Cursor.x > ctx->PopupStack.back().PopupMaxX + ctx->Style.ItemSpacing.x + 0.5f) {
+                        NewLine();
+                    }
+                }
+                else if (ctx->Cursor.x + markerWidth > rightBoundaryX) {
+                    NewLine();
+                }
+            }
+            else if (ctx->LastItemMaxX > ctx->Cursor.x) {
+                if (inAutoSizingPopup) {
+                    if (ctx->LastItemMaxX <= ctx->PopupStack.back().PopupMaxX + 0.5f) {
+                        SameLine();
+                    }
+                }
+                else if (ctx->LastItemMaxX + ctx->Style.ItemSpacing.x + markerWidth <= rightBoundaryX) {
+                    SameLine();
+                }
+            }
+        }
+
+        TextColored(ctx->Style.Colors[GuiCol_TextDisabled], effectiveMarker);
+
+        if (pushedFont) {
+            PopFont();
+        }
+
+        if (IsItemHovered(ShadowHoveredFlags_DelayNone)) {
+            BeginTooltip();
+            PushTextWrapPos(textWrap);
+            TextWrapped({ 1.0f, 1.0f, 1.0f, 1.0f }, desc);
+            PopTextWrapPos();
+            EndTooltip();
+        }
+    }
+
+    inline void HelpMarker(std::string_view desc, std::string_view text, float textWrap, ShadowFont font, float fontScale = 1.0f, bool noWrap = false) {
+        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    }
+
+    inline void HelpMarker(std::string_view desc, std::string_view text, ShadowFont font, float fontScale = 1.0f, float textWrap = 200.f, bool noWrap = false) {
+        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    }
+
+    inline void HelpMarker(std::string_view desc, float textWrap, std::string_view text = "(?)", bool noWrap = false, ShadowFont font = {}, float fontScale = 1.0f) {
+        HelpMarker(desc, text, textWrap, noWrap, font, fontScale);
+    }
+
+    // 按钮与图像
+    inline bool Button(std::string_view name, Vec2 size_arg = { 0.f, 0.f }) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx || !ctx->InActiveTab) return false;
 
         std::string_view display; size_t id; ParseLabel(name, display, id);
         ctx->WidgetCount++;
-        PushID(name);
 
         float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
         bool disabled = IsDisabled();
-        bool noText = (flags & ShadowComboFlags_NoText) != 0;
-        bool noRightAlign = (flags & ShadowComboFlags_NoRightAlign) != 0;
-        bool fitText = (flags & ShadowComboFlags_FitText) != 0;
-
         Vec2 pos = ctx->Cursor;
 
-        float textWidth = 0.f;
-        if (!noText && noRightAlign) {
-            textWidth = MeasureTextSize(display).x;
-        }
+        Vec2 size = { size_arg.x > 0.f ? size_arg.x : (MeasureTextSize(display).x + ctx->Style.FramePadding.x * 2.f), itemHeight };
 
-        float controlOffsetX = GetControlOffsetX();
-        float rightMargin = GetRightMargin();
-
-        float triSize = itemHeight * ctx->Style.ComboArrowSizeRatio;
-        std::string_view currentTextView = (*current_item >= 0 && *current_item < static_cast<int>(items.size())) ? std::string_view(items[*current_item]) : std::string_view("Unknown");
-
-        float boxWidth;
-        if (size_arg.x > 0.f) {
-            boxWidth = size_arg.x;
-        }
-        else {
-            if (fitText) {
-                boxWidth = ctx->Style.FramePadding.x + MeasureTextSize(currentTextView).x + ctx->Style.FramePadding.x + triSize + ctx->Style.FramePadding.x;
-            }
-            else {
-                if (noRightAlign) {
-                    float startX = ctx->Cursor.x + (noText ? 0.f : textWidth + ctx->Style.LabelSpacing);
-                    boxWidth = std::max(ctx->Style.ComboMinWidthNoRightAlign, ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - startX);
-                }
-                else {
-                    boxWidth = std::max(ctx->Style.ComboMinWidth, ctx->WindowSize.x - controlOffsetX - rightMargin);
-                }
-            }
-        }
-
-        Vec2 boxPos;
-        if (noRightAlign) {
-            boxPos = { pos.x + (noText ? 0.f : textWidth + ctx->Style.LabelSpacing), pos.y };
-        }
-        else {
-            if (fitText) {
-                boxPos = { ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - boxWidth, pos.y };
-            }
-            else {
-                boxPos = { ctx->WindowPos.x + controlOffsetX, pos.y };
-            }
-        }
-
-        Vec2 boxSize = { boxWidth, itemHeight };
-        Vec2 min = { std::min(pos.x, boxPos.x), pos.y };
-        Vec2 max = { boxPos.x + boxSize.x, pos.y + itemHeight };
+        Vec2 min = pos;
+        Vec2 max = { pos.x + size.x, pos.y + size.y };
 
         ItemSize(min, max);
         if (!ItemAdd(min, max, id, disabled)) {
-            bool toggled = IsPopupOpen("##ComboPopup") ? RenderComboPopup(current_item, items, boxWidth) : false;
-            PopID();
-            return toggled;
+            return false;
         }
 
-        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+        bool hovered = !disabled && IsMouseHovering(pos, size);
+        bool clicked = hovered && ctx->MouseClicked;
 
-        if (!noText) {
-            GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, textColor, display);
-        }
-
-        bool hovered = !disabled && IsMouseHovering(boxPos, boxSize);
         if (hovered && ctx->MouseDown) {
             ctx->ActiveId = id;
         }
-        bool toggled = false;
-
-        if (hovered && ctx->MouseClicked) {
+        if (clicked) {
             ctx->IsDragging = false;
-
-            if (IsPopupOpen("##ComboPopup")) {
-                CloseCurrentPopup();
-            }
-            else {
-                OpenPopup("##ComboPopup");
-                SetNextWindowPos({ boxPos.x, boxPos.y + boxSize.y });
-                SetNextWindowSize({ boxWidth, items.size() * ctx->ItemHeight });
-            }
-            ctx->MouseClicked = false;
-            toggled = true;
         }
 
-        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg));
-        GetWindowDrawList()->AddRectFilled(boxPos, boxSize, bgColor, ctx->Style.FrameRounding);
-        GetWindowDrawList()->AddText({ boxPos.x + ctx->Style.FramePadding.x, boxPos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, textColor, currentTextView);
+        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_ButtonHovered) : GetColor(GuiCol_Button));
+        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
 
-        Vec2 triPos = { boxPos.x + boxSize.x - ctx->Style.FramePadding.x - triSize, boxPos.y + boxSize.y / 2.f - triSize / 2.f };
-        if (IsRectVisible(triPos, { triSize, triSize })) {
-            Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-            Vec2 p1 = { triPos.x, triPos.y + triSize * 0.25f };
-            Vec2 p2 = { triPos.x + triSize, triPos.y + triSize * 0.25f };
-            Vec2 p3 = { triPos.x + triSize * 0.5f, triPos.y + triSize * 0.75f };
-            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
-        }
+        GetWindowDrawList()->AddRectFilled(pos, size, bgColor, ctx->Style.FrameRounding);
+        GetWindowDrawList()->AddText({ pos.x + ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y + (size.y - ctx->ItemHeight) * 0.5f }, textColor, display);
 
-        if (RenderComboPopup(current_item, items, boxWidth)) {
-            toggled = true;
-        }
-
-        PopID();
-        return toggled;
+        return clicked;
     }
 
+    inline void Image(ShadowTexture texture, Vec2 size, Color color = { 1.f, 1.f, 1.f, 1.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return;
+
+        ctx->WidgetCount++;
+
+        bool disabled = IsDisabled();
+        Vec2 pos = ctx->Cursor;
+        Vec2 min = pos;
+        Vec2 max = { pos.x + size.x, pos.y + size.y };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, ++ctx->WidgetCount, disabled)) {
+            return;
+        }
+
+        Color drawColor = GetColor(color);
+
+        GetWindowDrawList()->AddTexture(pos, size, drawColor, texture);
+    }
+
+    inline bool ImageButton(std::string_view name, ShadowTexture texture, Vec2 size) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return false;
+
+        std::string_view display; size_t id; ParseLabel(name, display, id);
+        ctx->WidgetCount++;
+
+        Vec2 btnSize = { size.x > 0.f ? size.x : ctx->ItemHeight, size.y > 0.f ? size.y : ctx->ItemHeight };
+        bool disabled = IsDisabled();
+        Vec2 pos = ctx->Cursor;
+        Vec2 min = pos;
+        Vec2 max = { pos.x + btnSize.x, pos.y + btnSize.y };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, id, disabled)) {
+            return false;
+        }
+
+        bool hovered = !disabled && IsMouseHovering(pos, btnSize);
+        bool clicked = hovered && ctx->MouseClicked;
+
+        if (hovered && ctx->MouseDown) {
+            ctx->ActiveId = id;
+        }
+        if (clicked) {
+            ctx->IsDragging = false;
+        }
+
+        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_ButtonHovered) : GetColor(GuiCol_Button));
+        Color tintColor = GetColor({ 1.f, 1.f, 1.f, 1.f });
+
+        GetWindowDrawList()->AddRectFilled(pos, btnSize, bgColor, ctx->Style.FrameRounding);
+        GetWindowDrawList()->AddTexture(pos, btnSize, tintColor, texture);
+
+        return clicked;
+    }
+
+    // 选择与开关
     inline bool Checkbox(std::string_view name, bool* value, Vec2 size_arg = { 0.f, 0.f }) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx || !ctx->InActiveTab) return false;
@@ -7887,6 +7415,419 @@ namespace Shadow {
         return Selectable(name, &temp, size_arg);
     }
 
+    // 文本与数值输入
+    inline bool InputTextEx(size_t id, Vec2 pos, Vec2 size, std::string& text, ShadowInputTextFlags flags = 0, bool is_popup = false, std::string_view hint = "") {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        bool disabled = IsDisabled();
+        (void)is_popup;
+        bool hovered = IsMouseHovering(pos, size);
+
+        bool isReadOnly = (flags & ShadowInputTextFlags_ReadOnly) != 0;
+        bool isPassword = (flags & ShadowInputTextFlags_Password) != 0;
+
+        if (ctx->MouseClicked) {
+            if (hovered && !disabled) {
+                ctx->IsDragging = false;
+                ctx->ActiveInputId = id;
+                ctx->ActiveId = id;
+                ctx->InputCursorPos = static_cast<int>(text.size());
+                ctx->InputSelectionStart = -1;
+                ctx->InputSelectionEnd = -1;
+                ctx->MouseClicked = false;
+
+                if (flags & ShadowInputTextFlags_AutoSelectAll) {
+                    ctx->InputSelectionStart = 0;
+                    ctx->InputSelectionEnd = static_cast<int>(text.size());
+                    ctx->InputCursorPos = static_cast<int>(text.size());
+                }
+            }
+            else if (ctx->ActiveInputId == id) {
+                ctx->ActiveInputId = 0;
+            }
+        }
+
+        bool isActive = (ctx->ActiveInputId == id) && !disabled;
+        if (isActive) {
+            ctx->ActiveId = id;
+        }
+        if (!disabled && hovered) {
+            ctx->MouseCursor = ShadowMouseCursor_TextInput;
+        }
+        bool valueChanged = false;
+
+        if (isActive) {
+            ctx->InputCursorPos = Utf8AlignPos(text, ctx->InputCursorPos);
+            if (ctx->InputSelectionStart != -1) {
+                ctx->InputSelectionStart = Utf8AlignPos(text, ctx->InputSelectionStart);
+            }
+            if (ctx->InputSelectionEnd != -1) {
+                ctx->InputSelectionEnd = Utf8AlignPos(text, ctx->InputSelectionEnd);
+            }
+
+            bool ctrlDown = ctx->KeyStates[ShadowKey_LeftCtrl] || ctx->KeyStates[ShadowKey_RightCtrl];
+            bool shiftDown = ctx->KeyStates[ShadowKey_LeftShift] || ctx->KeyStates[ShadowKey_RightShift];
+
+            auto DeleteSelection = [&]() {
+                if (isReadOnly) return false;
+                if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
+                    int s = Utf8AlignPos(text, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd));
+                    int e = Utf8AlignPos(text, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd));
+                    text.erase(s, e - s);
+                    ctx->InputCursorPos = s;
+                    ctx->InputSelectionStart = ctx->InputSelectionEnd = -1;
+                    valueChanged = true;
+                    return true;
+                }
+                return false;
+                };
+
+            if (!isReadOnly) {
+                for (uint32_t cp : ctx->InputChars) {
+                    if (!FilterInputCodepoint(cp, flags)) continue;
+
+                    DeleteSelection();
+                    std::string utf8Char;
+                    AppendCodepointUTF8(utf8Char, cp);
+                    text.insert(ctx->InputCursorPos, utf8Char);
+                    ctx->InputCursorPos += static_cast<int>(utf8Char.size());
+                    valueChanged = true;
+                }
+            }
+
+            if (ctrlDown) {
+                if (ctx->KeyPressed[ShadowKey_A]) {
+                    ctx->InputSelectionStart = 0;
+                    ctx->InputSelectionEnd = static_cast<int>(text.size());
+                    ctx->InputCursorPos = static_cast<int>(text.size());
+                }
+                if (ctx->KeyPressed[ShadowKey_C] || ctx->KeyPressed[ShadowKey_X]) {
+                    if (!isPassword) {
+                        if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
+                            int s = Utf8AlignPos(text, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd));
+                            int e = Utf8AlignPos(text, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd));
+                            SetClipboardText(text.substr(s, e - s));
+                            if (ctx->KeyPressed[ShadowKey_X] && !isReadOnly) DeleteSelection();
+                        }
+                        else if (ctx->KeyPressed[ShadowKey_C]) {
+                            SetClipboardText(text);
+                        }
+                    }
+                }
+                if (ctx->KeyPressed[ShadowKey_V] && !isReadOnly) {
+                    std::string clip = GetClipboardText();
+                    if (!clip.empty()) {
+                        std::string filtered;
+                        size_t clipPos = 0;
+                        while (clipPos < clip.size()) {
+                            size_t nextPos = clipPos;
+                            uint32_t cp = DecodeUTF8Codepoint(clip, clipPos, nextPos);
+                            clipPos = nextPos;
+                            if (!FilterInputCodepoint(cp, flags)) continue;
+                            AppendCodepointUTF8(filtered, cp);
+                        }
+                        if (!filtered.empty()) {
+                            DeleteSelection();
+                            text.insert(ctx->InputCursorPos, filtered);
+                            ctx->InputCursorPos += static_cast<int>(filtered.size());
+                            valueChanged = true;
+                        }
+                    }
+                }
+            }
+            else {
+                if (ctx->KeyPressed[ShadowKey_LeftArrow]) {
+                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
+                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
+                    ctx->InputCursorPos = Utf8PrevCharPos(text, ctx->InputCursorPos);
+                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
+                }
+                if (ctx->KeyPressed[ShadowKey_RightArrow]) {
+                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
+                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
+                    ctx->InputCursorPos = Utf8NextCharPos(text, ctx->InputCursorPos);
+                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
+                }
+                if (ctx->KeyPressed[ShadowKey_Backspace] && !isReadOnly) {
+                    if (!DeleteSelection() && ctx->InputCursorPos > 0) {
+                        int prevPos = Utf8PrevCharPos(text, ctx->InputCursorPos);
+                        text.erase(prevPos, ctx->InputCursorPos - prevPos);
+                        ctx->InputCursorPos = prevPos;
+                        valueChanged = true;
+                    }
+                }
+                if (ctx->KeyPressed[ShadowKey_Delete] && !isReadOnly) {
+                    if (!DeleteSelection() && ctx->InputCursorPos < static_cast<int>(text.size())) {
+                        int nextPos = Utf8NextCharPos(text, ctx->InputCursorPos);
+                        text.erase(ctx->InputCursorPos, nextPos - ctx->InputCursorPos);
+                        valueChanged = true;
+                    }
+                }
+                if (ctx->KeyPressed[ShadowKey_Home]) {
+                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
+                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
+                    ctx->InputCursorPos = 0;
+                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
+                }
+                if (ctx->KeyPressed[ShadowKey_End]) {
+                    if (shiftDown) { if (ctx->InputSelectionStart == -1) ctx->InputSelectionStart = ctx->InputCursorPos; }
+                    else { ctx->InputSelectionStart = ctx->InputSelectionEnd = -1; }
+                    ctx->InputCursorPos = static_cast<int>(text.size());
+                    if (shiftDown) ctx->InputSelectionEnd = ctx->InputCursorPos;
+                }
+                if (ctx->KeyPressed[ShadowKey_Enter] || ctx->KeyPressed[ShadowKey_KeypadEnter] || ctx->KeyPressed[ShadowKey_Escape]) {
+                    if (ctx->KeyPressed[ShadowKey_Escape] && (flags & ShadowInputTextFlags_EscapeClearsAll)) {
+                        if (!text.empty() && !isReadOnly) {
+                            text.clear();
+                            ctx->InputCursorPos = 0;
+                            ctx->InputSelectionStart = -1;
+                            ctx->InputSelectionEnd = -1;
+                            valueChanged = true;
+                        }
+                        else {
+                            ctx->ActiveInputId = 0;
+                        }
+                    }
+                    else {
+                        ctx->ActiveInputId = 0;
+                    }
+                }
+            }
+
+            isActive = (ctx->ActiveInputId == id) && !disabled;
+        }
+
+        if (!IsRectVisible(pos, size)) {
+            return valueChanged;
+        }
+
+        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (isActive ? GetColor(GuiCol_FrameBgHovered) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg)));
+        GetWindowDrawList()->AddRectFilled(pos, size, bgColor, ctx->Style.FrameRounding);
+
+        PushClipRect(pos, { pos.x + size.x, pos.y + size.y });
+
+        float visClipMinX = ctx->ClippingEnabled ? ctx->ClipMin.x : pos.x;
+        float visClipMaxX = ctx->ClippingEnabled ? ctx->ClipMax.x : (pos.x + size.x);
+        if (visClipMinX >= visClipMaxX || (ctx->ClippingEnabled && ctx->ClipMin.y >= ctx->ClipMax.y)) {
+            PopClipRect();
+            return valueChanged;
+        }
+
+        float maxTextWidth = std::max(0.f, size.x - ctx->Style.FramePadding.x * 2.f);
+        float textXBase = pos.x + ctx->Style.FramePadding.x;
+        float textY = pos.y + ctx->Style.FramePadding.y;
+
+        if (text.empty()) {
+            if (!isActive && !hint.empty()) {
+                Color hintColor = GetColor(GuiCol_TextDisabled);
+                GetWindowDrawList()->AddText({ textXBase, textY }, hintColor, hint);
+            }
+            if (isActive) {
+                if (!isReadOnly) {
+                    ctx->ImeDataPending.WantVisible = true;
+                    ctx->ImeDataPending.InputPos = { textXBase, textY };
+                    ctx->ImeDataPending.InputLineHeight = size.y;
+                }
+                uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
+                if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
+                    Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                    GetWindowDrawList()->AddRectFilled({ textXBase, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+                }
+            }
+            PopClipRect();
+            return valueChanged;
+        }
+
+        auto MeasureSliceFn = [](std::string_view s) -> Vec2 {
+            return MeasureTextSize(s);
+            };
+
+        if (isPassword) {
+            float singleStarW = MeasureTextSize("*").x;
+            float starWStep = (singleStarW > 0.0f) ? singleStarW : INPUT_TEXT_MIN_CHAR_WIDTH_FALLBACK;
+            size_t maxBoxStars = static_cast<size_t>(std::ceil(size.x / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
+
+            if (!isActive) {
+                size_t drawCount = Utf8CountCodepointsUpTo(text, text.size(), maxBoxStars);
+                if (drawCount > 0 && textXBase < visClipMaxX) {
+                    std::string stars(drawCount, '*');
+                    Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                    GetWindowDrawList()->AddText({ textXBase, textY }, textColor, stars);
+                }
+                PopClipRect();
+                return valueChanged;
+            }
+
+            size_t cursorByte = static_cast<size_t>(Utf8AlignPos(text, ctx->InputCursorPos));
+            size_t cursorChars = static_cast<size_t>(Utf8CountCodepoints(text, cursorByte));
+
+            float needLeftWidth = std::max(maxTextWidth, (textXBase + maxTextWidth) - visClipMinX);
+            size_t maxLeftStars = static_cast<size_t>(std::ceil(needLeftWidth / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS;
+            size_t leftCount = std::min(cursorChars, maxLeftStars);
+            std::string leftStars(leftCount, '*');
+
+            float curWOrLeftW = 0.0f;
+            size_t visStartOffsetInLeft = FindUtf8SuffixStartByWidth(leftStars, leftStars.size(), needLeftWidth, curWOrLeftW, MeasureSliceFn);
+
+            size_t visStartChar = cursorChars - (leftCount - visStartOffsetInLeft);
+            float cursorScreenX = textXBase + maxTextWidth;
+            float visStartX = 0.0f;
+
+            if (visStartChar == 0 && curWOrLeftW <= maxTextWidth) {
+                cursorScreenX = textXBase + curWOrLeftW;
+                visStartX = textXBase;
+            }
+            else {
+                visStartX = cursorScreenX - curWOrLeftW;
+            }
+
+            size_t maxRightStars = (cursorScreenX < visClipMaxX)
+                ? (static_cast<size_t>(std::ceil((visClipMaxX - cursorScreenX) / starWStep)) + INPUT_TEXT_PASSWORD_EXTRA_CHARS)
+                : 0;
+            size_t remainingBytes = text.size() - cursorByte;
+            size_t afterCountCheck = (maxRightStars > 0 && remainingBytes > 0)
+                ? Utf8CountCodepointsUpTo(std::string_view(text).substr(cursorByte), remainingBytes, maxRightStars + 1)
+                : 0;
+            bool reachedTextEnd = (cursorByte == text.size()) || (maxRightStars > 0 && afterCountCheck <= maxRightStars);
+            size_t afterCount = std::min(afterCountCheck, maxRightStars);
+            size_t visEndChar = cursorChars + afterCount;
+
+            std::string visStars(visEndChar - visStartChar, '*');
+            if (!visStars.empty() && visStartX < visClipMaxX) {
+                size_t origSize = visStars.size();
+                size_t visEndInStars = FindUtf8PrefixEndByWidth(visStars, 0, visClipMaxX - visStartX, MeasureSliceFn);
+                if (visEndInStars < origSize) {
+                    reachedTextEnd = false;
+                }
+                visEndChar = visStartChar + visEndInStars;
+                visStars.resize(visEndInStars);
+            }
+
+            if (!isReadOnly) {
+                ctx->ImeDataPending.WantVisible = true;
+                ctx->ImeDataPending.InputPos = { cursorScreenX, textY };
+                ctx->ImeDataPending.InputLineHeight = size.y;
+            }
+
+            if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
+                size_t selMinByte = static_cast<size_t>(Utf8AlignPos(text, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
+                size_t selMaxByte = static_cast<size_t>(Utf8AlignPos(text, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
+                size_t selMinChar = static_cast<size_t>(Utf8CountCodepoints(text, selMinByte));
+                size_t selMaxChar = selMinChar + static_cast<size_t>(Utf8CountCodepoints(std::string_view(text).substr(selMinByte, selMaxByte - selMinByte), selMaxByte - selMinByte));
+
+                if (selMaxChar > visStartChar && selMinChar < visEndChar) {
+                    float selStartX = visStartX;
+                    if (selMinChar > visStartChar) {
+                        selStartX = visStartX + MeasureTextSize(std::string_view(visStars).substr(0, selMinChar - visStartChar)).x;
+                    }
+                    float selEndX = visClipMaxX;
+                    if (selMaxChar < visEndChar) {
+                        selEndX = visStartX + MeasureTextSize(std::string_view(visStars).substr(0, selMaxChar - visStartChar)).x;
+                    }
+                    else if (reachedTextEnd && selMaxChar == visEndChar) {
+                        selEndX = visStartX + MeasureTextSize(visStars).x;
+                    }
+                    if (selEndX > selStartX) {
+                        GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + ctx->Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
+                    }
+                }
+            }
+
+            if (!visStars.empty()) {
+                Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddText({ visStartX, textY }, textColor, visStars);
+            }
+
+            uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
+            if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
+                Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddRectFilled({ cursorScreenX, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+            }
+
+            PopClipRect();
+            return valueChanged;
+        }
+
+        std::string_view sv(text);
+        size_t visStartByte = 0;
+        size_t visEndByte = 0;
+        float visStartX = textXBase;
+        float cursorScreenX = textXBase;
+
+        if (!isActive) {
+            visStartByte = 0;
+            visStartX = textXBase;
+            visEndByte = (visStartX < visClipMaxX) ? FindUtf8PrefixEndByWidth(sv, 0, visClipMaxX - visStartX, MeasureSliceFn) : 0;
+        }
+        else {
+            size_t cursorByte = static_cast<size_t>(Utf8AlignPos(sv, ctx->InputCursorPos));
+            float needLeftWidth = std::max(maxTextWidth, (textXBase + maxTextWidth) - visClipMinX);
+            float curWOrLeftW = 0.0f;
+            visStartByte = FindUtf8SuffixStartByWidth(sv, cursorByte, needLeftWidth, curWOrLeftW, MeasureSliceFn);
+
+            if (visStartByte == 0 && curWOrLeftW <= maxTextWidth) {
+                cursorScreenX = textXBase + curWOrLeftW;
+                visStartX = textXBase;
+            }
+            else {
+                cursorScreenX = textXBase + maxTextWidth;
+                visStartX = cursorScreenX - curWOrLeftW;
+            }
+
+            if (cursorScreenX < visClipMaxX) {
+                visEndByte = FindUtf8PrefixEndByWidth(sv, cursorByte, visClipMaxX - cursorScreenX, MeasureSliceFn);
+            }
+            else {
+                visEndByte = cursorByte;
+            }
+
+            if (!isReadOnly) {
+                ctx->ImeDataPending.WantVisible = true;
+                ctx->ImeDataPending.InputPos = { cursorScreenX, textY };
+                ctx->ImeDataPending.InputLineHeight = size.y;
+            }
+
+            if (ctx->InputSelectionStart != -1 && ctx->InputSelectionEnd != -1 && ctx->InputSelectionStart != ctx->InputSelectionEnd) {
+                size_t selMinByte = static_cast<size_t>(Utf8AlignPos(sv, std::min(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
+                size_t selMaxByte = static_cast<size_t>(Utf8AlignPos(sv, std::max(ctx->InputSelectionStart, ctx->InputSelectionEnd)));
+                if (selMaxByte > visStartByte && selMinByte < visEndByte) {
+                    float selStartX = visStartX;
+                    if (selMinByte > visStartByte) {
+                        selStartX = visStartX + MeasureTextSize(sv.substr(visStartByte, selMinByte - visStartByte)).x;
+                    }
+                    float selEndX = visClipMaxX;
+                    if (selMaxByte < visEndByte) {
+                        selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, selMaxByte - visStartByte)).x;
+                    }
+                    else if (visEndByte == sv.size()) {
+                        selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, visEndByte - visStartByte)).x;
+                    }
+                    if (selEndX > selStartX) {
+                        GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + ctx->Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
+                    }
+                }
+            }
+        }
+
+        if (visEndByte > visStartByte) {
+            Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+            GetWindowDrawList()->AddText({ visStartX, textY }, textColor, sv.substr(visStartByte, visEndByte - visStartByte));
+        }
+
+        if (isActive) {
+            uint64_t currentMS = static_cast<uint64_t>(ctx->RealTimeSeconds * 1000.0);
+
+            if ((currentMS / ctx->Style.InputTextCursorBlinkIntervalMS) % 2 == 0) {
+                Color cursorColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddRectFilled({ cursorScreenX, textY }, { ctx->Style.InputTextCursorWidth, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, cursorColor);
+            }
+        }
+        PopClipRect();
+
+        return valueChanged;
+    }
+
     inline bool InputTextWithHint(std::string_view name, std::string_view hint, std::string& text, ShadowInputTextFlags flags = 0, Vec2 size_arg = { 0.f, 0.f }) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx || !ctx->InActiveTab) return false;
@@ -8021,104 +7962,7 @@ namespace Shadow {
         return valueChanged;
     }
 
-    inline bool Button(std::string_view name, Vec2 size_arg = { 0.f, 0.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return false;
-
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-        ctx->WidgetCount++;
-
-        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
-        bool disabled = IsDisabled();
-        Vec2 pos = ctx->Cursor;
-
-        Vec2 size = { size_arg.x > 0.f ? size_arg.x : (MeasureTextSize(display).x + ctx->Style.FramePadding.x * 2.f), itemHeight };
-
-        Vec2 min = pos;
-        Vec2 max = { pos.x + size.x, pos.y + size.y };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, id, disabled)) {
-            return false;
-        }
-
-        bool hovered = !disabled && IsMouseHovering(pos, size);
-        bool clicked = hovered && ctx->MouseClicked;
-
-        if (hovered && ctx->MouseDown) {
-            ctx->ActiveId = id;
-        }
-        if (clicked) {
-            ctx->IsDragging = false;
-        }
-
-        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_ButtonHovered) : GetColor(GuiCol_Button));
-        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
-
-        GetWindowDrawList()->AddRectFilled(pos, size, bgColor, ctx->Style.FrameRounding);
-        GetWindowDrawList()->AddText({ pos.x + ctx->Style.FramePadding.x, pos.y + ctx->Style.FramePadding.y + (size.y - ctx->ItemHeight) * 0.5f }, textColor, display);
-
-        return clicked;
-    }
-
-    inline void Image(ShadowTexture texture, Vec2 size, Color color = { 1.f, 1.f, 1.f, 1.f }) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return;
-
-        ctx->WidgetCount++;
-
-        bool disabled = IsDisabled();
-        Vec2 pos = ctx->Cursor;
-        Vec2 min = pos;
-        Vec2 max = { pos.x + size.x, pos.y + size.y };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, ++ctx->WidgetCount, disabled)) {
-            return;
-        }
-
-        Color drawColor = GetColor(color);
-
-        GetWindowDrawList()->AddTexture(pos, size, drawColor, texture);
-    }
-
-    inline bool ImageButton(std::string_view name, ShadowTexture texture, Vec2 size) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx || !ctx->InActiveTab) return false;
-
-        std::string_view display; size_t id; ParseLabel(name, display, id);
-        ctx->WidgetCount++;
-
-        Vec2 btnSize = { size.x > 0.f ? size.x : ctx->ItemHeight, size.y > 0.f ? size.y : ctx->ItemHeight };
-        bool disabled = IsDisabled();
-        Vec2 pos = ctx->Cursor;
-        Vec2 min = pos;
-        Vec2 max = { pos.x + btnSize.x, pos.y + btnSize.y };
-
-        ItemSize(min, max);
-        if (!ItemAdd(min, max, id, disabled)) {
-            return false;
-        }
-
-        bool hovered = !disabled && IsMouseHovering(pos, btnSize);
-        bool clicked = hovered && ctx->MouseClicked;
-
-        if (hovered && ctx->MouseDown) {
-            ctx->ActiveId = id;
-        }
-        if (clicked) {
-            ctx->IsDragging = false;
-        }
-
-        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_ButtonHovered) : GetColor(GuiCol_Button));
-        Color tintColor = GetColor({ 1.f, 1.f, 1.f, 1.f });
-
-        GetWindowDrawList()->AddRectFilled(pos, btnSize, bgColor, ctx->Style.FrameRounding);
-        GetWindowDrawList()->AddTexture(pos, btnSize, tintColor, texture);
-
-        return clicked;
-    }
-
+    // 滑块
     inline void Slider(std::string_view name, float* value, float min_val, float max_val, float step = 0.f, ShadowSliderFlags flags = ShadowSliderFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx || !ctx->InActiveTab) return;
@@ -8272,6 +8116,196 @@ namespace Shadow {
         }
 
         PopID();
+    }
+
+    // 下拉框
+    inline bool RenderComboPopup(int* current_item, const std::vector<std::string>& items, float boxWidth) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return false;
+
+        bool toggled = false;
+        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
+
+        if (BeginPopup("##ComboPopup", ShadowWindowFlags_NoMove)) {
+            float popupWidth = boxWidth > 0.f ? boxWidth : ctx->WindowSize.x;
+            for (size_t i = 0; i < items.size(); ++i) {
+                Vec2 itemPos = ctx->Cursor;
+                bool itemHovered = IsMouseHovering(itemPos, { popupWidth, ctx->ItemHeight });
+                bool isCurrentItem = (*current_item == static_cast<int>(i));
+
+                if (itemHovered) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { popupWidth, ctx->ItemHeight }, GetColor(GuiCol_FrameBgHovered), ctx->Style.FrameRounding);
+                    if (ctx->MouseClicked) {
+                        *current_item = static_cast<int>(i);
+                        CloseCurrentPopup();
+                        ctx->MouseClicked = false;
+                        toggled = true;
+                    }
+                }
+                else if (isCurrentItem) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { popupWidth, ctx->ItemHeight }, GetColor(GuiCol_DropdownActive), ctx->Style.FrameRounding);
+                }
+
+                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddText({ itemPos.x + ctx->Style.FramePadding.x, itemPos.y + ctx->Style.FramePadding.y }, textCol, items[i]);
+
+                SetCursorPosY(GetCursorPosY() + ctx->ItemHeight);
+            }
+            ctx->LastItemMaxX = ctx->Cursor.x + popupWidth;
+            ctx->PopupStack.back().PopupMaxX = ctx->Cursor.x + popupWidth;
+        }
+        EndPopup();
+        PopStyleVar();
+        return toggled;
+    }
+
+    inline bool Combo(std::string_view name, int* current_item, const std::vector<std::string>& items, ShadowComboFlags flags = ShadowComboFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab) return false;
+
+        std::string_view display; size_t id; ParseLabel(name, display, id);
+        ctx->WidgetCount++;
+        PushID(name);
+
+        float itemHeight = size_arg.y > 0.f ? size_arg.y : ctx->ItemHeight;
+        bool disabled = IsDisabled();
+        bool noText = (flags & ShadowComboFlags_NoText) != 0;
+        bool noRightAlign = (flags & ShadowComboFlags_NoRightAlign) != 0;
+        bool fitText = (flags & ShadowComboFlags_FitText) != 0;
+
+        Vec2 pos = ctx->Cursor;
+
+        float textWidth = 0.f;
+        if (!noText && noRightAlign) {
+            textWidth = MeasureTextSize(display).x;
+        }
+
+        float controlOffsetX = GetControlOffsetX();
+        float rightMargin = GetRightMargin();
+
+        float triSize = itemHeight * ctx->Style.ComboArrowSizeRatio;
+        std::string_view currentTextView = (*current_item >= 0 && *current_item < static_cast<int>(items.size())) ? std::string_view(items[*current_item]) : std::string_view("Unknown");
+
+        float boxWidth;
+        if (size_arg.x > 0.f) {
+            boxWidth = size_arg.x;
+        }
+        else {
+            if (fitText) {
+                boxWidth = ctx->Style.FramePadding.x + MeasureTextSize(currentTextView).x + ctx->Style.FramePadding.x + triSize + ctx->Style.FramePadding.x;
+            }
+            else {
+                if (noRightAlign) {
+                    float startX = ctx->Cursor.x + (noText ? 0.f : textWidth + ctx->Style.LabelSpacing);
+                    boxWidth = std::max(ctx->Style.ComboMinWidthNoRightAlign, ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - startX);
+                }
+                else {
+                    boxWidth = std::max(ctx->Style.ComboMinWidth, ctx->WindowSize.x - controlOffsetX - rightMargin);
+                }
+            }
+        }
+
+        Vec2 boxPos;
+        if (noRightAlign) {
+            boxPos = { pos.x + (noText ? 0.f : textWidth + ctx->Style.LabelSpacing), pos.y };
+        }
+        else {
+            if (fitText) {
+                boxPos = { ctx->WindowPos.x + ctx->WindowSize.x - rightMargin - boxWidth, pos.y };
+            }
+            else {
+                boxPos = { ctx->WindowPos.x + controlOffsetX, pos.y };
+            }
+        }
+
+        Vec2 boxSize = { boxWidth, itemHeight };
+        Vec2 min = { std::min(pos.x, boxPos.x), pos.y };
+        Vec2 max = { boxPos.x + boxSize.x, pos.y + itemHeight };
+
+        ItemSize(min, max);
+        if (!ItemAdd(min, max, id, disabled)) {
+            bool toggled = IsPopupOpen("##ComboPopup") ? RenderComboPopup(current_item, items, boxWidth) : false;
+            PopID();
+            return toggled;
+        }
+
+        Color textColor = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+
+        if (!noText) {
+            GetWindowDrawList()->AddText({ pos.x, pos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, textColor, display);
+        }
+
+        bool hovered = !disabled && IsMouseHovering(boxPos, boxSize);
+        if (hovered && ctx->MouseDown) {
+            ctx->ActiveId = id;
+        }
+        bool toggled = false;
+
+        if (hovered && ctx->MouseClicked) {
+            ctx->IsDragging = false;
+
+            if (IsPopupOpen("##ComboPopup")) {
+                CloseCurrentPopup();
+            }
+            else {
+                OpenPopup("##ComboPopup");
+                SetNextWindowPos({ boxPos.x, boxPos.y + boxSize.y });
+                SetNextWindowSize({ boxWidth, items.size() * ctx->ItemHeight });
+            }
+            ctx->MouseClicked = false;
+            toggled = true;
+        }
+
+        Color bgColor = disabled ? GetColor(GuiCol_ControlDisabled) : (hovered ? GetColor(GuiCol_FrameBgHovered) : GetColor(GuiCol_FrameBg));
+        GetWindowDrawList()->AddRectFilled(boxPos, boxSize, bgColor, ctx->Style.FrameRounding);
+        GetWindowDrawList()->AddText({ boxPos.x + ctx->Style.FramePadding.x, boxPos.y + ctx->Style.FramePadding.y + (itemHeight - ctx->ItemHeight) * 0.5f }, textColor, currentTextView);
+
+        Vec2 triPos = { boxPos.x + boxSize.x - ctx->Style.FramePadding.x - triSize, boxPos.y + boxSize.y / 2.f - triSize / 2.f };
+        if (IsRectVisible(triPos, { triSize, triSize })) {
+            Color triCol = disabled ? GetColor(GuiCol_TextDisabled) : GetColor(GuiCol_Text);
+            Vec2 p1 = { triPos.x, triPos.y + triSize * 0.25f };
+            Vec2 p2 = { triPos.x + triSize, triPos.y + triSize * 0.25f };
+            Vec2 p3 = { triPos.x + triSize * 0.5f, triPos.y + triSize * 0.75f };
+            GetWindowDrawList()->AddTriangleFilled(p1, p2, p3, triCol);
+        }
+
+        if (RenderComboPopup(current_item, items, boxWidth)) {
+            toggled = true;
+        }
+
+        PopID();
+        return toggled;
+    }
+
+    // 颜色选择器
+    inline void ApplyHexInput(size_t hexId) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        auto it = ctx->InputBuffers.find(hexId);
+        if (it == ctx->InputBuffers.end()) return;
+        const std::string& hex = it->second;
+
+        if (hex.size() < 6) return;
+
+        uint8_t rgba[4] = { 0, 0, 0, 255 };
+        size_t count = std::min(hex.size() / 2, size_t(4));
+        for (size_t i = 0; i < count; ++i) {
+            uint8_t val = 0;
+            auto [ptr, ec] = std::from_chars(hex.data() + i * 2, hex.data() + i * 2 + 2, val, 16);
+            if (ec != std::errc() || ptr != hex.data() + i * 2 + 2) {
+                return;
+            }
+            rgba[i] = val;
+        }
+
+        *ctx->ColorPickerR = rgba[0] / 255.f;
+        *ctx->ColorPickerG = rgba[1] / 255.f;
+        *ctx->ColorPickerB = rgba[2] / 255.f;
+        if (ctx->ColorPickerA) *ctx->ColorPickerA = rgba[3] / 255.f;
+
+        RGBtoHSV(*ctx->ColorPickerR, *ctx->ColorPickerG, *ctx->ColorPickerB,
+            ctx->ColorPickerH, ctx->ColorPickerS, ctx->ColorPickerV);
     }
 
     inline void RenderColorPickerPopup(float* r, float* g, float* b, float* a) {
@@ -8578,10 +8612,49 @@ namespace Shadow {
         }
     }
 
+    // 热键绑定
+    inline void RenderHotkeyModePopup(HotkeyMode* hotkey_mode) {
+        GuiContext* ctx = GetCurrentContext();
+        if (!ctx) return;
+
+        static constexpr std::array<std::string_view, 5> modeStrs = { "None", "Hold On", "Toggle On", "Hold Off", "Always On" };
+        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
+
+        // 限制其拖拽
+        if (BeginPopup("##HotkeyModePopup", ShadowWindowFlags_NoMove)) {
+            for (size_t i = 0; i < modeStrs.size(); ++i) {
+                Vec2 itemPos = ctx->Cursor;
+                bool itemHovered = IsMouseHovering(itemPos, { ctx->Style.HotkeyModePopupWidth, ctx->ItemHeight });
+                bool isCurrentItem = (*hotkey_mode == static_cast<HotkeyMode>(i));
+
+                if (itemHovered) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { ctx->Style.HotkeyModePopupWidth, ctx->ItemHeight }, GetColor(GuiCol_FrameBgHovered), ctx->Style.FrameRounding);
+                    if (ctx->MouseClicked) {
+                        *hotkey_mode = static_cast<HotkeyMode>(i);
+                        CloseCurrentPopup();
+                        ctx->MouseClicked = false;
+                    }
+                }
+                else if (isCurrentItem) {
+                    GetWindowDrawList()->AddRectFilled(itemPos, { ctx->Style.HotkeyModePopupWidth, ctx->ItemHeight }, GetColor(GuiCol_DropdownActive), ctx->Style.FrameRounding);
+                }
+
+                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
+                GetWindowDrawList()->AddText({ itemPos.x + ctx->Style.FramePadding.x, itemPos.y + ctx->Style.FramePadding.y }, textCol, modeStrs[i]);
+
+                SetCursorPosY(GetCursorPosY() + ctx->ItemHeight);
+            }
+            ctx->LastItemMaxX = ctx->Cursor.x + ctx->Style.HotkeyModePopupWidth;
+            ctx->PopupStack.back().PopupMaxX = ctx->Cursor.x + ctx->Style.HotkeyModePopupWidth;
+        }
+        EndPopup();
+        PopStyleVar();
+    }
+
     inline bool HotKey(std::string_view name, int* hotkey, ShadowHotkeyFlags flags = ShadowHotkeyFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return false;
-        
+
         RegisterHotkey(hotkey, nullptr, nullptr);
 
         if (!ctx->InActiveTab) return false;
@@ -8644,48 +8717,10 @@ namespace Shadow {
         return (*hotkey > ShadowKey_None && *hotkey < ShadowKey_COUNT) && ctx->KeyStates[*hotkey];
     }
 
-    inline void RenderHotkeyModePopup(HotkeyMode* hotkey_mode) {
-        GuiContext* ctx = GetCurrentContext();
-        if (!ctx) return;
-        
-        static constexpr std::array<std::string_view, 5> modeStrs = { "None", "Hold On", "Toggle On", "Hold Off", "Always On" };
-        PushStyleVar(GuiStyleVar_WindowPadding, { 0.f, 0.f });
-
-        // 限制其拖拽
-        if (BeginPopup("##HotkeyModePopup", ShadowWindowFlags_NoMove)) {
-            for (size_t i = 0; i < modeStrs.size(); ++i) {
-                Vec2 itemPos = ctx->Cursor;
-                bool itemHovered = IsMouseHovering(itemPos, { ctx->Style.HotkeyModePopupWidth, ctx->ItemHeight });
-                bool isCurrentItem = (*hotkey_mode == static_cast<HotkeyMode>(i));
-
-                if (itemHovered) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { ctx->Style.HotkeyModePopupWidth, ctx->ItemHeight }, GetColor(GuiCol_FrameBgHovered), ctx->Style.FrameRounding);
-                    if (ctx->MouseClicked) {
-                        *hotkey_mode = static_cast<HotkeyMode>(i);
-                        CloseCurrentPopup();
-                        ctx->MouseClicked = false;
-                    }
-                }
-                else if (isCurrentItem) {
-                    GetWindowDrawList()->AddRectFilled(itemPos, { ctx->Style.HotkeyModePopupWidth, ctx->ItemHeight }, GetColor(GuiCol_DropdownActive), ctx->Style.FrameRounding);
-                }
-
-                Color textCol = isCurrentItem ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_Text);
-                GetWindowDrawList()->AddText({ itemPos.x + ctx->Style.FramePadding.x, itemPos.y + ctx->Style.FramePadding.y }, textCol, modeStrs[i]);
-
-                SetCursorPosY(GetCursorPosY() + ctx->ItemHeight);
-            }
-            ctx->LastItemMaxX = ctx->Cursor.x + ctx->Style.HotkeyModePopupWidth;
-            ctx->PopupStack.back().PopupMaxX = ctx->Cursor.x + ctx->Style.HotkeyModePopupWidth;
-        }
-        EndPopup();
-        PopStyleVar();
-    }
-
     inline void HotKey(std::string_view name, int* hotkey, bool* is_active, HotkeyMode* hotkey_mode, ShadowHotkeyFlags flags = ShadowHotkeyFlags_None, Vec2 size_arg = { 0.f, 0.f }) {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return;
-        
+
         RegisterHotkey(hotkey, hotkey_mode, is_active);
 
         if (!ctx->InActiveTab) return;
