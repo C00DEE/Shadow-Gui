@@ -5902,11 +5902,17 @@ namespace Shadow_Test {
 
         Shadow::Vec2 tabOrigin{}, bodyPos{};
         float contentStartY = 0.f;
+        float effPadX = 0.f, effPadY = 0.f;
+
         auto drawRounded = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos(winPos, Shadow::ShadowCond_Always);
             Shadow::SetNextWindowSize(winSize, Shadow::ShadowCond_Always);
             Shadow::Begin("RoundWin", Shadow::ShadowWindowFlags_MenuBar);
+
+            effPadX = Shadow::GetEffectiveWindowPaddingX();
+            effPadY = Shadow::GetEffectiveWindowPaddingY();
+
             if (Shadow::BeginMenuBar()) {
                 Shadow::MenuItem("File");
             }
@@ -5931,8 +5937,8 @@ namespace Shadow_Test {
         drawRounded();
 
         const auto& rWin = sb.Ctx->Windows[rId];
-        SHADOW_TEST_CHECK(r, Shadow::GetEffectiveWindowPaddingX() >= 0.f);
-        SHADOW_TEST_CHECK_NEAR(r, std::max(st.WindowPadding.x, safePad), std::max(st.WindowPadding.x, Shadow::CalcRoundedCornerSafePadding(effRound)), 1e-4f);
+        SHADOW_TEST_CHECK_NEAR(r, effPadX, std::max(st.WindowPadding.x, safePad), 1e-4f);
+        SHADOW_TEST_CHECK_NEAR(r, effPadY, std::max(st.WindowPadding.y, safePad), 1e-4f);
 
         // 检查标题栏与菜单栏扫描线均严格落在圆角内侧，且菜单栏底边线满足圆角缩进
         bool chromeInsideArc = true;
