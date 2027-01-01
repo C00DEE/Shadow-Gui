@@ -1872,7 +1872,7 @@ namespace Shadow {
     }
 
     // 2. 全局上下文、主题与生命周期
-    inline GuiContext* g_CurrentContext = nullptr;
+    inline thread_local GuiContext* g_CurrentContext = nullptr;
 
     inline GuiContext* GetCurrentContext() {
         return g_CurrentContext;
@@ -4731,7 +4731,10 @@ namespace Shadow {
         else if (ctx->InTooltip) errorMsg = "ERROR: BeginTooltip() called without matching EndTooltip()!";
 
         if (!errorMsg.empty()) {
+            const bool prevClipping = ctx->ClippingEnabled;
+            ctx->ClippingEnabled = false;
             GetWindowDrawList()->AddText(ctx->DefaultFont, 1.0f, GetColor(GuiCol_TextShadow), GetColor(GuiCol_TextOutline), { 5.f, 5.f }, GetColor(GuiCol_ErrorText), errorMsg);
+            ctx->ClippingEnabled = prevClipping;
         }
     }
 
@@ -4837,6 +4840,8 @@ namespace Shadow {
 
         ctx->HoveredWindowId = 0;
         ctx->PopupStack.clear();
+        ctx->InPopup = false;
+        ctx->InTooltip = false;
 
         bool popupActive = !ctx->ActivePopups.empty();
         if (!popupActive) {
@@ -4860,6 +4865,16 @@ namespace Shadow {
         ctx->TextOutlineStack.clear();
         ctx->TextPixelSnapStack.clear();
         ctx->GammaStack.clear();
+
+        ctx->ClipStack.clear();
+        ctx->ClippingEnabled = false;
+        ctx->ClipMin = { 0.f, 0.f };
+        ctx->ClipMax = { 0.f, 0.f };
+        ctx->DisabledStack.clear();
+        ctx->TextWrapPosStack.clear();
+        ctx->TreeNodeNoIndentStack.clear();
+        ctx->ListBoxStateStack.clear();
+        ctx->IndentX = 0.f;
 
         while (!ctx->StyleVarStack.empty()) {
             PopStyleVar();
