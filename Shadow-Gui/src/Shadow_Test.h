@@ -4422,7 +4422,8 @@ namespace Shadow_Test {
             Shadow::Combo("DisC", &disSel, items);
             {
                 const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
-                disClick = { mx.x - 10.f, (mn.y + mx.y) * 0.5f };
+                const float triSize = (mx.y - mn.y) * st.ComboArrowSizeRatio;
+                disClick = { mx.x - st.FramePadding.x - triSize * 0.5f, (mn.y + mx.y) * 0.5f };
             }
             Shadow::EndDisabled();
 
