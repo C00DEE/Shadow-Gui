@@ -2232,8 +2232,14 @@ namespace Shadow_Test {
         Shadow::Vec2 trackPos{}, trackSize{};
         Shadow::GetWindowScrollbarTrackRect(win.Pos, win.Size, win.ContentStartY, effRound, trackPos, trackSize);
         const float scrollBeforePage = win.ScrollY;
-        const float pageBottomY = trackPos.y + trackSize.y - std::min(4.f, trackSize.y * 0.05f);
-        sb.ClickAt({ trackPos.x + trackSize.x * 0.5f, pageBottomY });
+        const float thumbHBefore = std::min(trackSize.y, std::max(st.ScrollbarThumbMinSize, (viewHeight / win.ContentHeight) * trackSize.y));
+        const float thumbBottomBefore = trackPos.y + (maxScroll > 0.f ? (scrollBeforePage / maxScroll) * (trackSize.y - thumbHBefore) : 0.f) + thumbHBefore;
+        const float trackCenterX = trackPos.x + trackSize.x * 0.5f;
+        const float u = (win.Pos.x + win.Size.x) - trackCenterX;
+        const float effGrip = Shadow::CalcEffectiveResizeGripSize(st.ResizeGripSize, effRound, win.Size);
+        const float gripTopY = (win.Pos.y + win.Size.y) - std::max(0.f, effGrip - u);
+        const float pageBottomY = (thumbBottomBefore + std::min(trackPos.y + trackSize.y, gripTopY)) * 0.5f;
+        sb.ClickAt({ trackCenterX, pageBottomY });
         drawFrame(false);
         sb.ReleaseAt({ trackPos.x + trackSize.x * 0.5f, pageBottomY });
         SHADOW_TEST_CHECK_NEAR(r, win.ScrollY, std::min(maxScroll, scrollBeforePage + viewHeight), 0.5f);
@@ -2492,12 +2498,12 @@ namespace Shadow_Test {
             if (Shadow::BeginMenuBar()) {
                 if (Shadow::BeginMenu("File")) {
                     Shadow::MenuItem("Toggle", "", &chk);
-                    if (capture || toggleCenter.x == 0.f) {
+                    {
                         const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
                         toggleCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
                     }
                     Shadow::MenuItem("Disabled", "", nullptr, false);
-                    if (capture || disCenter.x == 0.f) {
+                    {
                         const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
                         disCenter = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
                     }
@@ -3639,13 +3645,14 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK_NEAR(r, win.ContentStartY, outerContentStartY, 0.5f);
         SHADOW_TEST_CHECK(r, win.ContentHeight > 600.f);
 
-        // 5. 窗口滚动时：外层固定，内层随内容上移
+        // 5. 窗口滚动时：外层固定，内层随内容上移（保证滚动后内层仍位于外层内容裁剪区内以便步骤 6 点击）
         const float outerBaseY = outerOrigin.y;
         const float innerBaseY = innerOrigin.y;
-        sb.Ctx->Windows[winId].ScrollY = 30.f;
+        const float testScrollY = std::max(1.f, std::min(30.f, innerBaseY - outerContentStartY - 2.f));
+        sb.Ctx->Windows[winId].ScrollY = testScrollY;
         drawFrame();
         SHADOW_TEST_CHECK_NEAR(r, outerOrigin.y, outerBaseY, 0.5f);
-        SHADOW_TEST_CHECK_NEAR(r, innerOrigin.y, innerBaseY - 30.f, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, innerOrigin.y, innerBaseY - testScrollY, 0.5f);
 
         // 6. 切换嵌套 TabBar 的子标签不应重置主窗口 ScrollY
         const float wS0 = sb.Ctx->TabWidthCache[Shadow::GetID("S0")];
@@ -3658,7 +3665,7 @@ namespace Shadow_Test {
         drawFrame();
         sb.ReleaseAt(s1Center);
         SHADOW_TEST_CHECK(r, sb.Ctx->ActiveTabIdMap[inner1Id] == Shadow::GetID("S1"));
-        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, 30.f, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, testScrollY, 0.5f);
 
         const float wOne = sb.Ctx->TabWidthCache[Shadow::GetID("One")];
         const float wTwo = sb.Ctx->TabWidthCache[Shadow::GetID("Two")];
@@ -3670,7 +3677,7 @@ namespace Shadow_Test {
         drawFrame();
         sb.ReleaseAt(twoCenter);
         SHADOW_TEST_CHECK(r, sb.Ctx->ActiveTabIdMap[inner2Id] == Shadow::GetID("Two"));
-        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, 30.f, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, testScrollY, 0.5f);
 
         // 7. 栈平衡
         SHADOW_TEST_CHECK(r, sb.Ctx->TabBarStack == 0);
@@ -6715,7 +6722,8 @@ namespace Shadow_Test {
             labels.push_back(std::move(lbl));
         }
         const float narrowWinW = std::max(st.WindowMinSize.x, std::min(sumW * 0.55f, sumW - 30.f) + padX * 2.f);
-        const float wideWinW = sumW + padX * 2.f + 120.f;
+        const float extraTabW = Shadow::MeasureTextSize("NewMidFrame").x + st.TabExtraWidth + st.TabBarTabSpacing;
+        const float wideWinW = sumW + padX * 2.f + std::max(120.f, extraTabW + 20.f);
 
         bool addExtra = false;
         float currentWinW = narrowWinW;
