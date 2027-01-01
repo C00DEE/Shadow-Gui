@@ -410,7 +410,7 @@ namespace Shadow_Test {
         dl.AddConvexPolyFilled(tri, 3, { 0.f, 1.f, 0.f, 1.f });
         dl.AddArcFilled({ 50.f, 50.f }, 10.f, 20.f, 0.f, 1.5f, { 0.f, 0.f, 1.f, 1.f }, 0, Shadow::ShadowDrawFlags_RoundCaps);
         dl.AddPieFilled({ 80.f, 50.f }, 20.f, 0.f, 4.5f, { 1.f, 1.f, 0.f, 1.f });
-        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() > beforeRect + 4);
+        SHADOW_TEST_CHECK(r, dl.CmdBuffer.size() == beforeRect + 9);
     }
 
     inline void Test_HotkeyModes(TestRunner& r, Shadow::GuiContext* sharedCtx) {
@@ -2749,6 +2749,17 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK_NEAR(r, win.Pos.x, startPopPos.x + 40.f, 0.5f);
         SHADOW_TEST_CHECK_NEAR(r, win.Pos.y, startPopPos.y + 30.f, 0.5f);
 
+        // NoMove 弹窗应拒绝拖拽移动
+        const Shadow::Vec2 noMoveStartPos = win.Pos;
+        const Shadow::Vec2 noMoveGrab = { noMoveStartPos.x + win.Size.x * 0.5f, noMoveStartPos.y + win.Size.y * 0.5f };
+        sb.ClickAt(noMoveGrab);
+        drawFrame(false, false, true);
+        Shadow::AddMousePosEvent(noMoveGrab.x + 25.f, noMoveGrab.y + 15.f);
+        drawFrame(false, false, true);
+        sb.ReleaseAt({ noMoveGrab.x + 25.f, noMoveGrab.y + 15.f });
+        SHADOW_TEST_CHECK_NEAR(r, win.Pos.x, noMoveStartPos.x, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, win.Pos.y, noMoveStartPos.y, 0.5f);
+
         // 内部提前关闭仍应完整恢复父窗口状态
         const Shadow::Vec2 savedPopSize = win.Size;
         drawFrame(false, true, false);
@@ -4099,8 +4110,9 @@ namespace Shadow_Test {
 
         const auto& st = Shadow::GetStyle();
         const float scrollBoxW = std::max(80.f, st.FramePadding.x * 2.f + 48.f);
+        const float titleBarH = std::max(st.TitleBarMinHeight, sb.Ctx->ItemHeight + st.TitleBarPaddingY);
         const float winW = std::max(440.f, st.WindowMinSize.x);
-        const float winH = std::max(360.f, st.WindowMinSize.y);
+        const float winH = std::max(360.f, titleBarH + st.WindowPadding.y * 2.f + 6.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
 
         std::string utf = "A中😀B";
         std::string autoSel = "OldValue";
@@ -4194,14 +4206,16 @@ namespace Shadow_Test {
         Shadow::AddInputCharactersUTF8("1.5e-2x"); drawFrame();
         SHADOW_TEST_CHECK(r, sci == "1.5e-2");
 
-        // 光标闪烁切换
+        // 光标闪烁切换（基于当前时间向前推进到下一个偶数/奇数相位）
         const double blinkMs = static_cast<double>(std::max(1, st.InputTextCursorBlinkIntervalMS));
+        const uint64_t curPhase = static_cast<uint64_t>(sb.Ctx->RealTimeSeconds * 1000.0 / blinkMs);
+        const uint64_t evenPhase = (curPhase % 2 == 0) ? (curPhase + 2) : (curPhase + 1);
         sb.ClickAt(blinkC);
-        sb.Ctx->RealTimeSeconds = (blinkMs * 2.0 + 10.0) * 0.001;
+        sb.Ctx->RealTimeSeconds = (static_cast<double>(evenPhase) + 0.25) * blinkMs * 0.001;
         drawFrame();
         sb.ReleaseAt(blinkC);
         SHADOW_TEST_CHECK(r, sawBlinkCursor);
-        sb.Ctx->RealTimeSeconds = (blinkMs * 3.0 + 10.0) * 0.001;
+        sb.Ctx->RealTimeSeconds = (static_cast<double>(evenPhase + 1) + 0.25) * blinkMs * 0.001;
         drawFrame();
         SHADOW_TEST_CHECK(r, !sawBlinkCursor);
 
@@ -4689,11 +4703,11 @@ namespace Shadow_Test {
         TestSandbox sb(sharedCtx);
         ScopedContext sc(sb.Ctx);
 
-        Shadow::Vec2 disC{}, popC{};
+        Shadow::Vec2 disC{}, popC{}, onTextC{};
         bool disDef = true, disAllow = false;
         bool popDef = true, popAllow = false;
         bool activeDef = true, activeAllow = false;
-        bool inactiveTabHov = true;
+        bool inactiveTabHov = true, activeTabHov = false;
 
         auto drawFrame = [&](bool openPop, bool dragActive) {
             Shadow::NewFrame();
@@ -4732,7 +4746,12 @@ namespace Shadow_Test {
             }
 
             if (Shadow::BeginTabBar("HovTB")) {
-                if (Shadow::BeginTabItem("On")) { Shadow::Text("on"); }
+                if (Shadow::BeginTabItem("On")) {
+                    Shadow::Text("on");
+                    activeTabHov = Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNone);
+                    const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                    onTextC = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                }
                 Shadow::EndTabItem();
                 if (Shadow::BeginTabItem("Off")) { Shadow::Text("off"); }
                 inactiveTabHov = Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNone);
@@ -4748,7 +4767,8 @@ namespace Shadow_Test {
         drawFrame(false, false);
         Shadow::AddMousePosEvent(disC.x, disC.y); drawFrame(false, false);
         SHADOW_TEST_CHECK(r, !disDef && disAllow);
-        SHADOW_TEST_CHECK(r, !inactiveTabHov);
+        Shadow::AddMousePosEvent(onTextC.x, onTextC.y); drawFrame(false, false);
+        SHADOW_TEST_CHECK(r, activeTabHov && !inactiveTabHov);
 
         Shadow::AddMousePosEvent(popC.x, popC.y); drawFrame(true, false);
         drawFrame(false, false);
@@ -5958,19 +5978,33 @@ namespace Shadow_Test {
 
         // 检查标题栏与菜单栏扫描线均严格落在圆角内侧，且菜单栏底边线满足圆角缩进
         bool chromeInsideArc = true;
+        bool foundTitleScanline = false;
+        bool foundMenuScanline = false;
         bool foundMenuLine = false;
         const float expectedLineInset = Shadow::CalcRoundedCornerInsetAtOffset(effRound, titleBarH + menuBarH);
         {
+            auto sameColor = [](const Shadow::Color& a, const Shadow::Color& b) noexcept {
+                return std::abs(a.r - b.r) < 1e-4f && std::abs(a.g - b.g) < 1e-4f &&
+                    std::abs(a.b - b.b) < 1e-4f && std::abs(a.a - b.a) < 1e-4f;
+                };
             const Shadow::Color titleBg = Shadow::GetColor(Shadow::GuiCol_TitleBarBg);
+            const Shadow::Color menuBg = Shadow::GetColor(Shadow::GuiCol_FrameBg);
             for (const auto& cmd : rWin.DrawList.CmdBuffer) {
                 if (cmd.type == Shadow::ShadowDrawCmdType::RectFilled &&
-                    std::abs(cmd.color.r - titleBg.r) < 1e-4f &&
-                    cmd.pos.y >= winPos.y && cmd.pos.y + cmd.size.y <= winPos.y + titleBarH + 0.5f &&
                     cmd.size.y <= Shadow::ROUNDED_BAND_SCANLINE_HEIGHT + 0.5f) {
-                    const float yMid = cmd.pos.y + cmd.size.y * 0.5f;
-                    const float inset = Shadow::CalcRoundedCornerInsetAtOffset(effRound, yMid - winPos.y);
-                    if (cmd.pos.x + 1e-2f < winPos.x + inset || cmd.pos.x + cmd.size.x - 1e-2f > winPos.x + winSize.x - inset) {
-                        chromeInsideArc = false;
+                    const bool isTitleScan = sameColor(cmd.color, titleBg) &&
+                        cmd.pos.y >= winPos.y && cmd.pos.y + cmd.size.y <= winPos.y + titleBarH + 0.5f;
+                    const bool isMenuScan = sameColor(cmd.color, menuBg) &&
+                        cmd.pos.y >= winPos.y + titleBarH - 0.5f &&
+                        cmd.pos.y + cmd.size.y <= winPos.y + titleBarH + menuBarH + 0.5f;
+                    if (isTitleScan || isMenuScan) {
+                        if (isTitleScan) foundTitleScanline = true;
+                        if (isMenuScan) foundMenuScanline = true;
+                        const float yMid = cmd.pos.y + cmd.size.y * 0.5f;
+                        const float inset = Shadow::CalcRoundedCornerInsetAtOffset(effRound, yMid - winPos.y);
+                        if (cmd.pos.x + 1e-2f < winPos.x + inset || cmd.pos.x + cmd.size.x - 1e-2f > winPos.x + winSize.x - inset) {
+                            chromeInsideArc = false;
+                        }
                     }
                 }
                 if (cmd.type == Shadow::ShadowDrawCmdType::Line &&
@@ -5981,7 +6015,10 @@ namespace Shadow_Test {
                 }
             }
         }
-        SHADOW_TEST_CHECK(r, chromeInsideArc && foundMenuLine);
+        SHADOW_TEST_CHECK(r, chromeInsideArc && foundTitleScanline && foundMenuLine);
+        if (titleBarH < effRound) {
+            SHADOW_TEST_CHECK(r, foundMenuScanline);
+        }
 
         // 纵向滚动时 Header/MenuBar/TabBar 固定，内容区上移
         const float baseTabY = tabOrigin.y;
@@ -6268,7 +6305,9 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(420.f, st.WindowMinSize.x), std::max(320.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float titleBarH = std::max(st.TitleBarMinHeight, sb.Ctx->ItemHeight + st.TitleBarPaddingY);
+            const float winH = std::max(320.f, titleBarH + st.WindowPadding.y * 2.f + 7.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y) + 60.f);
+            Shadow::SetNextWindowSize({ std::max(420.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("FocusWin");
             Shadow::InputText("##A", a, Shadow::ShadowInputTextFlags_NoName);
             { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); aC = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; idA = Shadow::GetItemID(); }
@@ -6642,6 +6681,10 @@ namespace Shadow_Test {
         Shadow::ShadowFont LastFont{};
         float LastScale = 0.f;
         bool LastNoSDF = false;
+        Shadow::ShadowFont MarkerFont{};
+        float MarkerScale = 0.f;
+        bool MarkerNoSDF = false;
+        bool SawMarker = false;
     };
 
     inline FontMeasureRecorder& GetFontMeasureRecorder() {
@@ -6654,6 +6697,12 @@ namespace Shadow_Test {
         rec.LastFont = f;
         rec.LastScale = s;
         rec.LastNoSDF = n;
+        if (sv == "(?)") {
+            rec.MarkerFont = f;
+            rec.MarkerScale = s;
+            rec.MarkerNoSDF = n;
+            rec.SawMarker = true;
+        }
         return MockMeasureText(f, s, n, sv);
     }
 
@@ -6694,10 +6743,6 @@ namespace Shadow_Test {
             Shadow::TreePop();
             Shadow::EndDisabled();
 
-            Shadow::TextDisabled("TD");
-            tdHovDef = Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNone);
-            tdHovAllow = Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNone | Shadow::ShadowHoveredFlags_AllowWhenDisabled);
-
             if (openPop) {
                 Shadow::OpenPopup("SepPop");
                 Shadow::SetNextWindowPos({ 60.f, 60.f });
@@ -6719,9 +6764,9 @@ namespace Shadow_Test {
 
         drawFrame(true, false);
         const float autoPopW = sb.Ctx->Windows[Shadow::GetID("SepPop")].Size.x;
-        // HelpMarker 继承 NoSDF 与缩放倍数
-        SHADOW_TEST_CHECK(r, rec.LastFont == altFont && rec.LastNoSDF);
-        SHADOW_TEST_CHECK_NEAR(r, rec.LastScale, 1.8f, 1e-3f);
+        // HelpMarker 继承 NoSDF 与缩放倍数（避免被外层 PopFont -> UpdateItemHeight("A") 覆盖）
+        SHADOW_TEST_CHECK(r, rec.SawMarker && rec.MarkerFont == altFont && rec.MarkerNoSDF);
+        SHADOW_TEST_CHECK_NEAR(r, rec.MarkerScale, 1.8f, 1e-3f);
         SHADOW_TEST_CHECK(r, sb.Ctx->FontStack.empty());
 
         // 显式宽度 Separator 撑大弹窗，自动宽度不撑大
