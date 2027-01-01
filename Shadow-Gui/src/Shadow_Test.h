@@ -38,6 +38,11 @@ namespace Shadow_Test {
         Fail
     };
 
+    enum class TestScope : uint8_t {
+        Single = 0, // 与字体/窗口/样式配置无关，仅运行一次
+        Matrix      // 跨 TestProfile 矩阵重复运行
+    };
+
     struct TestRunner {
         uint32_t Checks = 0;
         uint32_t Failures = 0;
@@ -79,6 +84,7 @@ namespace Shadow_Test {
         const char* Category = "";
         const char* Name = "";
         TestFn Fn = nullptr;
+        TestScope Scope = TestScope::Single;
         TestStatus Status = TestStatus::NotRun;
         uint32_t Checks = 0;
         uint32_t Failures = 0;
@@ -99,6 +105,94 @@ namespace Shadow_Test {
         ScopedContext& operator=(const ScopedContext&) = delete;
     };
 
+    enum class FontMetricMode : uint8_t {
+        Monospace = 0,
+        Proportional,
+        Host
+    };
+
+    struct TestProfile {
+        const char* Name = "Default";
+        FontMetricMode FontMode = FontMetricMode::Monospace;
+        float BaseCharWidth = 8.0f;
+        float BaseLineHeight = 16.0f;
+        float FontScale = 1.0f;
+        Shadow::Vec2 DisplaySize = { 1280.f, 720.f };
+        bool PixelClipping = false;
+        void(*ApplyStyle)(Shadow::GuiStyle& st) = nullptr;
+    };
+
+    inline thread_local const TestProfile* g_ActiveProfile = nullptr;
+
+    struct ScopedTestProfile {
+        const TestProfile* Prev = nullptr;
+        explicit ScopedTestProfile(const TestProfile* next) noexcept
+            : Prev(g_ActiveProfile) {
+            g_ActiveProfile = next;
+        }
+        ~ScopedTestProfile() noexcept {
+            g_ActiveProfile = Prev;
+        }
+        ScopedTestProfile(const ScopedTestProfile&) = delete;
+        ScopedTestProfile& operator=(const ScopedTestProfile&) = delete;
+    };
+
+    inline void ApplyProfile_SmallCompact(Shadow::GuiStyle& st) {
+        st.WindowPadding = { 4.f, 2.f };
+        st.FramePadding = { 4.f, 1.f };
+        st.ItemSpacing = { 6.f, 4.f };
+        st.ScrollbarSize = 6.f;
+        st.ScrollbarMargin = 2.f;
+        st.ResizeGripSize = 10.f;
+        st.WindowMinSize = { 160.f, 120.f };
+        st.FontScaleDpi = 0.75f;
+        st.Alpha = 1.0f;
+    }
+
+    inline void ApplyProfile_LargeRounded(Shadow::GuiStyle& st) {
+        st.WindowPadding = { 20.f, 18.f };
+        st.FramePadding = { 10.f, 6.f };
+        st.ItemSpacing = { 12.f, 10.f };
+        st.ScrollbarSize = 14.f;
+        st.ScrollbarMargin = 6.f;
+        st.ResizeGripSize = 20.f;
+        st.WindowMinSize = { 260.f, 180.f };
+        st.WindowRounding = 18.f;
+        st.ChildRounding = 10.f;
+        st.PopupRounding = 12.f;
+        st.FrameRounding = 8.f;
+        st.ScrollbarRounding = 6.f;
+        st.GrabRounding = 6.f;
+        st.TabRounding = 8.f;
+        st.FontScaleDpi = 1.5f;
+        st.Alpha = 0.9f;
+    }
+
+    inline void ApplyProfile_ProportionalCJK(Shadow::GuiStyle& st) {
+        st.WindowPadding = { 12.f, 12.f };
+        st.FramePadding = { 6.f, 3.f };
+        st.ItemSpacing = { 8.f, 6.f };
+        st.WindowMinSize = { 200.f, 150.f };
+        st.WindowRounding = 10.f;
+        st.ChildRounding = 6.f;
+        st.PopupRounding = 6.f;
+        st.FrameRounding = 4.f;
+        st.TabRounding = 4.f;
+        st.FontScaleDpi = 1.0f;
+        st.Alpha = 1.0f;
+    }
+
+    inline const std::vector<TestProfile>& GetTestProfiles() {
+        static const std::vector<TestProfile> s_Profiles = {
+            { "Default",       FontMetricMode::Monospace,    8.0f, 16.0f, 1.0f,{ 1280.f, 720.f },  false, nullptr },
+            { "Small+Compact", FontMetricMode::Monospace,    5.0f, 10.0f, 0.75f,{ 640.f, 360.f },   true,  &ApplyProfile_SmallCompact },
+            { "Large+Rounded", FontMetricMode::Monospace,   12.0f, 24.0f, 1.0f,{ 1920.f, 1080.f }, false, &ApplyProfile_LargeRounded },
+            { "Prop+CJK",      FontMetricMode::Proportional, 0.0f, 17.5f, 1.0f,{ 1024.f, 600.f },  true,  &ApplyProfile_ProportionalCJK },
+            { "Host",          FontMetricMode::Host,         0.0f,  0.0f, 1.0f,{ 1280.f, 720.f },  false, nullptr },
+        };
+        return s_Profiles;
+    }
+
     inline std::string& MockClipboardStorage() {
         static std::string s_MockClip;
         return s_MockClip;
@@ -113,7 +207,16 @@ namespace Shadow_Test {
     }
 
     inline Shadow::Vec2 MockMeasureText(Shadow::ShadowFont, float scale, bool, std::string_view text) {
-        // 确定性等宽测量桩：每个 UTF-8 码点按 8px * scale 计算，行高 16px * scale
+        // 确定性等宽测量桩：支持通过 TestProfile 切换基准字宽/字高与缩放
+        const float charW = (g_ActiveProfile != nullptr && g_ActiveProfile->BaseCharWidth > 0.f)
+            ? g_ActiveProfile->BaseCharWidth
+            : 8.0f;
+        const float lineH = (g_ActiveProfile != nullptr && g_ActiveProfile->BaseLineHeight > 0.f)
+            ? g_ActiveProfile->BaseLineHeight
+            : 16.0f;
+        const float baseScale = (g_ActiveProfile != nullptr && g_ActiveProfile->FontScale > 0.f)
+            ? g_ActiveProfile->FontScale
+            : 1.0f;
         size_t chars = 0;
         size_t pos = 0;
         while (pos < text.size()) {
@@ -122,8 +225,45 @@ namespace Shadow_Test {
             pos = nextPos;
             ++chars;
         }
-        const float s = (scale > 0.f) ? scale : 1.0f;
-        return { static_cast<float>(chars) * 8.0f * s, 16.0f * s };
+        const float s = ((scale > 0.f) ? scale : 1.0f) * baseScale;
+        return { static_cast<float>(chars) * charW * s, lineH * s };
+    }
+
+    inline Shadow::Vec2 MockMeasureTextProportional(Shadow::ShadowFont, float scale, bool, std::string_view text) {
+        // 确定性非等宽测量桩：模拟窄/宽 ASCII、CJK 与 Emoji 的小数宽度差异
+        const float baseScale = (g_ActiveProfile != nullptr && g_ActiveProfile->FontScale > 0.f)
+            ? g_ActiveProfile->FontScale
+            : 1.0f;
+        const float s = ((scale > 0.f) ? scale : 1.0f) * baseScale;
+        const float lineH = (g_ActiveProfile != nullptr && g_ActiveProfile->BaseLineHeight > 0.f)
+            ? g_ActiveProfile->BaseLineHeight
+            : 17.5f;
+        float width = 0.f;
+        size_t pos = 0;
+        while (pos < text.size()) {
+            size_t nextPos = pos;
+            const uint32_t cp = Shadow::DecodeUTF8Codepoint(text, pos, nextPos);
+            pos = nextPos;
+            if (cp == 'i' || cp == 'l' || cp == 'I' || cp == '|' || cp == '.' || cp == ',' || cp == '!' || cp == ':' || cp == ';') {
+                width += 3.5f;
+            }
+            else if (cp == ' ') {
+                width += 4.25f;
+            }
+            else if (cp == 'W' || cp == 'M' || cp == 'm' || cp == 'w') {
+                width += 11.25f;
+            }
+            else if (cp < 0x80) {
+                width += 7.5f;
+            }
+            else if (cp <= 0xFFFF) {
+                width += 15.5f;
+            }
+            else {
+                width += 18.25f;
+            }
+        }
+        return { width * s, lineH * s };
     }
 
     struct TestSandbox {
@@ -139,12 +279,39 @@ namespace Shadow_Test {
             MockClipboardStorage().clear();
             Ctx->SetClipboardTextCallback = &MockSetClipboard;
             Ctx->GetClipboardTextCallback = &MockGetClipboard;
-            // 保证无后端字体时也有确定性测量结果
-            if (!Ctx->DefaultFont) {
-                Ctx->DefaultFont = Shadow::ShadowFont(reinterpret_cast<void*>(static_cast<uintptr_t>(0x1)));
+
+            const TestProfile* profile = g_ActiveProfile;
+            if (profile != nullptr) {
+                if (profile->FontMode == FontMetricMode::Host) {
+                    if (sharedCtx && sharedCtx->IO.DisplaySize.x > 0.f && sharedCtx->IO.DisplaySize.y > 0.f) {
+                        Ctx->IO.DisplaySize = sharedCtx->IO.DisplaySize;
+                    }
+                    else {
+                        Ctx->IO.DisplaySize = profile->DisplaySize;
+                    }
+                }
+                else {
+                    Ctx->IO.DisplaySize = profile->DisplaySize;
+                    Ctx->BackendSupportsTextPixelClipping = profile->PixelClipping;
+                    Ctx->DefaultFont = Shadow::ShadowFont(reinterpret_cast<void*>(static_cast<uintptr_t>(0x1)));
+                    Ctx->TextSizeFn = (profile->FontMode == FontMetricMode::Proportional)
+                        ? &MockMeasureTextProportional
+                        : &MockMeasureText;
+                }
+                if (profile->ApplyStyle) {
+                    profile->ApplyStyle(Ctx->Style);
+                }
             }
-            if (!Ctx->TextSizeFn) {
+            else {
+                // 未激活矩阵 Profile 时也与宿主字体/像素裁剪状态解耦，保证默认测试确定性
+                Ctx->BackendSupportsTextPixelClipping = false;
+                Ctx->DefaultFont = Shadow::ShadowFont(reinterpret_cast<void*>(static_cast<uintptr_t>(0x1)));
                 Ctx->TextSizeFn = &MockMeasureText;
+            }
+
+            {
+                ScopedContext sc(Ctx);
+                Shadow::UpdateItemHeight();
             }
         }
 
@@ -212,6 +379,13 @@ namespace Shadow_Test {
         const float safeMin = Shadow::CalcRoundedCornerSafePadding(effRound);
         const float dist = (safeMin + effGrip * 0.5f) * 0.5f;
         return { winPos.x + winSize.x - dist, winPos.y + winSize.y - dist };
+    }
+
+    inline float CalcMinWindowHeight(const Shadow::GuiContext* ctx, float contentH, float extra = 0.f) noexcept {
+        const auto& st = ctx->Style;
+        const float titleBarH = std::max(st.TitleBarMinHeight, ctx->ItemHeight + st.TitleBarPaddingY);
+        const float padY = std::max(st.WindowPadding.y, Shadow::CalcRoundedCornerSafePadding(st.WindowRounding));
+        return std::max(st.WindowMinSize.y, titleBarH + padY * 2.f + contentH + extra);
     }
 
     // 2. 自动化回归测试
@@ -1132,9 +1306,8 @@ namespace Shadow_Test {
         float cenBoxWidth = 0.f;
 
         const auto& st = Shadow::GetStyle();
-        const float titleBarH = std::max(st.TitleBarMinHeight, sb.Ctx->ItemHeight + st.TitleBarPaddingY);
         const float winW = std::max(360.f, st.WindowMinSize.x);
-        const float winH = std::max(240.f, titleBarH + st.WindowPadding.y * 2.f + 3.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
+        const float winH = CalcMinWindowHeight(sb.Ctx, 3.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
 
         auto drawFrame = [&]() {
             Shadow::NewFrame();
@@ -1924,7 +2097,8 @@ namespace Shadow_Test {
         // NoMove / NoResize / NoScrollbar / NoTitleBar / TextAlign
         const Shadow::ShadowWindowFlags fStatic = Shadow::ShadowWindowFlags_NoMove | Shadow::ShadowWindowFlags_NoResize | Shadow::ShadowWindowFlags_NoScrollbar | Shadow::ShadowWindowFlags_NoTitleBar;
         const Shadow::Vec2 staticInitSize = { std::max(240.f, st.WindowMinSize.x), std::max(160.f, st.WindowMinSize.y) };
-        const float titleInsetBase = st.TitleBarTextOffsetX * 2.f + 20.f;
+        const float titleInsetSafe = std::max(st.TitleBarTextOffsetX, Shadow::CalcRoundedCornerInsetAtOffset(st.WindowRounding, st.TitleBarTextOffsetY));
+        const float titleInsetBase = titleInsetSafe * 2.f + 20.f;
         const float textWC = Shadow::MeasureTextSize("AlignC").x;
         const float textWR = Shadow::MeasureTextSize("AlignR").x;
         const float winCW = std::max(st.WindowMinSize.x, std::max(260.f, textWC + titleInsetBase));
@@ -2235,7 +2409,9 @@ namespace Shadow_Test {
 
         Shadow::NewFrame();
         Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-        Shadow::SetNextWindowSize({ 360.f, 260.f }, Shadow::ShadowCond_Once);
+        const auto& winSt = Shadow::GetStyle();
+        const float winH = CalcMinWindowHeight(sb.Ctx, (40.f + winSt.ItemSpacing.y) + 6.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+        Shadow::SetNextWindowSize({ std::max(360.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
         Shadow::Begin("LayoutWin");
 
         const float startX = Shadow::GetCursorScreenPos().x;
@@ -2424,7 +2600,9 @@ namespace Shadow_Test {
         auto drawFrame = [&](bool checkInactive) {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ winW, std::max(180.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float tabBarH = sb.Ctx->ItemHeight + st.ItemSpacing.y + st.ScrollbarSize + st.TabBarScrollbarReserve + st.TabBarSeparatorHeight + st.WindowPadding.y;
+            const float winH = CalcMinWindowHeight(sb.Ctx, tabBarH + sb.Ctx->ItemHeight + 24.f);
+            Shadow::SetNextWindowSize({ winW, winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("TBPinWin");
             if (Shadow::BeginTabBar("ScrollTB", Shadow::ShadowTabBarFlags_Reorderable | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
                 savedTabBarOrigin = sb.Ctx->TabBarOrigin;
@@ -2506,7 +2684,9 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 30.f, 30.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 360.f, 240.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float winH = CalcMinWindowHeight(sb.Ctx, (sb.Ctx->ItemHeight + winSt.ItemSpacing.y) + (100.f + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(360.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("LBHostWin");
             savedWinPos = Shadow::GetWindowPos();
             savedWinSize = Shadow::GetWindowSize();
@@ -2576,7 +2756,9 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 360.f, 240.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float winH = CalcMinWindowHeight(sb.Ctx, 3.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(360.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("TreeWin");
 
             openDefault = Shadow::TreeNode("DefNode", Shadow::ShadowTreeNodeFlags_DefaultOpen | Shadow::ShadowTreeNodeFlags_Framed);
@@ -2843,7 +3025,9 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 420.f, 260.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float winH = CalcMinWindowHeight(sb.Ctx, 4.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(420.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("ComboBehWin");
 
             auto findComboBoxWidth = [&]() -> float {
@@ -3003,7 +3187,8 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(420.f, st.WindowMinSize.x), std::max(220.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float winH = CalcMinWindowHeight(sb.Ctx, 2.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(420.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("HKWin");
             const std::string simpleLabel = (sb.Ctx->AssigningHotkey == &simpleKey) ? "[Press Key]" : std::format("[{}]", Shadow::GetKeyName(simpleKey));
             simpleRet = Shadow::HotKey("Simple", &simpleKey);
@@ -3226,9 +3411,9 @@ namespace Shadow_Test {
 
     inline void Test_FailedTestsClipboardReport(TestRunner& r, Shadow::GuiContext*) {
         std::vector<TestEntry> fake = {
-            { "Core", "OkTest", nullptr, TestStatus::Pass, 3, 0, 0.12, "" },
-            { "Reg",  "BadTest", nullptr, TestStatus::Fail, 5, 2, 1.25, "L42: a == b" },
-            { "Core", "IdleTest", nullptr, TestStatus::NotRun, 0, 0, 0.0, "" }
+                    { "Core", "OkTest", nullptr, TestScope::Single, TestStatus::Pass, 3, 0, 0.12, "" },
+                    { "Reg",  "BadTest", nullptr, TestScope::Single, TestStatus::Fail, 5, 2, 1.25, "L42: a == b" },
+                    { "Core", "IdleTest", nullptr, TestScope::Single, TestStatus::NotRun, 0, 0, 0.0, "" }
         };
         const std::string report = FormatFailedTestsReport(fake);
         SHADOW_TEST_CHECK(r, report.find("BadTest") != std::string::npos);
@@ -3237,7 +3422,7 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, report.find("IdleTest") == std::string::npos);
 
         std::vector<TestEntry> allPass = {
-            { "Core", "OkTest", nullptr, TestStatus::Pass, 3, 0, 0.12, "" }
+                    { "Core", "OkTest", nullptr, TestScope::Single, TestStatus::Pass, 3, 0, 0.12, "" }
         };
         SHADOW_TEST_CHECK(r, FormatFailedTestsReport(allPass).empty());
     }
@@ -3352,7 +3537,10 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 600.f, 480.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float tabBarH = sb.Ctx->ItemHeight + winSt.ItemSpacing.y + winSt.ScrollbarSize + winSt.TabBarScrollbarReserve + winSt.TabBarSeparatorHeight + winSt.WindowPadding.y;
+            const float winH = CalcMinWindowHeight(sb.Ctx, tabBarH * 3.f + 3.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y) + 24.f);
+            Shadow::SetNextWindowSize({ std::max(600.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("NestedTBWin");
             if (Shadow::BeginTabBar("OuterTB", Shadow::ShadowTabBarFlags_Reorderable | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
                 outerOrigin = sb.Ctx->TabBarOrigin;
@@ -3518,10 +3706,13 @@ namespace Shadow_Test {
         bool wideNeedsScroll = false;
         bool narrowNeedsScroll = false;
 
+        const float dualTabBarH = sb.Ctx->ItemHeight + st.ItemSpacing.y + st.ScrollbarSize + st.TabBarScrollbarReserve + st.TabBarSeparatorHeight + st.WindowPadding.y;
+        const float dualWinH = CalcMinWindowHeight(sb.Ctx, dualTabBarH + 24.f);
+
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ wideWinW, std::max(180.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ wideWinW, dualWinH }, Shadow::ShadowCond_Once);
             Shadow::Begin("DualDragWide");
             if (Shadow::BeginTabBar("ReproWide", Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
                 wideOrigin = sb.Ctx->TabBarOrigin;
@@ -3537,7 +3728,7 @@ namespace Shadow_Test {
 
             // 紧随其后绘制不需要滚动条的 TabBar，验证不会清零前者的 DraggingTabBarScrollId
             Shadow::SetNextWindowPos({ 20.f + wideWinW + 40.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ narrowWinW, std::max(180.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ narrowWinW, dualWinH }, Shadow::ShadowCond_Once);
             Shadow::Begin("DualDragNarrow");
             if (Shadow::BeginTabBar("ReproNarrow", Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
                 narrowNeedsScroll = sb.Ctx->TabBarNeedsScrollbar;
@@ -4249,7 +4440,9 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 360.f, 180.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float winH = CalcMinWindowHeight(sb.Ctx, 2.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(360.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("IFModeWin");
             Shadow::InputFloat("##noName", &v1, 0.f, 0.f, "{:.2f}", Shadow::ShadowInputTextFlags_NoName | Shadow::ShadowInputTextFlags_AlignCenter);
             { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); c1 = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f }; }
@@ -4300,7 +4493,8 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(460.f, st.WindowMinSize.x), std::max(280.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float winH = CalcMinWindowHeight(sb.Ctx, 5.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(460.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("SliderExtWin");
 
             Shadow::Slider("Cont", &cont, 0.f, 100.f, 0.f);
@@ -4429,7 +4623,8 @@ namespace Shadow_Test {
         auto drawFrame = [&](bool pushOffscreen) {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(400.f, st.WindowMinSize.x), std::max(220.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float winH = CalcMinWindowHeight(sb.Ctx, 3.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(400.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("ComboExtWin");
             if (pushOffscreen) {
                 Shadow::Dummy({ 10.f, 500.f });
@@ -4646,7 +4841,8 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(400.f, st.WindowMinSize.x), std::max(200.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float winH = CalcMinWindowHeight(sb.Ctx, 2.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(400.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("HKExtWin");
             Shadow::BeginDisabled(true);
             Shadow::HotKey("DisHK", &disKey, &disActive, &disMode);
@@ -4712,7 +4908,10 @@ namespace Shadow_Test {
         auto drawFrame = [&](bool openPop, bool dragActive) {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 420.f, 260.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float tabBarH = sb.Ctx->ItemHeight + winSt.ItemSpacing.y + winSt.TabBarSeparatorHeight + winSt.WindowPadding.y;
+            const float winH = CalcMinWindowHeight(sb.Ctx, tabBarH + 3.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(420.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("HovAllWin");
 
             Shadow::BeginDisabled(true);
@@ -5074,7 +5273,8 @@ namespace Shadow_Test {
             labels.push_back(std::move(lbl));
         }
         const float winW = std::max(st.WindowMinSize.x, std::min(sumW * 0.55f, sumW - 60.f) + padX * 2.f);
-        const float winH = std::max(st.WindowMinSize.y, 200.f);
+        const float tabBarH = sb.Ctx->ItemHeight + st.ItemSpacing.y + st.ScrollbarSize + st.TabBarScrollbarReserve + st.TabBarSeparatorHeight + st.WindowPadding.y;
+        const float winH = CalcMinWindowHeight(sb.Ctx, tabBarH * 2.f + sb.Ctx->ItemHeight);
 
         Shadow::Vec2 origin{};
         float viewW = 0.f;
@@ -5331,7 +5531,10 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 360.f, 260.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float tabBarH = sb.Ctx->ItemHeight + winSt.ItemSpacing.y + winSt.TabBarSeparatorHeight + winSt.WindowPadding.y;
+            const float winH = CalcMinWindowHeight(sb.Ctx, tabBarH + 3.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(360.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("TNNestWin");
             if (Shadow::BeginTabBar("TNTB")) {
                 if (Shadow::BeginTabItem("Open")) {
@@ -6103,8 +6306,9 @@ namespace Shadow_Test {
         size_t fileId = 0, viewId = 0, editId = 0;
         auto drawDualMB = [&]() {
             Shadow::NewFrame();
+            const float mbWinW = std::max(240.f, Shadow::GetStyle().WindowMinSize.x);
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 240.f, 160.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ mbWinW, std::max(160.f, Shadow::GetStyle().WindowMinSize.y) }, Shadow::ShadowCond_Once);
             Shadow::Begin("MBWinA", Shadow::ShadowWindowFlags_MenuBar);
             if (Shadow::BeginMenuBar()) {
                 if (Shadow::BeginMenu("FileA")) { Shadow::MenuItem("A1"); }
@@ -6120,8 +6324,8 @@ namespace Shadow_Test {
             Shadow::EndMenuBar();
             Shadow::End();
 
-            Shadow::SetNextWindowPos({ 300.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 240.f, 160.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowPos({ 20.f + mbWinW + 40.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ mbWinW, std::max(160.f, Shadow::GetStyle().WindowMinSize.y) }, Shadow::ShadowCond_Once);
             Shadow::Begin("MBWinB", Shadow::ShadowWindowFlags_MenuBar);
             if (Shadow::BeginMenuBar()) {
                 if (Shadow::BeginMenu("EditB")) { Shadow::MenuItem("B1"); }
@@ -6201,7 +6405,8 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(400.f, st.WindowMinSize.x), std::max(240.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float winH = CalcMinWindowHeight(sb.Ctx, 3.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(400.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("PwdUtfWin");
 
             const size_t beforePwd = sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size();
@@ -6393,7 +6598,9 @@ namespace Shadow_Test {
         auto drawIso = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ 420.f, 300.f }, Shadow::ShadowCond_Once);
+            const auto& winSt = Shadow::GetStyle();
+            const float winH = CalcMinWindowHeight(sb.Ctx, 6.f * (sb.Ctx->ItemHeight + winSt.ItemSpacing.y));
+            Shadow::SetNextWindowSize({ std::max(420.f, winSt.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("IsoWin");
 
             const auto& st = Shadow::GetStyle();
@@ -6871,129 +7078,170 @@ namespace Shadow_Test {
 
     inline std::vector<TestEntry>& GetTests() {
         static std::vector<TestEntry> s_Tests = {
-            { "Core", "HashString",                   &Test_HashString },
-            { "Core", "UTF8 Roundtrip",               &Test_UTF8Roundtrip },
-            { "Core", "UTF8 Cursor Nav",              &Test_UTF8Nav },
-            { "Core", "UTF8 Width Search",            &Test_UTF8WidthSearch },
-            { "Core", "UTF16 Surrogate Pair",         &Test_InputCharUTF16Surrogate },
-            { "Core", "FilterInputCodepoint",         &Test_FilterInputCodepoint },
-            { "Core", "Color RGB/HSV",                &Test_ColorHSV },
-            { "Core", "Geometry Rounding",            &Test_GeometryMath },
-            { "Core", "Rounded Geometry Helpers",     &Test_RoundedGeometryHelpers },
-            { "Core", "Bezier Tessellation",          &Test_BezierTessellation },
-            { "Core", "ClipRect Math",                &Test_ClipRectMath },
-            { "Core", "ClipText & PixelClip",         &Test_ClipTextAndPixelClip },
-            { "Core", "ClipText All Branches",        &Test_ClipTextAllBranches },
-            { "Core", "ClipRect & State Stacks",      &Test_ClipAndStacks },
-            { "Core", "Style & Alpha Stacks",         &Test_StyleAndAlphaStacks },
-            { "Core", "Themes & All StyleVars",       &Test_AllThemesAndStyleVarRoundtrip },
-            { "Core", "ParseLabel & ID Overloads",    &Test_ParseLabelAndIDOverloads },
-            { "Core", "Null Context Safety",          &Test_NullContextSafety },
-            { "Core", "DrawList Commands",            &Test_DrawListCmds },
-            { "Core", "DrawList Primitives & Stacks", &Test_DrawListPrimitivesAndStacks },
-            { "Core", "DrawList Extra Edge Cases",    &Test_DrawListExtraEdgeCases },
-            { "Core", "Render DrawData Order",        &Test_RenderDrawDataOrder },
-            { "Core", "Polyline & Polygon Rules",     &Test_PolylineAndPolygonRules },
-            { "Core", "Basic Widgets Behavior",       &Test_BasicWidgetsBehavior },
-            { "Core", "HelpMarker Wrap & Tooltip",    &Test_HelpMarkerAutoWrapAndTooltip },
-            { "Core", "TextWrapped Extreme Cases",    &Test_TextWrappedExtremeCases },
-            { "Core", "Hotkey Modes",                 &Test_HotkeyModes },
-            { "Core", "HotKey Capture & ModePopup",   &Test_HotKeyCaptureAndModePopup },
-            { "Core", "HotKey Extra Coverage",        &Test_HotKeyExtraCoverage },
-            { "Core", "KeyRepeat Pulse",              &Test_KeyRepeat },
-            { "Core", "InputText Ops",                &Test_InputTextOps },
-            { "Core", "InputText Modes",              &Test_InputTextModes },
-            { "Core", "InputText Editing & Scroll",   &Test_InputTextEditingAndScroll },
-            { "Core", "InputText UTF8 Del & AutoSel", &Test_InputTextUtf8DeleteAndAutoSelect },
-            { "Core", "InputFloat Modes",             &Test_InputFloatModes },
-            { "Core", "IsItemHovered Delays",         &Test_IsItemHoveredDelays },
-            { "Core", "IsItemHovered All Flags",      &Test_HoveredFlagsAll },
-            { "Core", "Item Lifecycle & Visibility",  &Test_ItemLifecycleAndVisibility },
-            { "Core", "Layout SameLine/Indent/Wrap",  &Test_LayoutSameLineIndentWrap },
-            { "Core", "ListClipper Accuracy",         &Test_ListClipperAccuracy },
-            { "Core", "ListBox Scroll & Nesting",     &Test_ListBoxScrollAndNesting },
-            { "Core", "ListBox Extra Edge Cases",     &Test_ListBoxExtraEdgeCases },
-            { "Core", "TreeNode States",              &Test_TreeNodeStates },
-            { "Core", "TreeNode Inactive & Nesting",  &Test_TreeNodeInactiveTabAndNesting },
-            { "Core", "Tooltip Isolation & Cache",    &Test_TooltipIsolationAndCache },
-            { "Core", "EndPopup Backpatch",           &Test_EndPopupBackpatch },
-            { "Core", "Popup Rounding & Compaction",  &Test_PopupRoundingAndTextCompaction },
-            { "Core", "Popup Occlusion & Drag",       &Test_PopupOcclusionAndTopmostDrag },
-            { "Core", "Window Z-Order & Drag",        &Test_WindowZOrderAndDrag },
-            { "Core", "Window Cond & Flags",          &Test_WindowCondAndFlags },
-            { "Core", "Window Scroll & Scrollbar",    &Test_WindowScrollAndScrollbar },
-            { "Core", "Window Occlusion & DragLock",  &Test_WindowOcclusionAndDragExclusivity },
-            { "Core", "Window Reopen & ResizeShrink", &Test_WindowReopenStaleDragAndResizeShrink },
-            { "Core", "ResetDragStates All",          &Test_ResetDragStatesAll },
-            { "Core", "ResizeGrip & Constraints",     &Test_WindowResizeGripAndConstraints },
-            { "Core", "MenuBar & Menu Behavior",      &Test_MenuBarAndMenuBehavior },
-            { "Core", "MenuBar Edge Cases",           &Test_MenuBarEdgeCases },
-            { "Core", "TabBar Reorder",               &Test_TabBarReorder },
-            { "Core", "TabBar Scroll & Pinning",      &Test_TabBarScrollAndPinning },
-            { "Core", "TabBar Extra Edge Cases",      &Test_TabBarExtraEdgeCases },
-            { "Core", "Slider Interaction & Input",   &Test_SliderInteractionAndInput },
-            { "Core", "Slider Extra Modes & Hover",   &Test_SliderExtraModesAndHover },
-            { "Core", "Combo Behavior",               &Test_ComboBehavior },
-            { "Core", "Combo Extra & Offscreen",      &Test_ComboExtraModesAndOffscreen },
-            { "Core", "ColorPicker Interaction",      &Test_ColorPickerInteraction },
-            { "Core", "ColorPicker Extra & LiveHex",  &Test_ColorPickerExtraModesAndHexLive },
-            { "Core", "Nested Popup ClickMiddle",     &Test_NestedPopupClickMiddle },
-            { "Core", "Window NoMouseInputs",         &Test_WindowNoMouseInputs },
-            { "Core", "Context Isolation & Errors",   &Test_ContextIsolationAndErrors },
-            { "Core", "CheckAndDrawErrors All",       &Test_CheckAndDrawErrorsAllStacks },
-            { "Core", "Failed Report Formatting",     &Test_FailedTestsClipboardReport },
-            { "Reg",  "MenuBar Hover Switch",         &Test_Reg_MenuBarSwitch },
-            { "Reg",  "MenuBar Submenu RightAlign",   &Test_Reg_MenuBarSubmenuRightAlignBackpatch },
-            { "Reg",  "Multi TabBar Width",           &Test_Reg_MultiTabBarWidth },
-            { "Reg",  "Nested TabBar Isolation",      &Test_Reg_NestedTabBar },
-            { "Reg",  "Dual TabBar Scroll Drag",      &Test_Reg_DualTabBarScrollDrag },
-            { "Reg",  "Popup ClickOutside",           &Test_Reg_PopupClickOutside },
-            { "Reg",  "Nested Popup Close",           &Test_Reg_NestedPopupClose },
-            { "Reg",  "Deep Nested Popup Stack",      &Test_Reg_DeepNestedPopupStack },
-            { "Reg",  "Popup Input Focus Steal",      &Test_Reg_PopupInputFocusSteal },
-            { "Reg",  "Slider Min == Max",            &Test_Reg_SliderMinEqMax },
-            { "Reg",  "Slider Width Cache",           &Test_Reg_SliderWidthCache },
-            { "Reg",  "InputFloat Trailing Junk",     &Test_Reg_InputFloatTrailingJunk },
-            { "Reg",  "ToWString Malformed UTF8",     &Test_Reg_ToWStringMalformed },
-            { "Reg",  "TextWrapped Bounds",           &Test_Reg_TextWrappedBounds },
-            { "Reg",  "ColorPicker Hex 6-Char",       &Test_Reg_ColorPickerHex6 },
-            { "Reg",  "Popup + Narrow ListBox",       &Test_Reg_PopupNarrowListBox },
-            { "Reg",  "Stack Balance",                &Test_Reg_StackBalance },
-            { "Core", "UTF8 Edge & ToUTF8",           &Test_UTF8EdgeBoundariesAndToUTF8 },
-            { "Core", "UTF8 Width MultiChunk",        &Test_UTF8WidthSearchMultiChunk },
-            { "Core", "Context Bindings & Callbacks", &Test_ContextBindingsAndCallbacks },
-            { "Core", "Bezier Error & MaxDepth",      &Test_BezierAdaptiveErrorAndDepth },
-            { "Core", "Polyline Sync & ReversedArc",  &Test_PolylineColorSyncAndReversedArcs },
-            { "Core", "Scroll & Cursor Queries",      &Test_ScrollAndCursorQueries },
-            { "Core", "Window Rounded & DragLock",    &Test_WindowRoundedChromeAndDragLock },
-            { "Core", "Popup Dismiss & Dual MenuBar", &Test_PopupOutsideDismissAndDualMenuBar },
-            { "Core", "InputText Pwd UTF8 & Align",   &Test_InputTextPasswordUtf8AndAlignment },
-            { "Core", "InputText Focus & FloatEdge",  &Test_InputTextFocusTransferAndFloatEdge },
-            { "Core", "Widget ID Iso & Hex Edges",    &Test_WidgetIDIsolationAndColorHexEdges },
-            { "Core", "TabBar DynTab & ResizeClamp",  &Test_TabBarDynamicTabAndResizeClamp },
-            { "Core", "ListBox Popup & ScrollClip",   &Test_ListBoxPopupAndScrolledClipper },
-            { "Core", "Layout HelpMarker & Disabled", &Test_LayoutHelpMarkerPopupAndDisabled },
-            { "Core", "Frame ActiveId & RenderClear", &Test_FrameLifecycleActiveIdAndRenderClear },
+            { "Core", "HashString",                   &Test_HashString,                         TestScope::Single },
+            { "Core", "UTF8 Roundtrip",               &Test_UTF8Roundtrip,                      TestScope::Single },
+            { "Core", "UTF8 Cursor Nav",              &Test_UTF8Nav,                            TestScope::Single },
+            { "Core", "UTF8 Width Search",            &Test_UTF8WidthSearch,                    TestScope::Single },
+            { "Core", "UTF16 Surrogate Pair",         &Test_InputCharUTF16Surrogate,            TestScope::Single },
+            { "Core", "FilterInputCodepoint",         &Test_FilterInputCodepoint,               TestScope::Single },
+            { "Core", "Color RGB/HSV",                &Test_ColorHSV,                           TestScope::Single },
+            { "Core", "Geometry Rounding",            &Test_GeometryMath,                       TestScope::Single },
+            { "Core", "Rounded Geometry Helpers",     &Test_RoundedGeometryHelpers,             TestScope::Single },
+            { "Core", "Bezier Tessellation",          &Test_BezierTessellation,                 TestScope::Single },
+            { "Core", "ClipRect Math",                &Test_ClipRectMath,                       TestScope::Single },
+            { "Core", "ClipText & PixelClip",         &Test_ClipTextAndPixelClip,               TestScope::Matrix },
+            { "Core", "ClipText All Branches",        &Test_ClipTextAllBranches,                TestScope::Matrix },
+            { "Core", "ClipRect & State Stacks",      &Test_ClipAndStacks,                      TestScope::Single },
+            { "Core", "Style & Alpha Stacks",         &Test_StyleAndAlphaStacks,                TestScope::Single },
+            { "Core", "Themes & All StyleVars",       &Test_AllThemesAndStyleVarRoundtrip,      TestScope::Single },
+            { "Core", "ParseLabel & ID Overloads",    &Test_ParseLabelAndIDOverloads,           TestScope::Single },
+            { "Core", "Null Context Safety",          &Test_NullContextSafety,                  TestScope::Single },
+            { "Core", "DrawList Commands",            &Test_DrawListCmds,                       TestScope::Single },
+            { "Core", "DrawList Primitives & Stacks", &Test_DrawListPrimitivesAndStacks,        TestScope::Single },
+            { "Core", "DrawList Extra Edge Cases",    &Test_DrawListExtraEdgeCases,             TestScope::Single },
+            { "Core", "Render DrawData Order",        &Test_RenderDrawDataOrder,                TestScope::Single },
+            { "Core", "Polyline & Polygon Rules",     &Test_PolylineAndPolygonRules,            TestScope::Single },
+            { "Core", "Basic Widgets Behavior",       &Test_BasicWidgetsBehavior,               TestScope::Matrix },
+            { "Core", "HelpMarker Wrap & Tooltip",    &Test_HelpMarkerAutoWrapAndTooltip,       TestScope::Matrix },
+            { "Core", "TextWrapped Extreme Cases",    &Test_TextWrappedExtremeCases,            TestScope::Matrix },
+            { "Core", "Hotkey Modes",                 &Test_HotkeyModes,                        TestScope::Single },
+            { "Core", "HotKey Capture & ModePopup",   &Test_HotKeyCaptureAndModePopup,          TestScope::Matrix },
+            { "Core", "HotKey Extra Coverage",        &Test_HotKeyExtraCoverage,                TestScope::Matrix },
+            { "Core", "KeyRepeat Pulse",              &Test_KeyRepeat,                          TestScope::Single },
+            { "Core", "InputText Ops",                &Test_InputTextOps,                       TestScope::Matrix },
+            { "Core", "InputText Modes",              &Test_InputTextModes,                     TestScope::Matrix },
+            { "Core", "InputText Editing & Scroll",   &Test_InputTextEditingAndScroll,          TestScope::Matrix },
+            { "Core", "InputText UTF8 Del & AutoSel", &Test_InputTextUtf8DeleteAndAutoSelect,   TestScope::Matrix },
+            { "Core", "InputFloat Modes",             &Test_InputFloatModes,                    TestScope::Matrix },
+            { "Core", "IsItemHovered Delays",         &Test_IsItemHoveredDelays,                TestScope::Matrix },
+            { "Core", "IsItemHovered All Flags",      &Test_HoveredFlagsAll,                    TestScope::Matrix },
+            { "Core", "Item Lifecycle & Visibility",  &Test_ItemLifecycleAndVisibility,         TestScope::Matrix },
+            { "Core", "Layout SameLine/Indent/Wrap",  &Test_LayoutSameLineIndentWrap,           TestScope::Matrix },
+            { "Core", "ListClipper Accuracy",         &Test_ListClipperAccuracy,                TestScope::Matrix },
+            { "Core", "ListBox Scroll & Nesting",     &Test_ListBoxScrollAndNesting,            TestScope::Matrix },
+            { "Core", "ListBox Extra Edge Cases",     &Test_ListBoxExtraEdgeCases,              TestScope::Matrix },
+            { "Core", "TreeNode States",              &Test_TreeNodeStates,                     TestScope::Matrix },
+            { "Core", "TreeNode Inactive & Nesting",  &Test_TreeNodeInactiveTabAndNesting,      TestScope::Matrix },
+            { "Core", "Tooltip Isolation & Cache",    &Test_TooltipIsolationAndCache,           TestScope::Matrix },
+            { "Core", "EndPopup Backpatch",           &Test_EndPopupBackpatch,                  TestScope::Matrix },
+            { "Core", "Popup Rounding & Compaction",  &Test_PopupRoundingAndTextCompaction,     TestScope::Matrix },
+            { "Core", "Popup Occlusion & Drag",       &Test_PopupOcclusionAndTopmostDrag,       TestScope::Matrix },
+            { "Core", "Window Z-Order & Drag",        &Test_WindowZOrderAndDrag,                TestScope::Matrix },
+            { "Core", "Window Cond & Flags",          &Test_WindowCondAndFlags,                 TestScope::Matrix },
+            { "Core", "Window Scroll & Scrollbar",    &Test_WindowScrollAndScrollbar,           TestScope::Matrix },
+            { "Core", "Window Occlusion & DragLock",  &Test_WindowOcclusionAndDragExclusivity,  TestScope::Matrix },
+            { "Core", "Window Reopen & ResizeShrink", &Test_WindowReopenStaleDragAndResizeShrink, TestScope::Matrix },
+            { "Core", "ResetDragStates All",          &Test_ResetDragStatesAll,                 TestScope::Single },
+            { "Core", "ResizeGrip & Constraints",     &Test_WindowResizeGripAndConstraints,     TestScope::Matrix },
+            { "Core", "MenuBar & Menu Behavior",      &Test_MenuBarAndMenuBehavior,             TestScope::Matrix },
+            { "Core", "MenuBar Edge Cases",           &Test_MenuBarEdgeCases,                   TestScope::Matrix },
+            { "Core", "TabBar Reorder",               &Test_TabBarReorder,                      TestScope::Matrix },
+            { "Core", "TabBar Scroll & Pinning",      &Test_TabBarScrollAndPinning,             TestScope::Matrix },
+            { "Core", "TabBar Extra Edge Cases",      &Test_TabBarExtraEdgeCases,               TestScope::Matrix },
+            { "Core", "Slider Interaction & Input",   &Test_SliderInteractionAndInput,          TestScope::Matrix },
+            { "Core", "Slider Extra Modes & Hover",   &Test_SliderExtraModesAndHover,           TestScope::Matrix },
+            { "Core", "Combo Behavior",               &Test_ComboBehavior,                      TestScope::Matrix },
+            { "Core", "Combo Extra & Offscreen",      &Test_ComboExtraModesAndOffscreen,        TestScope::Matrix },
+            { "Core", "ColorPicker Interaction",      &Test_ColorPickerInteraction,             TestScope::Matrix },
+            { "Core", "ColorPicker Extra & LiveHex",  &Test_ColorPickerExtraModesAndHexLive,    TestScope::Matrix },
+            { "Core", "Nested Popup ClickMiddle",     &Test_NestedPopupClickMiddle,             TestScope::Matrix },
+            { "Core", "Window NoMouseInputs",         &Test_WindowNoMouseInputs,                TestScope::Matrix },
+            { "Core", "Context Isolation & Errors",   &Test_ContextIsolationAndErrors,          TestScope::Single },
+            { "Core", "CheckAndDrawErrors All",       &Test_CheckAndDrawErrorsAllStacks,        TestScope::Single },
+            { "Core", "Failed Report Formatting",     &Test_FailedTestsClipboardReport,         TestScope::Single },
+            { "Reg",  "MenuBar Hover Switch",         &Test_Reg_MenuBarSwitch,                  TestScope::Matrix },
+            { "Reg",  "MenuBar Submenu RightAlign",   &Test_Reg_MenuBarSubmenuRightAlignBackpatch, TestScope::Matrix },
+            { "Reg",  "Multi TabBar Width",           &Test_Reg_MultiTabBarWidth,               TestScope::Matrix },
+            { "Reg",  "Nested TabBar Isolation",      &Test_Reg_NestedTabBar,                   TestScope::Matrix },
+            { "Reg",  "Dual TabBar Scroll Drag",      &Test_Reg_DualTabBarScrollDrag,           TestScope::Matrix },
+            { "Reg",  "Popup ClickOutside",           &Test_Reg_PopupClickOutside,              TestScope::Matrix },
+            { "Reg",  "Nested Popup Close",           &Test_Reg_NestedPopupClose,               TestScope::Matrix },
+            { "Reg",  "Deep Nested Popup Stack",      &Test_Reg_DeepNestedPopupStack,           TestScope::Matrix },
+            { "Reg",  "Popup Input Focus Steal",      &Test_Reg_PopupInputFocusSteal,           TestScope::Matrix },
+            { "Reg",  "Slider Min == Max",            &Test_Reg_SliderMinEqMax,                 TestScope::Matrix },
+            { "Reg",  "Slider Width Cache",           &Test_Reg_SliderWidthCache,               TestScope::Matrix },
+            { "Reg",  "InputFloat Trailing Junk",     &Test_Reg_InputFloatTrailingJunk,         TestScope::Matrix },
+            { "Reg",  "ToWString Malformed UTF8",     &Test_Reg_ToWStringMalformed,             TestScope::Single },
+            { "Reg",  "TextWrapped Bounds",           &Test_Reg_TextWrappedBounds,              TestScope::Matrix },
+            { "Reg",  "ColorPicker Hex 6-Char",       &Test_Reg_ColorPickerHex6,                TestScope::Single },
+            { "Reg",  "Popup + Narrow ListBox",       &Test_Reg_PopupNarrowListBox,             TestScope::Matrix },
+            { "Reg",  "Stack Balance",                &Test_Reg_StackBalance,                   TestScope::Matrix },
+            { "Core", "UTF8 Edge & ToUTF8",           &Test_UTF8EdgeBoundariesAndToUTF8,        TestScope::Single },
+            { "Core", "UTF8 Width MultiChunk",        &Test_UTF8WidthSearchMultiChunk,          TestScope::Single },
+            { "Core", "Context Bindings & Callbacks", &Test_ContextBindingsAndCallbacks,        TestScope::Single },
+            { "Core", "Bezier Error & MaxDepth",      &Test_BezierAdaptiveErrorAndDepth,        TestScope::Single },
+            { "Core", "Polyline Sync & ReversedArc",  &Test_PolylineColorSyncAndReversedArcs,   TestScope::Single },
+            { "Core", "Scroll & Cursor Queries",      &Test_ScrollAndCursorQueries,             TestScope::Matrix },
+            { "Core", "Window Rounded & DragLock",    &Test_WindowRoundedChromeAndDragLock,     TestScope::Matrix },
+            { "Core", "Popup Dismiss & Dual MenuBar", &Test_PopupOutsideDismissAndDualMenuBar,  TestScope::Matrix },
+            { "Core", "InputText Pwd UTF8 & Align",   &Test_InputTextPasswordUtf8AndAlignment,  TestScope::Matrix },
+            { "Core", "InputText Focus & FloatEdge",  &Test_InputTextFocusTransferAndFloatEdge, TestScope::Matrix },
+            { "Core", "Widget ID Iso & Hex Edges",    &Test_WidgetIDIsolationAndColorHexEdges,  TestScope::Matrix },
+            { "Core", "TabBar DynTab & ResizeClamp",  &Test_TabBarDynamicTabAndResizeClamp,     TestScope::Matrix },
+            { "Core", "ListBox Popup & ScrollClip",   &Test_ListBoxPopupAndScrolledClipper,     TestScope::Matrix },
+            { "Core", "Layout HelpMarker & Disabled", &Test_LayoutHelpMarkerPopupAndDisabled,   TestScope::Matrix },
+            { "Core", "Frame ActiveId & RenderClear", &Test_FrameLifecycleActiveIdAndRenderClear, TestScope::Single },
         };
         return s_Tests;
     }
 
-    inline void RunTestEntry(TestEntry& entry, Shadow::GuiContext* sharedCtx) {
+    inline void RunTestEntry(TestEntry& entry, Shadow::GuiContext* sharedCtx, int profileIdx = -1) {
         if (!entry.Fn) return;
-        TestRunner runner;
+
         const auto t0 = std::chrono::steady_clock::now();
-        entry.Fn(runner, sharedCtx);
+        uint32_t totalChecks = 0;
+        uint32_t totalFailures = 0;
+        uint32_t profileRuns = 0;
+        std::string firstError;
+
+        if (entry.Scope == TestScope::Single) {
+            ScopedTestProfile sp(nullptr);
+            TestRunner runner;
+            entry.Fn(runner, sharedCtx);
+            totalChecks = runner.Checks;
+            totalFailures = runner.Failures;
+            firstError = std::move(runner.FirstError);
+            profileRuns = 1;
+        }
+        else {
+            const auto& profiles = GetTestProfiles();
+            const size_t beginIdx = (profileIdx >= 0 && static_cast<size_t>(profileIdx) < profiles.size())
+                ? static_cast<size_t>(profileIdx)
+                : 0;
+            const size_t endIdx = (profileIdx >= 0 && static_cast<size_t>(profileIdx) < profiles.size())
+                ? (beginIdx + 1)
+                : profiles.size();
+
+            for (size_t i = beginIdx; i < endIdx; ++i) {
+                const auto& profile = profiles[i];
+                if (profile.FontMode == FontMetricMode::Host && (!sharedCtx || !sharedCtx->TextSizeFn || !sharedCtx->DefaultFont)) {
+                    continue;
+                }
+                ScopedTestProfile sp(&profile);
+                TestRunner runner;
+                entry.Fn(runner, sharedCtx);
+                totalChecks += runner.Checks;
+                totalFailures += runner.Failures;
+                ++profileRuns;
+                if (runner.Failures > 0 && firstError.empty()) {
+                    firstError = std::format("[{}] {}", profile.Name, runner.FirstError);
+                }
+            }
+        }
+
         const auto t1 = std::chrono::steady_clock::now();
         entry.TimeMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
-        entry.Checks = runner.Checks;
-        entry.Failures = runner.Failures;
-        entry.LastError = std::move(runner.FirstError);
-        entry.Status = (runner.Failures == 0) ? TestStatus::Pass : TestStatus::Fail;
+        entry.Checks = totalChecks;
+        entry.Failures = totalFailures;
+        entry.LastError = std::move(firstError);
+        entry.Status = (profileRuns == 0)
+            ? TestStatus::NotRun
+            : ((totalFailures == 0) ? TestStatus::Pass : TestStatus::Fail);
     }
 
-    inline void RunAllTests(Shadow::GuiContext* sharedCtx) {
+    inline void RunAllTests(Shadow::GuiContext* sharedCtx, int profileIdx = -1) {
         for (auto& t : GetTests()) {
-            RunTestEntry(t, sharedCtx);
+            RunTestEntry(t, sharedCtx, profileIdx);
         }
     }
 
@@ -7028,6 +7276,7 @@ namespace Shadow_Test {
         // Test runner UI
         bool AutoRanOnce = false;
         int TestFilter = 0; // 0=All, 1=Fail, 2=Pass
+        int TestProfileIdx = 0; // 0=All Profiles, 1..N=Specific profile
         int SelectedTest = -1;
         int LastCopiedFailedCount = -1;
         double LastCopiedTime = -10.0;
@@ -7170,8 +7419,17 @@ namespace Shadow_Test {
             else ++notRun;
         }
 
+        static const std::vector<std::string> profileOptions = []() {
+            std::vector<std::string> opts;
+            opts.push_back("All Profiles");
+            for (const auto& p : GetTestProfiles()) {
+                opts.push_back(p.Name);
+            }
+            return opts;
+            }();
+
         if (Shadow::Button("Run All")) {
-            RunAllTests(ctx);
+            RunAllTests(ctx, st.TestProfileIdx - 1);
             st.LastCopiedFailedCount = -1;
         }
         Shadow::SameLine();
@@ -7189,6 +7447,8 @@ namespace Shadow_Test {
         Shadow::EndDisabled();
         Shadow::SameLine();
         Shadow::Combo("##Filter", &st.TestFilter, { "All", "Fail", "Pass" }, Shadow::ShadowComboFlags_NoText | Shadow::ShadowComboFlags_FitText | Shadow::ShadowComboFlags_NoRightAlign);
+        Shadow::SameLine();
+        Shadow::Combo("##Profile", &st.TestProfileIdx, profileOptions, Shadow::ShadowComboFlags_NoText | Shadow::ShadowComboFlags_FitText | Shadow::ShadowComboFlags_NoRightAlign);
         Shadow::SameLine();
         Shadow::TextColored(
             failed > 0 ? Shadow::Color{ 1.f, 0.35f, 0.35f, 1.f } : Shadow::Color{ 0.35f, 1.f, 0.45f, 1.f },
@@ -7218,7 +7478,7 @@ namespace Shadow_Test {
                 bool sel = (st.SelectedTest == static_cast<int>(i));
                 if (Shadow::Selectable(row, &sel)) {
                     st.SelectedTest = static_cast<int>(i);
-                    RunTestEntry(t, ctx);
+                    RunTestEntry(t, ctx, st.TestProfileIdx - 1);
                 }
                 Shadow::PopStyleColor();
             }
@@ -7778,7 +8038,7 @@ namespace Shadow_Test {
         if (Shadow::Begin("Shadow Test Engine", Shadow::ShadowWindowFlags_MenuBar)) {
             if (Shadow::BeginMenuBar()) {
                 if (Shadow::BeginMenu("File")) {
-                    if (Shadow::MenuItem("Run All", "F5")) RunAllTests(ctx);
+                    if (Shadow::MenuItem("Run All", "F5")) RunAllTests(ctx, st.TestProfileIdx - 1);
                     if (Shadow::MenuItem("Reset Tests")) ResetAllTests();
                     Shadow::MenuItem("Check Option", "Ctrl+T", &st.MenuCheck);
                     Shadow::MenuItem("Disabled Item", "", nullptr, false);
