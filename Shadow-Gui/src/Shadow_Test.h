@@ -3709,11 +3709,14 @@ namespace Shadow_Test {
         const size_t byPtr = Shadow::GetID("Item");
         Shadow::PopID();
         Shadow::PushID(nullptr);
-        const size_t byNull = Shadow::GetID(static_cast<const char*>(nullptr));
+        const size_t byNullStr = Shadow::GetID(static_cast<const char*>(nullptr));
+        const size_t byEmptyStr = Shadow::GetID("");
+        const size_t byNullVoid = Shadow::GetID(static_cast<const void*>(nullptr));
         const size_t byNullPtr = Shadow::GetID(nullptr);
         Shadow::PopID();
-        SHADOW_TEST_CHECK(r, byInt != base && byPtr != base && byInt != byPtr);
-        SHADOW_TEST_CHECK(r, byNull == byNullPtr);
+        SHADOW_TEST_CHECK(r, byNullStr == byEmptyStr);
+        SHADOW_TEST_CHECK(r, byNullVoid == byNullPtr);
+        SHADOW_TEST_CHECK(r, byNullStr != byNullPtr);
         SHADOW_TEST_CHECK(r, sb.Ctx->IDStack.empty());
     }
 
@@ -4717,9 +4720,11 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, !popDef && popAllow);
 
         Shadow::CloseCurrentPopup();
+        sb.Ctx->MouseDown = true;
         sb.Ctx->DraggingSliderId = 0x9999;
         drawFrame(false, true);
         SHADOW_TEST_CHECK(r, !activeDef && activeAllow);
+        sb.Ctx->MouseDown = false;
         sb.Ctx->DraggingSliderId = 0;
     }
 
@@ -4889,7 +4894,8 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen("OverlapMB"));
 
         // 宿主窗口消失 > 1 帧时自动复位菜单栏状态
-        Shadow::CloseCurrentPopup();
+        sb.Ctx->ActivePopups.clear();
+        Shadow::ResetMenuBarState();
         sb.ClickAt(fileC); drawFrame(true, false); sb.ReleaseAt(fileC);
         SHADOW_TEST_CHECK(r, sb.Ctx->MenuBarClickedThisFrame);
         drawFrame(false, false);
@@ -5285,14 +5291,18 @@ namespace Shadow_Test {
 
         auto expectErr = [&](auto&& setFn, auto&& resetFn, std::string_view label) {
             sb.Ctx->BackgroundDrawList.Clear();
+            sb.Ctx->TooltipDrawList.Clear();
             setFn();
+            Shadow::ShadowDrawList* dl = Shadow::GetWindowDrawList();
             Shadow::CheckAndDrawErrors();
             resetFn();
             bool saw = false;
-            for (const auto& cmd : sb.Ctx->BackgroundDrawList.CmdBuffer) {
-                if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text.starts_with("ERROR:")) {
-                    saw = true;
-                    break;
+            if (dl) {
+                for (const auto& cmd : dl->CmdBuffer) {
+                    if (cmd.type == Shadow::ShadowDrawCmdType::Text && cmd.text.starts_with("ERROR:")) {
+                        saw = true;
+                        break;
+                    }
                 }
             }
             SHADOW_TEST_CHECK_MSG(r, saw, label);

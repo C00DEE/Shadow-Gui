@@ -3291,6 +3291,9 @@ namespace Shadow {
     }
 
     inline void ShadowDrawList::AddRect(Vec2 pos, Vec2 size, Color color, float thickness, float rounding, ShadowDrawFlags flags) {
+        if (thickness <= 0.0f || size.x <= 0.0f || size.y <= 0.0f) {
+            return;
+        }
         GuiContext* ctx = GetCurrentContext();
         ShadowTexture tex = (ctx && !ctx->TextureStack.empty()) ? ctx->TextureStack.back() : ShadowTexture{};
 
@@ -3869,7 +3872,7 @@ namespace Shadow {
         GuiContext* ctx = GetCurrentContext();
         if (!ctx) return 0.f;
 
-        return GetEffectiveWindowPaddingX() + ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin;
+        return GetEffectiveWindowPaddingX() + (ctx->CurrentScrollbarWidth > 0.f ? (ctx->CurrentScrollbarWidth + ctx->Style.ScrollbarMargin) : 0.f);
     }
 
     inline float GetControlOffsetX() {
@@ -4593,7 +4596,6 @@ namespace Shadow {
         }
 
         bool hasActiveItem = ctx->ActiveInputId != 0 || ctx->DraggingSliderId != 0 ||
-            !ctx->ActivePopups.empty() ||
             ctx->IsDragging || ctx->IsResizing || ctx->IsDraggingScrollbar ||
             ctx->DraggingTabId != 0 || ctx->DraggingTabBarScrollId != 0 ||
             ctx->DraggingListBoxScrollId != 0;
@@ -4789,7 +4791,7 @@ namespace Shadow {
             }
         }
 
-        if (ctx->MouseClicked && !ctx->ActivePopups.empty()) {
+        if ((ctx->MouseClicked || ctx->RightMouseClicked) && !ctx->ActivePopups.empty()) {
             bool clickedInsideAny = false;
             for (int i = (int)ctx->ActivePopups.size() - 1; i >= 0; --i) {
                 size_t pid = ctx->ActivePopups[i];
@@ -4804,7 +4806,8 @@ namespace Shadow {
                 }
             }
             if (!clickedInsideAny) {
-                bool clickedInsideMenuBar = ctx->MenuBarClickedThisFrame &&
+                bool clickedInsideMenuBar = ctx->MouseClicked &&
+                    ctx->MenuBarClickedThisFrame &&
                     ctx->ActiveMenuBarWindowId != 0 &&
                     ctx->ActiveMenuBarMax.x > ctx->ActiveMenuBarMin.x &&
                     ctx->ActiveMenuBarMax.y > ctx->ActiveMenuBarMin.y &&
@@ -4817,6 +4820,7 @@ namespace Shadow {
                     ctx->ActivePopups.clear();
                     ctx->ActiveInputId = 0;
                     ctx->MouseClicked = false;
+                    ctx->RightMouseClicked = false;
                     ResetMenuBarState();
                 }
             }
@@ -6813,7 +6817,8 @@ namespace Shadow {
         bool hoveringListBox = IsMouseHovering(boxPos, { boxWidth, boxHeight });
         if (hoveringListBox) {
             ctx->HoveredListBoxIdCurrentFrame = id;
-            if (ctx->MouseWheel != 0.f) {
+            bool allowWheel = (ctx->HoveredListBoxIdPreviousFrame == 0 || ctx->HoveredListBoxIdPreviousFrame == id);
+            if (allowWheel && ctx->MouseWheel != 0.f) {
                 scrollY -= ctx->MouseWheel * ctx->Style.ScrollSpeed;
                 scrollY = std::clamp(scrollY, 0.f, maxScroll);
                 ctx->ScrollY = scrollY;
@@ -6862,6 +6867,7 @@ namespace Shadow {
 
         PopClipRect();
         float& scrollY = ctx->ListBoxScrollY[backup.Id];
+        scrollY = std::clamp(scrollY, 0.f, maxScroll);
 
         ctx->CurrentScrollbarWidth = 0.f;
 
@@ -8126,6 +8132,8 @@ namespace Shadow {
                     else if (reachedTextEnd && selMaxChar == visEndChar) {
                         selEndX = visStartX + MeasureTextSize(visStars).x;
                     }
+                    selStartX = std::clamp(selStartX, visClipMinX, visClipMaxX);
+                    selEndX = std::clamp(selEndX, visClipMinX, visClipMaxX);
                     if (selEndX > selStartX) {
                         GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + ctx->Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
                     }
@@ -8220,6 +8228,8 @@ namespace Shadow {
                     else if (visEndByte == sv.size()) {
                         selEndX = visStartX + MeasureTextSize(sv.substr(visStartByte, visEndByte - visStartByte)).x;
                     }
+                    selStartX = std::clamp(selStartX, visClipMinX, visClipMaxX);
+                    selEndX = std::clamp(selEndX, visClipMinX, visClipMaxX);
                     if (selEndX > selStartX) {
                         GetWindowDrawList()->AddRectFilled({ selStartX, pos.y + ctx->Style.InputTextSelectionPaddingY }, { selEndX - selStartX, size.y - ctx->Style.InputTextSelectionPaddingY * 2.f }, GetColor(GuiCol_SliderGrab));
                     }
