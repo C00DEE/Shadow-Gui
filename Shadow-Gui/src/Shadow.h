@@ -669,6 +669,7 @@ namespace Shadow {
         bool ParentIsScrollApplied = true;
         bool IsTopLevelTabBar = false;
         bool Skipped = false;
+        bool HasActiveTabBodyThisFrame = false;
         Vec2 BodyClipMin = { 0.f, 0.f };
         Vec2 BodyClipMax = { 0.f, 0.f };
     };
@@ -6545,7 +6546,7 @@ namespace Shadow {
             return false;
         }
 
-        const TabBarState& tabBar = ctx->TabBarStateStack.back();
+        TabBarState& tabBar = ctx->TabBarStateStack.back();
         std::string_view display; size_t id; ParseLabel(name, display, id);
 
         size_t tabBarId = ctx->CurrentTabBarId;
@@ -6651,12 +6652,16 @@ namespace Shadow {
 
         if (currentActiveTabId == 0) currentActiveTabId = id;
 
-        bool isActive = (currentActiveTabId == id);
-        ctx->InActiveTab = isActive;
+        bool isSelected = (currentActiveTabId == id);
+        bool showBody = isSelected && !tabBar.HasActiveTabBodyThisFrame;
+        if (showBody) {
+            tabBar.HasActiveTabBodyThisFrame = true;
+        }
+        ctx->InActiveTab = showBody;
 
         if (!isDraggingSelf) {
-            Color bgColor = isActive ? GetColor(GuiCol_TabActive) : (hovered ? GetColor(GuiCol_TabHovered) : GetColor(GuiCol_Tab));
-            Color textColor = isActive ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_TextDisabled);
+            Color bgColor = isSelected ? GetColor(GuiCol_TabActive) : (hovered ? GetColor(GuiCol_TabHovered) : GetColor(GuiCol_Tab));
+            Color textColor = isSelected ? GetColor(GuiCol_TextHighlight) : GetColor(GuiCol_TextDisabled);
 
             if (tabVisible) {
                 PushClipRect(clipMin, clipMax);
@@ -6669,7 +6674,7 @@ namespace Shadow {
         // Header 画完了，恢复压入 BeginTabBar 的内容剪裁框
         PushClipRect(tabBar.BodyClipMin, tabBar.BodyClipMax);
 
-        if (isActive) {
+        if (showBody) {
             float activeScrollbarWidth = ctx->CurrentScrollbarWidth;
             Vec2 tabItemClipMin = tabBar.BodyClipMin;
             Vec2 tabItemClipMax = tabBar.BodyClipMax;
@@ -6679,7 +6684,7 @@ namespace Shadow {
             PushClipRect(tabItemClipMin, tabItemClipMax);
         }
 
-        return isActive;
+        return showBody;
     }
 
     inline void EndTabItem() {
