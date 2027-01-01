@@ -1338,9 +1338,14 @@ namespace Shadow_Test {
         float finalAutoY = 0.f;
         float startAutoY = 0.f;
 
+        const auto& st = Shadow::GetStyle();
+        const float titleBarH = std::max(st.TitleBarMinHeight, sb.Ctx->ItemHeight + st.TitleBarPaddingY);
+        const float winPadY = std::max(st.WindowPadding.y, Shadow::CalcRoundedCornerSafePadding(st.WindowRounding));
+        const float winH = std::max(st.WindowMinSize.y, titleBarH + winPadY * 2.f + 2.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y + 100.f + st.ItemSpacing.y));
+
         Shadow::NewFrame();
         Shadow::SetNextWindowPos({ 20.f, 20.f });
-        Shadow::SetNextWindowSize({ 300.f, 240.f });
+        Shadow::SetNextWindowSize({ 300.f, winH });
         Shadow::Begin("ClipperWin");
         if (Shadow::BeginListBox("Fixed", { 200.f, 100.f })) {
             startFixedY = Shadow::GetCursorPosY();
