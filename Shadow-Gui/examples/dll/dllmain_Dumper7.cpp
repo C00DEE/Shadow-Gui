@@ -14,6 +14,7 @@
 // #include "../../examples/legacy/Example.h"
 #include "../../examples/legacy/Example_Nav.h"
 #include "../../misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../misc/fonts/HarmonyOS_Sans_SC_Regular.h"
 #include "../../external/ezVMT/include/ezVMT.hpp"
 
 namespace Hook {
@@ -80,7 +81,9 @@ namespace Hook {
 
     void RenderSecondaryContextUI(Shadow::ShadowFont font) {
         Shadow::PushFont(font);
+        Shadow::PushTextPixelSnap(true);
         Shadow::ShowDemoWindow();
+        Shadow::PopTextPixelSnap();
         Shadow::PopFont();
     }
 
@@ -309,7 +312,8 @@ namespace Hook {
             }
             */
 
-            Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 14);
+            Shadow::ShadowFont font1 = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 12);
+            Shadow::ShadowFont font2 = Shadow::LoadFontFromBuffer(g_Fonts::HarmonyOS_Sans_SC_Regular, sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular), 12);
 
             // Shadow::StyleColorsOcean();
             // Shadow::PushFont(font, G_SIZE);
@@ -317,11 +321,11 @@ namespace Hook {
 
             Shadow::SetNextWindowPos({ 100.f, 100.f }, Shadow::ShadowCond_Once);
 
-            Shadow::PushFont(font);
-            // Shadow::PushTextPixelSnap();
+            Shadow::PushFont(font2);
+            Shadow::PushTextPixelSnap(true);
             // Shadow::ShowDemoWindow();
             Shadow_Test::ShowTestWindow();
-            // Shadow::PopTextPixelSnap();
+            Shadow::PopTextPixelSnap();
             Shadow::PopFont();
 
             // Shadow::PopFont();
