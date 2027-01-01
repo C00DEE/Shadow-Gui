@@ -5627,7 +5627,7 @@ namespace Shadow_Test {
         std::vector<float> params;
 
         // 共线贝塞尔曲线应最小段数结束
-        Shadow::TessellateBezierCubic({ 0.f, 0.f }, { 33.f, 0.f }, { 66.f, 0.f }, { 100.f, 0.f }, pts, &params);
+        Shadow::TessellateBezierCubic({ 0.f, 0.f }, { 100.f / 3.f, 0.f }, { 200.f / 3.f, 0.f }, { 100.f, 0.f }, pts, &params);
         SHADOW_TEST_CHECK(r, pts.size() == 2 && params.size() == 2);
         Shadow::TessellateBezierQuadratic({ 0.f, 0.f }, { 50.f, 0.f }, { 100.f, 0.f }, pts, &params);
         SHADOW_TEST_CHECK(r, pts.size() == 2 && params.size() == 2);
@@ -6667,6 +6667,7 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, expPopW > autoPopW && expPopW >= 240.f);
 
         // 悬停弹窗内 HelpMarker 显示 Tooltip 且不污染 PopupStack
+        drawFrame(false, false);
         Shadow::AddMousePosEvent(hmC.x, hmC.y);
         drawFrame(false, false);
         SHADOW_TEST_CHECK(r, !sb.Ctx->TooltipDrawList.CmdBuffer.empty() && sb.Ctx->PopupStack.empty());
