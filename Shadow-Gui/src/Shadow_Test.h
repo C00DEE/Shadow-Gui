@@ -4468,7 +4468,7 @@ namespace Shadow_Test {
 
         auto& st = Shadow::GetStyle();
         const float origRounding = st.PopupRounding;
-        st.PopupRounding = 16.f;
+        st.PopupRounding = std::ceil(st.CPPadding / Shadow::ROUNDED_CORNER_INSET_FACTOR) + 12.f;
 
         Shadow::Color col{ 0.f, 1.f, 0.f, 0.5f };
         float rgbOnly[3] = { 1.f, 0.f, 0.f };
@@ -4516,6 +4516,14 @@ namespace Shadow_Test {
         const float effRound = Shadow::CalcEffectiveRounding(st.PopupRounding, sb.Ctx->Windows[popId].Size);
         const float pad = std::max(st.CPPadding, Shadow::CalcRoundedCornerSafePadding(effRound));
         const Shadow::Vec2 svPos = { popStart.x + pad, popStart.y + pad };
+        const float hexBoxHBase = std::max(st.ColorPickerHexBoxMinHeight, sb.Ctx->ItemHeight + st.ColorPickerHexBoxExtraHeight);
+        const float baseW = st.CPPadding * 2.f + st.CPSVSize + st.CPSpacing * 2.f + st.CPHueWidth + st.CPAlphaWidth;
+        const float baseH = st.CPPadding * 2.f + st.CPSVSize + st.CPSpacing + hexBoxHBase;
+        const float expectedExtra = (Shadow::CalcRoundedCornerSafePadding(effRound) - st.CPPadding) * 2.f;
+        SHADOW_TEST_CHECK(r, expectedExtra > 0.f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[popId].Size.x, baseW + expectedExtra, 0.5f);
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[popId].Size.y, baseH + expectedExtra, 0.5f);
+
         sb.ClickAt({ svPos.x + st.CPSVSize * 0.5f, svPos.y + st.CPSVSize * 0.5f });
         drawFrame(false);
         Shadow::AddMousePosEvent(svPos.x + st.CPSVSize * 0.8f, svPos.y + st.CPSVSize * 0.2f);
