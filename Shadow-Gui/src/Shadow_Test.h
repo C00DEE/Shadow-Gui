@@ -4916,9 +4916,8 @@ namespace Shadow_Test {
         // 弹窗遮挡 MenuBar 的 Quick 项时，点击 Quick 不得穿透触发且弹窗保持打开
         sb.ClickAt(fileC); drawFrame(true, true); sb.ReleaseAt(fileC);
         const auto& ovWin = sb.Ctx->Windows[Shadow::GetID("OverlapMB")];
-        const bool coversQuick = Shadow::IsMouseHoveringRaw(ovWin.Pos, ovWin.Size) ||
-            (quickC.x >= ovWin.Pos.x && quickC.x <= ovWin.Pos.x + ovWin.Size.x &&
-                quickC.y >= ovWin.Pos.y && quickC.y <= ovWin.Pos.y + ovWin.Size.y);
+        const bool coversQuick = (quickC.x >= ovWin.Pos.x && quickC.x <= ovWin.Pos.x + ovWin.Size.x &&
+            quickC.y >= ovWin.Pos.y && quickC.y <= ovWin.Pos.y + ovWin.Size.y);
         SHADOW_TEST_CHECK(r, coversQuick);
         sb.ClickAt(quickC); drawFrame(true, false); sb.ReleaseAt(quickC);
         SHADOW_TEST_CHECK(r, Shadow::IsPopupOpen("OverlapMB"));
