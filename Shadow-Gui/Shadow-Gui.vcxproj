@@ -78,8 +78,6 @@
     <ClInclude Include="external\MinHook\src\hde\table32.h" />
     <ClInclude Include="external\MinHook\src\hde\table64.h" />
     <ClInclude Include="external\MinHook\src\trampoline.h" />
-    <ClInclude Include="misc\fonts\CangErShuYuanTi_W03.h" />
-    <ClInclude Include="misc\textures\Shadow_Titlebar.h" />
     <ClInclude Include="src\Backend_Dumper7.h" />
     <ClInclude Include="src\Backend_DX11.h" />
     <ClInclude Include="src\Backend_DX12.h" />

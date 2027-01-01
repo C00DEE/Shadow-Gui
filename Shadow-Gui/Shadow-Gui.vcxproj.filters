@@ -131,12 +131,6 @@
     <ClInclude Include="external\MinHook\src\hde\table64.h">
       <Filter>Shadow-Gui\external\MinHook\src\hde</Filter>
     </ClInclude>
-    <ClInclude Include="misc\textures\Shadow_Titlebar.h">
-      <Filter>Shadow-Gui\misc\textures</Filter>
-    </ClInclude>
-    <ClInclude Include="misc\fonts\CangErShuYuanTi_W03.h">
-      <Filter>Shadow-Gui\misc\fonts</Filter>
-    </ClInclude>
     <ClInclude Include="src\Backend_Dumper7.h">
       <Filter>Shadow-Gui\src</Filter>
     </ClInclude>
