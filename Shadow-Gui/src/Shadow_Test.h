@@ -7304,50 +7304,46 @@ namespace Shadow_Test {
         int ButtonClicks = 0;
         int ImageBtnClicks = 0;
 
-        std::string TextBasic = "Hello Shadow";
-        std::string TextHint;
-        std::string TextUtf8 = "中文测试 ABC 😀";
-        std::string TextLong = "0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz_0123456789";
-        std::string TextPass = "Secret123";
-        std::string TextHex = "DEADBEEF";
-        std::string TextDec = "123.45";
-        std::string TextReadOnly = "ReadOnly Text";
-        float InputF1 = 12.345f;
-        float InputF2 = 0.0f;
+        std::string TextDefault = "Hello Shadow";
+        std::string TextCustom = "Hello 中文 😀";
+        int CustomInputTextFlags = Shadow::ShadowInputTextFlags_None;
 
-        float SliderBasic = 0.5f;
-        float SliderStep = 25.0f;
-        float SliderNeg = -10.0f;
-        float SliderZeroRange = 5.0f;
-        bool SliderWideRange = false;
-        float SliderDynamic = 0.5f;
+        float InputFDefault = 12.345f;
+        float InputFCustom = 0.0f;
+        int CustomInputFloatFlags = Shadow::ShadowInputTextFlags_None;
 
-        int ComboIdx = 1;
-        int ComboFitIdx = 0;
-        int ComboEmptyIdx = -1;
-        int ComboLongIdx = 0;
+        float SliderDefault = 0.5f;
+        float SliderCustom = 25.0f;
+        int CustomSliderFlags = Shadow::ShadowSliderFlags_None;
+
+        int ComboDefaultIdx = 1;
+        int ComboCustomIdx = 0;
+        int CustomComboFlags = Shadow::ShadowComboFlags_None;
         std::vector<std::string> ComboItems = { "Alpha", "Beta", "Gamma", "Delta" };
-        std::vector<std::string> ComboEmpty;
-        std::vector<std::string> ComboMany;
 
-        Shadow::Color Color1 = { 0.25f, 0.65f, 1.0f, 0.85f };
-        float ColorRGB[3] = { 0.9f, 0.4f, 0.2f };
-        float ColorRGBA[4] = { 0.2f, 0.9f, 0.5f, 0.5f };
+        Shadow::Color ColorDefault = { 0.25f, 0.65f, 1.0f, 0.85f };
+        Shadow::Color ColorCustom = { 0.2f, 0.9f, 0.5f, 0.5f };
+        int CustomColorPickerFlags = Shadow::ShadowColorPickerFlags_None;
 
-        int HotkeySimple = Shadow::ShadowKey_F5;
-        int HotkeyAdv = Shadow::ShadowKey_V;
-        bool HotkeyActive = false;
-        Shadow::HotkeyMode HotkeyModeVal = Shadow::HotkeyMode::ToggleOn;
+        int HotkeyDefault = Shadow::ShadowKey_F5;
+        bool HotkeyDefaultActive = false;
+        Shadow::HotkeyMode HotkeyDefaultMode = Shadow::HotkeyMode::ToggleOn;
+        int HotkeyCustom = Shadow::ShadowKey_V;
+        bool HotkeyCustomActive = false;
+        Shadow::HotkeyMode HotkeyCustomMode = Shadow::HotkeyMode::HoldOn;
+        int CustomHotkeyFlags = Shadow::ShadowHotkeyFlags_None;
 
         // Layout tab
         bool DisableBlock = true;
-        bool ShowExtraTabBar = false;
+        int CustomTreeNodeFlags = Shadow::ShadowTreeNodeFlags_None;
+        int CustomTabBarFlags = Shadow::ShadowTabBarFlags_None;
         int ListSelected = 0;
         int ClipperItemCount = 10000;
         bool ClipperAutoHeight = false;
 
         // Style tab
         int ThemeIdx = 0;
+        float TestAlpha = 1.0f;
         float TestGamma = 1.0f;
         bool UseOutline = false;
         bool UsePixelSnap = false;
@@ -7355,17 +7351,13 @@ namespace Shadow_Test {
         float CustomFontScale = 1.0f;
 
         // Window flags test window
-        bool FlagNoResize = false;
-        bool FlagNoMove = false;
-        bool FlagNoScrollbar = false;
-        bool FlagNoTitleBar = false;
-        bool FlagNoMouseInputs = false;
+        int CustomWindowFlags = Shadow::ShadowWindowFlags_None;
         int TitleAlign = 0; // 0=L, 1=C, 2=R
 
         // DrawList tab
         bool DrawAnimate = true;
         float DrawRounding = 8.f;
-        int DrawCornerPreset = 0; // 0=All,1=Top,2=Bottom,3=Left,4=Right,5=None
+        int DrawCornerFlags = Shadow::ShadowDrawFlags_RoundCornersAll;
 
         // Inspector tab
         int LastItemClickCount[3] = { 0, 0, 0 };
@@ -7374,13 +7366,6 @@ namespace Shadow_Test {
         Shadow::GuiContext* DefaultLogoCtx = nullptr;
         Shadow::ShadowTexture DefaultLogoTex{};
         bool DefaultLogoLoadTried = false;
-
-        TestState() {
-            ComboMany.reserve(24);
-            for (int i = 0; i < 24; ++i) {
-                ComboMany.push_back(std::format("Option {:02d}", i));
-            }
-        }
     };
 
     inline TestState& GetState() {
@@ -7415,6 +7400,146 @@ namespace Shadow_Test {
             );
         }
         return st.DefaultLogoTex;
+    }
+
+    // 信息面板语义色板与复选下拉框组件
+    namespace Palette {
+        constexpr Shadow::Color Section = { 0.45f, 0.78f, 1.00f, 1.00f }; // 分节标题
+        constexpr Shadow::Color Label = { 0.56f, 0.63f, 0.72f, 1.00f }; // 字段名
+        constexpr Shadow::Color Value = { 0.93f, 0.96f, 1.00f, 1.00f }; // 主数值
+        constexpr Shadow::Color Muted = { 0.40f, 0.46f, 0.54f, 1.00f }; // 零值/空闲/未激活
+        constexpr Shadow::Color Accent = { 1.00f, 0.80f, 0.32f, 1.00f }; // 活跃ID/高亮数值
+        constexpr Shadow::Color Ok = { 0.35f, 0.95f, 0.45f, 1.00f }; // 正常/通过/true
+        constexpr Shadow::Color Warn = { 1.00f, 0.68f, 0.25f, 1.00f }; // 警告
+        constexpr Shadow::Color Error = { 1.00f, 0.35f, 0.35f, 1.00f }; // 错误/失败/负栈
+    }
+
+    struct FlagOption {
+        const char* Name;
+        int Flag;
+    };
+
+    inline const char* GetMouseCursorName(Shadow::ShadowMouseCursor c) noexcept {
+        switch (c) {
+        case Shadow::ShadowMouseCursor_None:       return "None";
+        case Shadow::ShadowMouseCursor_Arrow:      return "Arrow";
+        case Shadow::ShadowMouseCursor_TextInput:  return "TextInput";
+        case Shadow::ShadowMouseCursor_ResizeAll:  return "ResizeAll";
+        case Shadow::ShadowMouseCursor_ResizeNS:   return "ResizeNS";
+        case Shadow::ShadowMouseCursor_ResizeEW:   return "ResizeEW";
+        case Shadow::ShadowMouseCursor_ResizeNESW: return "ResizeNESW";
+        case Shadow::ShadowMouseCursor_ResizeNWSE: return "ResizeNWSE";
+        case Shadow::ShadowMouseCursor_Hand:       return "Hand";
+        case Shadow::ShadowMouseCursor_NotAllowed: return "NotAllowed";
+        default:                                   return "Unknown";
+        }
+    }
+
+    inline void DrawSectionHeader(std::string_view title) {
+        Shadow::Spacing({ 0.f, 2.f });
+        Shadow::TextColored(Palette::Section, title);
+        Shadow::Separator();
+    }
+
+    inline void DrawKV(std::string_view key, std::string_view value, float valueOffsetX, Shadow::Color valColor = Palette::Value) {
+        Shadow::TextColored(Palette::Label, key);
+        Shadow::SameLine(valueOffsetX);
+        Shadow::TextColored(valColor, value);
+    }
+
+    inline void DrawKVInline(std::string_view key, std::string_view value, float keyOffsetX, float valOffsetX, Shadow::Color valColor = Palette::Value) {
+        if (keyOffsetX > 0.f) {
+            Shadow::SameLine(keyOffsetX);
+        }
+        Shadow::TextColored(Palette::Label, key);
+        Shadow::SameLine(valOffsetX);
+        Shadow::TextColored(valColor, value);
+    }
+
+    inline void DrawStackCell(std::string_view name, int64_t value, float keyOffsetX, float valOffsetX) {
+        const Shadow::Color col = (value < 0) ? Palette::Error : (value > 0 ? Palette::Accent : Palette::Muted);
+        DrawKVInline(name, std::to_string(value), keyOffsetX, valOffsetX, col);
+    }
+
+    inline void DrawFlagsDropdown(std::string_view label, int* flags, const std::vector<FlagOption>& options) {
+        Shadow::GuiContext* ctx = Shadow::GetCurrentContext();
+        if (!ctx || !ctx->InActiveTab || !flags) return;
+
+        Shadow::PushID(label);
+
+        int activeCount = 0;
+        for (const auto& opt : options) {
+            if ((*flags & opt.Flag) != 0) ++activeCount;
+        }
+
+        const auto& st = Shadow::GetStyle();
+        const float itemH = ctx->ItemHeight;
+        const float triSize = itemH * st.ComboArrowSizeRatio;
+        const std::string displayText = std::format("{} ({}/{})", label, activeCount, options.size());
+        const float btnW = Shadow::MeasureTextSize(displayText).x + st.FramePadding.x * 3.f + triSize;
+        const Shadow::Vec2 btnPos = Shadow::GetCursorScreenPos();
+
+        if (Shadow::Button("##Trigger", { btnW, itemH })) {
+            if (Shadow::IsPopupOpen("##FlagsPopup")) {
+                Shadow::CloseCurrentPopup();
+            }
+            else {
+                Shadow::OpenPopup("##FlagsPopup");
+                Shadow::SetNextWindowPos({ btnPos.x, btnPos.y + itemH + 2.f });
+            }
+            ctx->MouseClicked = false;
+        }
+
+        if (Shadow::IsItemVisible()) {
+            const Shadow::Vec2 mn = Shadow::GetItemRectMin();
+            const Shadow::Vec2 mx = Shadow::GetItemRectMax();
+            auto* dl = Shadow::GetWindowDrawList();
+            const Shadow::Color textCol = Shadow::GetColor(Shadow::GuiCol_Text);
+            dl->AddText({ mn.x + st.FramePadding.x, mn.y + st.FramePadding.y }, textCol, displayText);
+
+            const Shadow::Vec2 triPos = { mx.x - st.FramePadding.x - triSize, mn.y + (itemH - triSize) * 0.5f };
+            dl->AddTriangleFilled(
+                { triPos.x, triPos.y + triSize * 0.25f },
+                { triPos.x + triSize, triPos.y + triSize * 0.25f },
+                { triPos.x + triSize * 0.5f, triPos.y + triSize * 0.75f },
+                textCol
+            );
+        }
+
+        if (Shadow::BeginPopup("##FlagsPopup", Shadow::ShadowWindowFlags_NoMove)) {
+            if (Shadow::Button("All")) {
+                for (const auto& opt : options) {
+                    *flags |= opt.Flag;
+                }
+            }
+            Shadow::SameLine();
+            if (Shadow::Button("Clear")) {
+                *flags = 0;
+            }
+            Shadow::SameLine();
+            Shadow::TextColored(Palette::Accent, std::format("0x{:X}", static_cast<unsigned int>(*flags)));
+
+            float contentW = Shadow::MeasureTextSize("All").x + Shadow::MeasureTextSize("Clear").x
+                + Shadow::MeasureTextSize("0xFFFF").x + st.FramePadding.x * 4.f + st.ItemSpacing.x * 2.f;
+            for (const auto& opt : options) {
+                contentW = std::max(contentW, itemH + st.LabelSpacing + Shadow::MeasureTextSize(opt.Name).x);
+            }
+            Shadow::Separator({ contentW, st.SeparatorHeight });
+
+            for (const auto& opt : options) {
+                bool checked = (*flags & opt.Flag) != 0;
+                Shadow::Checkbox(opt.Name, &checked);
+                if (checked) {
+                    *flags |= opt.Flag;
+                }
+                else {
+                    *flags &= ~opt.Flag;
+                }
+            }
+        }
+        Shadow::EndPopup();
+
+        Shadow::PopID();
     }
 
     // 4. 分页渲染函数
@@ -7459,12 +7584,12 @@ namespace Shadow_Test {
         Shadow::Combo("##Profile", &st.TestProfileIdx, profileOptions, Shadow::ShadowComboFlags_NoText | Shadow::ShadowComboFlags_FitText | Shadow::ShadowComboFlags_NoRightAlign);
         Shadow::SameLine();
         Shadow::TextColored(
-            failed > 0 ? Shadow::Color{ 1.f, 0.35f, 0.35f, 1.f } : Shadow::Color{ 0.35f, 1.f, 0.45f, 1.f },
+            failed > 0 ? Palette::Error : Palette::Ok,
             std::format("P:{} F:{} N:{}", passed, failed, notRun)
         );
         if (st.LastCopiedFailedCount > 0 && (ctx->RealTimeSeconds - st.LastCopiedTime) < 2.0) {
             Shadow::SameLine();
-            Shadow::TextColored({ 0.35f, 0.95f, 0.45f, 1.f }, std::format("Copied {}", st.LastCopiedFailedCount));
+            Shadow::TextColored(Palette::Ok, std::format("Copied {}", st.LastCopiedFailedCount));
         }
 
         Shadow::Separator();
@@ -7479,8 +7604,8 @@ namespace Shadow_Test {
                 const std::string row = std::format("{} [{}] {} ({} chk, {:.2f}ms)##t{}", tag, t.Category, t.Name, t.Checks, t.TimeMs, i);
 
                 Shadow::Color col = Shadow::GetStyle().Colors[Shadow::GuiCol_Text];
-                if (t.Status == TestStatus::Pass) col = { 0.35f, 0.95f, 0.45f, 1.f };
-                else if (t.Status == TestStatus::Fail) col = { 1.f, 0.35f, 0.35f, 1.f };
+                if (t.Status == TestStatus::Pass) col = Palette::Ok;
+                else if (t.Status == TestStatus::Fail) col = Palette::Error;
 
                 Shadow::PushStyleColor(Shadow::GuiCol_Text, col);
                 bool sel = (st.SelectedTest == static_cast<int>(i));
@@ -7495,13 +7620,27 @@ namespace Shadow_Test {
 
         if (st.SelectedTest >= 0 && st.SelectedTest < static_cast<int>(tests.size())) {
             const auto& t = tests[static_cast<size_t>(st.SelectedTest)];
-            Shadow::Separator();
-            Shadow::Text(std::format("Selected: [{}] {}", t.Category, t.Name));
+            DrawSectionHeader("Selected Test");
+
+            const char* statusText = (t.Status == TestStatus::Pass) ? "PASS" : (t.Status == TestStatus::Fail ? "FAIL" : "NOT RUN");
+            const Shadow::Color statusCol = (t.Status == TestStatus::Pass) ? Palette::Ok : (t.Status == TestStatus::Fail ? Palette::Error : Palette::Muted);
+            const float availW = std::max(360.f, Shadow::GetWindowSize().x - Shadow::GetRightMargin() * 2.f);
+            const float col2X = std::max(240.f, availW * 0.52f);
+            const float lblW = Shadow::MeasureTextSize("Category:").x + 12.f;
+
+            DrawKV("Name:", t.Name, lblW, Palette::Value);
+            DrawKVInline("Status:", statusText, col2X, col2X + lblW, statusCol);
+
+            DrawKV("Category:", t.Category, lblW, Palette::Section);
+            DrawKVInline("Checks:", std::format("{} ({} fail)", t.Checks, t.Failures), col2X, col2X + lblW, t.Failures > 0 ? Palette::Error : Palette::Value);
+
+            DrawKV("Time:", std::format("{:.3f} ms", t.TimeMs), lblW, Palette::Value);
+            DrawKVInline("Scope:", t.Scope == TestScope::Matrix ? "Matrix" : "Single", col2X, col2X + lblW, Palette::Muted);
+
             if (t.Status == TestStatus::Fail && !t.LastError.empty()) {
-                Shadow::TextColored({ 1.f, 0.35f, 0.35f, 1.f }, t.LastError);
-            }
-            else if (t.Status == TestStatus::Pass) {
-                Shadow::TextColored({ 0.35f, 0.95f, 0.45f, 1.f }, std::format("OK ({} checks, {:.3f} ms)", t.Checks, t.TimeMs));
+                Shadow::Spacing({ 0.f, 2.f });
+                Shadow::TextColored(Palette::Label, "Error:");
+                Shadow::TextWrapped(Palette::Error, t.LastError);
             }
         }
 
@@ -7514,6 +7653,40 @@ namespace Shadow_Test {
     }
 
     inline void DrawTab_Widgets(TestState& st, Shadow::ShadowTexture testTex) {
+        static const std::vector<FlagOption> kInputTextFlags = {
+            { "CharsDecimal",       Shadow::ShadowInputTextFlags_CharsDecimal },
+            { "CharsHexadecimal",   Shadow::ShadowInputTextFlags_CharsHexadecimal },
+            { "CharsScientific",    Shadow::ShadowInputTextFlags_CharsScientific },
+            { "CharsUppercase",     Shadow::ShadowInputTextFlags_CharsUppercase },
+            { "CharsNoBlank",       Shadow::ShadowInputTextFlags_CharsNoBlank },
+            { "EscapeClearsAll",    Shadow::ShadowInputTextFlags_EscapeClearsAll },
+            { "ReadOnly",           Shadow::ShadowInputTextFlags_ReadOnly },
+            { "Password",           Shadow::ShadowInputTextFlags_Password },
+            { "AutoSelectAll",      Shadow::ShadowInputTextFlags_AutoSelectAll },
+            { "ParseEmptyRefVal",   Shadow::ShadowInputTextFlags_ParseEmptyRefVal },
+            { "DisplayEmptyRefVal", Shadow::ShadowInputTextFlags_DisplayEmptyRefVal },
+            { "NoName",             Shadow::ShadowInputTextFlags_NoName },
+            { "AlignCenter",        Shadow::ShadowInputTextFlags_AlignCenter },
+        };
+        static const std::vector<FlagOption> kSliderFlags = {
+            { "NoText",       Shadow::ShadowSliderFlags_NoText },
+            { "NoRightAlign", Shadow::ShadowSliderFlags_NoRightAlign },
+        };
+        static const std::vector<FlagOption> kComboFlags = {
+            { "NoText",       Shadow::ShadowComboFlags_NoText },
+            { "NoRightAlign", Shadow::ShadowComboFlags_NoRightAlign },
+            { "FitText",      Shadow::ShadowComboFlags_FitText },
+        };
+        static const std::vector<FlagOption> kColorPickerFlags = {
+            { "NoText",       Shadow::ShadowColorPickerFlags_NoText },
+            { "NoRightAlign", Shadow::ShadowColorPickerFlags_NoRightAlign },
+        };
+        static const std::vector<FlagOption> kHotkeyFlags = {
+            { "NoText",         Shadow::ShadowHotkeyFlags_NoText },
+            { "NoRightAlign",   Shadow::ShadowHotkeyFlags_NoRightAlign },
+            { "NoStateDisplay", Shadow::ShadowHotkeyFlags_NoStateDisplay },
+        };
+
         if (Shadow::TreeNode("Text & HelpMarker", Shadow::ShadowTreeNodeFlags_DefaultOpen | Shadow::ShadowTreeNodeFlags_Framed)) {
             Shadow::Text("Text");
             Shadow::SameLine();
@@ -7563,64 +7736,60 @@ namespace Shadow_Test {
         Shadow::TreePop();
 
         if (Shadow::TreeNode("InputText & InputFloat", Shadow::ShadowTreeNodeFlags_Framed)) {
-            Shadow::InputText("Basic", st.TextBasic);
-            Shadow::InputTextWithHint("Hint", "type here...", st.TextHint);
-            Shadow::InputText("UTF-8", st.TextUtf8);
-            Shadow::InputText("Long", st.TextLong);
-            Shadow::InputText("Password", st.TextPass, Shadow::ShadowInputTextFlags_Password);
-            Shadow::InputText("Hex Upper", st.TextHex, Shadow::ShadowInputTextFlags_CharsHexadecimal | Shadow::ShadowInputTextFlags_CharsUppercase);
-            Shadow::InputText("Decimal", st.TextDec, Shadow::ShadowInputTextFlags_CharsDecimal | Shadow::ShadowInputTextFlags_CharsNoBlank);
-            Shadow::InputText("ReadOnly", st.TextReadOnly, Shadow::ShadowInputTextFlags_ReadOnly);
-            Shadow::InputText("EscClear", st.TextBasic, Shadow::ShadowInputTextFlags_EscapeClearsAll | Shadow::ShadowInputTextFlags_AutoSelectAll);
-            Shadow::InputText("AlignCenter", st.TextDec, Shadow::ShadowInputTextFlags_AlignCenter);
-            Shadow::InputText("##NoName", st.TextBasic, Shadow::ShadowInputTextFlags_NoName);
-            Shadow::InputFloat("Float", &st.InputF1);
-            Shadow::InputFloat("EmptyRef", &st.InputF2, 0.f, 0.f, "{:.2f}", Shadow::ShadowInputTextFlags_DisplayEmptyRefVal | Shadow::ShadowInputTextFlags_ParseEmptyRefVal);
+            Shadow::InputText("Default##IT", st.TextDefault);
+            DrawFlagsDropdown("InputText Flags", &st.CustomInputTextFlags, kInputTextFlags);
+            Shadow::InputTextWithHint("Custom##IT", "type here...", st.TextCustom, st.CustomInputTextFlags);
+
+            Shadow::Separator();
+
+            Shadow::InputFloat("Default##IF", &st.InputFDefault);
+            DrawFlagsDropdown("InputFloat Flags", &st.CustomInputFloatFlags, kInputTextFlags);
+            Shadow::InputFloat("Custom##IF", &st.InputFCustom, 0.f, 0.f, "{:.3f}", st.CustomInputFloatFlags);
         }
         Shadow::TreePop();
 
         if (Shadow::TreeNode("Slider", Shadow::ShadowTreeNodeFlags_Framed)) {
-            Shadow::Slider("Basic", &st.SliderBasic, 0.f, 1.f);
-            Shadow::Slider("Step 5", &st.SliderStep, 0.f, 100.f, 5.f);
-            Shadow::Slider("Negative", &st.SliderNeg, -50.f, 50.f, 0.5f);
-            Shadow::Slider("NoRightAlign", &st.SliderBasic, 0.f, 1.f, 0.01f, Shadow::ShadowSliderFlags_NoRightAlign);
-            Shadow::Slider("##NoText", &st.SliderBasic, 0.f, 1.f, 0.f, Shadow::ShadowSliderFlags_NoText);
-            Shadow::Slider("Min==Max", &st.SliderZeroRange, 5.f, 5.f);
-            Shadow::Checkbox("Wide Range Cache Test", &st.SliderWideRange);
-            Shadow::Slider("DynRange", &st.SliderDynamic, st.SliderWideRange ? -10000.f : 0.f, st.SliderWideRange ? 10000.f : 1.f, st.SliderWideRange ? 0.001f : 1.f);
+            Shadow::Slider("Default##SL", &st.SliderDefault, 0.f, 1.f);
+            DrawFlagsDropdown("Slider Flags", &st.CustomSliderFlags, kSliderFlags);
+            Shadow::Slider("Custom##SL", &st.SliderCustom, 0.f, 100.f, 0.5f, st.CustomSliderFlags);
         }
         Shadow::TreePop();
 
         if (Shadow::TreeNode("Combo", Shadow::ShadowTreeNodeFlags_Framed)) {
-            Shadow::Combo("Default", &st.ComboIdx, st.ComboItems);
-            Shadow::Combo("FitText", &st.ComboFitIdx, st.ComboItems, Shadow::ShadowComboFlags_FitText);
-            Shadow::Combo("NoRightAlign", &st.ComboIdx, st.ComboItems, Shadow::ShadowComboFlags_NoRightAlign);
-            Shadow::Combo("##ComboNoText", &st.ComboIdx, st.ComboItems, Shadow::ShadowComboFlags_NoText);
-            Shadow::Combo("Empty", &st.ComboEmptyIdx, st.ComboEmpty);
-            Shadow::Combo("Many(24)", &st.ComboLongIdx, st.ComboMany);
+            Shadow::Combo("Default##CB", &st.ComboDefaultIdx, st.ComboItems);
+            DrawFlagsDropdown("Combo Flags", &st.CustomComboFlags, kComboFlags);
+            Shadow::Combo("Custom##CB", &st.ComboCustomIdx, st.ComboItems, st.CustomComboFlags);
         }
         Shadow::TreePop();
 
         if (Shadow::TreeNode("ColorPicker", Shadow::ShadowTreeNodeFlags_Framed)) {
-            Shadow::ColorPicker("Color*", &st.Color1);
-            Shadow::ColorPicker("RGBA float*", &st.ColorRGBA[0], &st.ColorRGBA[1], &st.ColorRGBA[2], &st.ColorRGBA[3]);
-            Shadow::ColorPicker("RGB (a=null)", &st.ColorRGB[0], &st.ColorRGB[1], &st.ColorRGB[2], nullptr);
-            Shadow::ColorPicker("NoRightAlign##cp", &st.Color1, Shadow::ShadowColorPickerFlags_NoRightAlign);
-            Shadow::ColorPicker("##cpNoText", &st.Color1, Shadow::ShadowColorPickerFlags_NoText);
+            Shadow::ColorPicker("Default##CP", &st.ColorDefault);
+            DrawFlagsDropdown("ColorPicker Flags", &st.CustomColorPickerFlags, kColorPickerFlags);
+            Shadow::ColorPicker("Custom##CP", &st.ColorCustom, st.CustomColorPickerFlags);
         }
         Shadow::TreePop();
 
         if (Shadow::TreeNode("HotKey", Shadow::ShadowTreeNodeFlags_Framed)) {
-            const bool held = Shadow::HotKey("Simple (Hold)", &st.HotkeySimple);
-            Shadow::Text(std::format("Simple active: {} ({})", held, Shadow::GetKeyName(st.HotkeySimple)));
-            Shadow::HotKey("Mode (RMB)", &st.HotkeyAdv, &st.HotkeyActive, &st.HotkeyModeVal);
-            Shadow::HotKey("NoState", &st.HotkeyAdv, &st.HotkeyActive, &st.HotkeyModeVal, Shadow::ShadowHotkeyFlags_NoStateDisplay | Shadow::ShadowHotkeyFlags_NoRightAlign);
-            Shadow::HotKey("##HkNoText", &st.HotkeySimple, Shadow::ShadowHotkeyFlags_NoText | Shadow::ShadowHotkeyFlags_NoRightAlign);
+            Shadow::HotKey("Default##HK", &st.HotkeyDefault, &st.HotkeyDefaultActive, &st.HotkeyDefaultMode);
+            DrawFlagsDropdown("HotKey Flags", &st.CustomHotkeyFlags, kHotkeyFlags);
+            Shadow::HotKey("Custom##HK", &st.HotkeyCustom, &st.HotkeyCustomActive, &st.HotkeyCustomMode, st.CustomHotkeyFlags);
         }
         Shadow::TreePop();
     }
 
     inline void DrawTab_Layout(TestState& st) {
+        static const std::vector<FlagOption> kTreeNodeFlags = {
+            { "DefaultOpen", Shadow::ShadowTreeNodeFlags_DefaultOpen },
+            { "Framed",      Shadow::ShadowTreeNodeFlags_Framed },
+            { "FitText",     Shadow::ShadowTreeNodeFlags_FitText },
+            { "NoIndent",    Shadow::ShadowTreeNodeFlags_NoIndent },
+        };
+        static const std::vector<FlagOption> kTabBarFlags = {
+            { "Reorderable",         Shadow::ShadowTabBarFlags_Reorderable },
+            { "FittingPolicyScroll", Shadow::ShadowTabBarFlags_FittingPolicyScroll },
+            { "NoScrollbar",         Shadow::ShadowTabBarFlags_NoScrollbar },
+        };
+
         if (Shadow::TreeNode("Spacing / Indent / SameLine", Shadow::ShadowTreeNodeFlags_DefaultOpen | Shadow::ShadowTreeNodeFlags_Framed)) {
             Shadow::Button("A");
             Shadow::SameLine();
@@ -7645,12 +7814,14 @@ namespace Shadow_Test {
         Shadow::TreePop();
 
         if (Shadow::TreeNode("TreeNode Flags", Shadow::ShadowTreeNodeFlags_Framed)) {
-            if (Shadow::TreeNode("FitText", Shadow::ShadowTreeNodeFlags_Framed | Shadow::ShadowTreeNodeFlags_FitText)) {
-                Shadow::Text("Inside FitText");
+            if (Shadow::TreeNode("Default##TN")) {
+                Shadow::Text("Inside Default TreeNode");
             }
             Shadow::TreePop();
-            if (Shadow::TreeNode("NoIndent", Shadow::ShadowTreeNodeFlags_NoIndent)) {
-                Shadow::Text("Same X as parent");
+
+            DrawFlagsDropdown("TreeNode Flags", &st.CustomTreeNodeFlags, kTreeNodeFlags);
+            if (Shadow::TreeNode("Custom##TN", st.CustomTreeNodeFlags)) {
+                Shadow::Text("Inside Custom TreeNode");
             }
             Shadow::TreePop();
         }
@@ -7681,9 +7852,9 @@ namespace Shadow_Test {
             }
             if (Shadow::BeginPopup("OuterTestPopup")) {
                 Shadow::Text("Outer Popup");
-                Shadow::Combo("ComboInPop", &st.ComboIdx, st.ComboItems);
-                Shadow::ColorPicker("ColorInPop", &st.Color1);
-                Shadow::HotKey("HkInPop", &st.HotkeyAdv, &st.HotkeyActive, &st.HotkeyModeVal);
+                Shadow::Combo("ComboInPop", &st.ComboDefaultIdx, st.ComboItems);
+                Shadow::ColorPicker("ColorInPop", &st.ColorDefault);
+                Shadow::HotKey("HkInPop", &st.HotkeyDefault, &st.HotkeyDefaultActive, &st.HotkeyDefaultMode);
                 if (Shadow::BeginListBox("##NarrowInPop", { 140.f, 70.f })) {
                     Shadow::Text("VERY_LONG_CLIPPED_TEXT_0123456789_0123456789_0123456789");
                 }
@@ -7704,25 +7875,27 @@ namespace Shadow_Test {
         Shadow::TreePop();
 
         if (Shadow::TreeNode("Nested TabBars", Shadow::ShadowTreeNodeFlags_Framed)) {
-            Shadow::Checkbox("Second Narrow TabBar", &st.ShowExtraTabBar);
-            if (Shadow::BeginTabBar("SubTB_Scroll", Shadow::ShadowTabBarFlags_Reorderable | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
-                for (int i = 0; i < 8; ++i) {
-                    const std::string lbl = std::format("SubTab_{}", i);
+            if (Shadow::BeginTabBar("SubTB_Default")) {
+                for (int i = 0; i < 3; ++i) {
+                    const std::string lbl = std::format("Default_{}", i);
                     if (Shadow::BeginTabItem(lbl)) {
-                        Shadow::Text(std::format("Active subtab {}", i));
+                        Shadow::Text(std::format("Active default tab {}", i));
                     }
                     Shadow::EndTabItem();
                 }
                 Shadow::EndTabBar();
             }
-            if (st.ShowExtraTabBar) {
-                if (Shadow::BeginTabBar("SubTB_NoScroll", Shadow::ShadowTabBarFlags_NoScrollbar | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
-                    if (Shadow::BeginTabItem("One")) { Shadow::Text("1"); }
+
+            DrawFlagsDropdown("TabBar Flags", &st.CustomTabBarFlags, kTabBarFlags);
+            if (Shadow::BeginTabBar("SubTB_Custom", st.CustomTabBarFlags)) {
+                for (int i = 0; i < 8; ++i) {
+                    const std::string lbl = std::format("CustomTab_{}", i);
+                    if (Shadow::BeginTabItem(lbl)) {
+                        Shadow::Text(std::format("Active custom tab {}", i));
+                    }
                     Shadow::EndTabItem();
-                    if (Shadow::BeginTabItem("Two")) { Shadow::Text("2"); }
-                    Shadow::EndTabItem();
-                    Shadow::EndTabBar();
                 }
+                Shadow::EndTabBar();
             }
         }
         Shadow::TreePop();
@@ -7744,7 +7917,7 @@ namespace Shadow_Test {
             ApplyTheme(st.ThemeIdx);
         }
 
-        Shadow::Slider("Alpha", &style.Alpha, 0.2f, 1.0f, 0.01f);
+        Shadow::Slider("Alpha", &st.TestAlpha, 0.2f, 1.0f, 0.01f);
         Shadow::Slider("WindowPadding X", &style.WindowPadding.x, 0.f, 32.f, 1.f);
         Shadow::Slider("FramePadding X", &style.FramePadding.x, 0.f, 20.f, 1.f);
         Shadow::Slider("ItemSpacing Y", &style.ItemSpacing.y, 0.f, 20.f, 1.f);
@@ -7780,7 +7953,8 @@ namespace Shadow_Test {
         Shadow::PopGamma();
 
         bool pxClip = ctx->BackendSupportsTextPixelClipping;
-        if (Shadow::Checkbox("BackendSupportsTextPixelClipping", &pxClip)) {
+        Shadow::Checkbox("BackendSupportsTextPixelClipping", &pxClip);
+        if (pxClip != ctx->BackendSupportsTextPixelClipping) {
             Shadow::SetBackendSupportsTextPixelClipping(pxClip);
         }
 
@@ -7799,17 +7973,15 @@ namespace Shadow_Test {
         Shadow::Checkbox("Animate", &st.DrawAnimate);
         Shadow::SameLine();
         Shadow::Slider("Rounding", &st.DrawRounding, 0.f, 24.f, 1.f, Shadow::ShadowSliderFlags_NoRightAlign);
-        Shadow::Combo("CornerFlags", &st.DrawCornerPreset, { "All", "Top", "Bottom", "Left", "Right", "None" });
-
-        static constexpr std::array<Shadow::ShadowDrawFlags, 6> kCornerFlags = {
-            Shadow::ShadowDrawFlags_RoundCornersAll,
-            Shadow::ShadowDrawFlags_RoundCornersTop,
-            Shadow::ShadowDrawFlags_RoundCornersBottom,
-            Shadow::ShadowDrawFlags_RoundCornersLeft,
-            Shadow::ShadowDrawFlags_RoundCornersRight,
-            Shadow::ShadowDrawFlags_RoundCornersNone
+        static const std::vector<FlagOption> kCornerFlags = {
+                    { "TopLeft",     Shadow::ShadowDrawFlags_RoundCornersTopLeft },
+                    { "TopRight",    Shadow::ShadowDrawFlags_RoundCornersTopRight },
+                    { "BottomLeft",  Shadow::ShadowDrawFlags_RoundCornersBottomLeft },
+                    { "BottomRight", Shadow::ShadowDrawFlags_RoundCornersBottomRight },
+                    { "None",        Shadow::ShadowDrawFlags_RoundCornersNone },
         };
-        const Shadow::ShadowDrawFlags cf = kCornerFlags[static_cast<size_t>(std::clamp(st.DrawCornerPreset, 0, 5))];
+        DrawFlagsDropdown("CornerFlags", &st.DrawCornerFlags, kCornerFlags);
+        const Shadow::ShadowDrawFlags cf = st.DrawCornerFlags;
 
         const Shadow::Vec2 origin = Shadow::GetCursorScreenPos();
         const Shadow::Vec2 size = { 460.f, 260.f };
@@ -7908,21 +8080,71 @@ namespace Shadow_Test {
             }
         }
 
-        Shadow::Text(std::format("Frame: {}  Time: {:.2f}s  dt: {:.4f}s", ctx->FrameCount, ctx->RealTimeSeconds, ctx->DeltaTime));
-        Shadow::Text(std::format("Display: {:.0f}x{:.0f}  Mouse: ({:.1f}, {:.1f})  Wheel: {:.2f}", ctx->IO.DisplaySize.x, ctx->IO.DisplaySize.y, ctx->MousePos.x, ctx->MousePos.y, ctx->MouseWheel));
-        Shadow::Text(std::format("HoveredWin: {:X}  FocusedWin: {:X}  ActiveId: {:X}  InputId: {:X}", ctx->HoveredWindowId, ctx->FocusedWindowId, ctx->ActiveId, ctx->ActiveInputId));
-        Shadow::Text(std::format("Popups: {}  Windows: {}  Hotkeys: {}  PrevCmds: {}", ctx->ActivePopups.size(), ctx->Windows.size(), ctx->RegisteredHotkeyInfos.size(), totalCmds));
+        const float availW = std::max(420.f, Shadow::GetWindowSize().x - Shadow::GetRightMargin() * 2.f);
+        const float col2X = std::max(240.f, availW * 0.50f);
+        const float kvLblW = Shadow::MeasureTextSize("HoveredWin:").x + 12.f;
 
-        Shadow::Separator();
-        Shadow::Text(std::format(
-            "Stacks B:{} P:{} TB:{} TI:{} TN:{} LB:{} MB:{} M:{} F:{} C:{} SV:{} SC:{} D:{}",
-            ctx->BeginStack, ctx->PopupStack.size(), ctx->TabBarStack, ctx->TabItemStack,
-            ctx->TreeNodeStack, ctx->ListBoxStack, ctx->MenuBarStack, ctx->MenuStack,
-            ctx->FontStack.size(), ctx->ClipStack.size(), ctx->StyleVarStack.size(),
-            ctx->StyleColorStack.size(), ctx->DisabledStack.size()
-        ));
+        auto fmtId = [](size_t id) -> std::string {
+            return (id != 0) ? std::format("0x{:X}", id) : "None";
+            };
+        auto idColor = [](size_t id) -> Shadow::Color {
+            return (id != 0) ? Palette::Accent : Palette::Muted;
+            };
 
-        Shadow::Separator();
+        DrawSectionHeader("Timing & Input");
+        const double fps = (ctx->DeltaTime > 1e-6) ? (1.0 / ctx->DeltaTime) : 0.0;
+        const Shadow::Color fpsCol = (fps >= 55.0) ? Palette::Ok : (fps >= 30.0 ? Palette::Warn : Palette::Error);
+
+        DrawKV("Frame:", std::format("{}", ctx->FrameCount), kvLblW, Palette::Value);
+        DrawKVInline("Time:", std::format("{:.2f} s", ctx->RealTimeSeconds), col2X, col2X + kvLblW, Palette::Value);
+
+        DrawKV("dt:", std::format("{:.4f} s ({:.2f} ms)", ctx->DeltaTime, ctx->DeltaTime * 1000.0), kvLblW, Palette::Value);
+        DrawKVInline("FPS:", std::format("{:.1f}", fps), col2X, col2X + kvLblW, fpsCol);
+
+        DrawKV("Display:", std::format("{:.0f} x {:.0f}", ctx->IO.DisplaySize.x, ctx->IO.DisplaySize.y), kvLblW, Palette::Value);
+        DrawKVInline("Mouse:", std::format("({:.1f}, {:.1f})", ctx->MousePos.x, ctx->MousePos.y), col2X, col2X + kvLblW, Palette::Value);
+
+        DrawKV("Wheel:", std::format("{:.2f}", ctx->MouseWheel), kvLblW, std::abs(ctx->MouseWheel) > 1e-4f ? Palette::Accent : Palette::Muted);
+        DrawKVInline("Cursor:", GetMouseCursorName(ctx->MouseCursor), col2X, col2X + kvLblW, Palette::Value);
+
+        DrawSectionHeader("Focus & Context");
+        DrawKV("HoveredWin:", fmtId(ctx->HoveredWindowId), kvLblW, idColor(ctx->HoveredWindowId));
+        DrawKVInline("FocusedWin:", fmtId(ctx->FocusedWindowId), col2X, col2X + kvLblW, idColor(ctx->FocusedWindowId));
+
+        DrawKV("ActiveId:", fmtId(ctx->ActiveId), kvLblW, idColor(ctx->ActiveId));
+        DrawKVInline("InputId:", fmtId(ctx->ActiveInputId), col2X, col2X + kvLblW, idColor(ctx->ActiveInputId));
+
+        DrawKV("Popups:", std::format("{}", ctx->ActivePopups.size()), kvLblW, ctx->ActivePopups.empty() ? Palette::Muted : Palette::Accent);
+        DrawKVInline("Windows:", std::format("{}", ctx->Windows.size()), col2X, col2X + kvLblW, Palette::Value);
+
+        DrawKV("Hotkeys:", std::format("{}", ctx->RegisteredHotkeyInfos.size()), kvLblW, Palette::Value);
+        DrawKVInline("PrevCmds:", std::format("{}", totalCmds), col2X, col2X + kvLblW, Palette::Value);
+
+        DrawSectionHeader("Stacks");
+        const float sStep = std::max(115.f, availW * 0.25f);
+        const float sLblW = Shadow::MeasureTextSize("StyleColor:").x + 6.f;
+
+        DrawStackCell("Begin:", ctx->BeginStack, 0.f, sLblW);
+        DrawStackCell("Popup:", static_cast<int64_t>(ctx->PopupStack.size()), sStep, sStep + sLblW);
+        DrawStackCell("TabBar:", ctx->TabBarStack, sStep * 2.f, sStep * 2.f + sLblW);
+        DrawStackCell("TabItem:", ctx->TabItemStack, sStep * 3.f, sStep * 3.f + sLblW);
+
+        DrawStackCell("TreeNode:", ctx->TreeNodeStack, 0.f, sLblW);
+        DrawStackCell("ListBox:", ctx->ListBoxStack, sStep, sStep + sLblW);
+        DrawStackCell("MenuBar:", ctx->MenuBarStack, sStep * 2.f, sStep * 2.f + sLblW);
+        DrawStackCell("Menu:", ctx->MenuStack, sStep * 3.f, sStep * 3.f + sLblW);
+
+        DrawStackCell("Font:", static_cast<int64_t>(ctx->FontStack.size()), 0.f, sLblW);
+        DrawStackCell("Clip:", static_cast<int64_t>(ctx->ClipStack.size()), sStep, sStep + sLblW);
+        DrawStackCell("StyleVar:", static_cast<int64_t>(ctx->StyleVarStack.size()), sStep * 2.f, sStep * 2.f + sLblW);
+        DrawStackCell("StyleColor:", static_cast<int64_t>(ctx->StyleColorStack.size()), sStep * 3.f, sStep * 3.f + sLblW);
+
+        DrawStackCell("Disabled:", static_cast<int64_t>(ctx->DisabledStack.size()), 0.f, sLblW);
+        DrawStackCell("Texture:", static_cast<int64_t>(ctx->TextureStack.size()), sStep, sStep + sLblW);
+        DrawStackCell("Gamma:", static_cast<int64_t>(ctx->GammaStack.size()), sStep * 2.f, sStep * 2.f + sLblW);
+        DrawStackCell("TextWrap:", static_cast<int64_t>(ctx->TextWrapPosStack.size()), sStep * 3.f, sStep * 3.f + sLblW);
+
+        DrawSectionHeader("Item Probe & Clipboard");
         Shadow::Button("Item Probe");
         if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Left)) ++st.LastItemClickCount[0];
         if (Shadow::IsItemClicked(Shadow::ShadowMouseButton_Right)) ++st.LastItemClickCount[1];
@@ -7931,10 +8153,8 @@ namespace Shadow_Test {
         const bool hovNorm = Shadow::IsItemHovered(Shadow::ShadowHoveredFlags_DelayNormal);
         const Shadow::Vec2 mn = Shadow::GetItemRectMin();
         const Shadow::Vec2 mx = Shadow::GetItemRectMax();
-        Shadow::Text(std::format("L:{} R:{} M:{}  HovS:{} HovN:{}  Rect:[{:.0f},{:.0f}]->[{:.0f},{:.0f}]",
-            st.LastItemClickCount[0], st.LastItemClickCount[1], st.LastItemClickCount[2],
-            hovShort, hovNorm, mn.x, mn.y, mx.x, mx.y));
 
+        Shadow::SameLine();
         if (Shadow::Button("Copy Stamp")) {
             Shadow::SetClipboardText(std::format("Shadow Frame {}", ctx->FrameCount));
         }
@@ -7942,18 +8162,58 @@ namespace Shadow_Test {
         if (Shadow::Button("Paste")) {
             st.ClipCache = Shadow::GetClipboardText();
         }
-        if (!st.ClipCache.empty()) {
-            Shadow::Text(std::format("Clip: {}", st.ClipCache));
-        }
 
-        if (Shadow::TreeNode("Windows", Shadow::ShadowTreeNodeFlags_Framed)) {
-            if (Shadow::BeginListBox("##WinList", { 0.f, 120.f })) {
+        const float pStep = std::max(100.f, availW * 0.22f);
+        const float pLblW = Shadow::MeasureTextSize("HovNorm:").x + 6.f;
+        DrawKVInline("L:", std::to_string(st.LastItemClickCount[0]), 0.f, pLblW, st.LastItemClickCount[0] > 0 ? Palette::Accent : Palette::Muted);
+        DrawKVInline("R:", std::to_string(st.LastItemClickCount[1]), pStep, pStep + pLblW, st.LastItemClickCount[1] > 0 ? Palette::Accent : Palette::Muted);
+        DrawKVInline("M:", std::to_string(st.LastItemClickCount[2]), pStep * 2.f, pStep * 2.f + pLblW, st.LastItemClickCount[2] > 0 ? Palette::Accent : Palette::Muted);
+
+        DrawKVInline("HovShort:", hovShort ? "true" : "false", 0.f, pLblW, hovShort ? Palette::Ok : Palette::Muted);
+        DrawKVInline("HovNorm:", hovNorm ? "true" : "false", pStep, pStep + pLblW, hovNorm ? Palette::Ok : Palette::Muted);
+        DrawKVInline("Rect:", std::format("[{:.0f},{:.0f}] -> [{:.0f},{:.0f}]", mn.x, mn.y, mx.x, mx.y), pStep * 2.f, pStep * 2.f + pLblW, Palette::Value);
+
+        DrawKV("Clip:", st.ClipCache.empty() ? "<empty>" : st.ClipCache, pLblW, st.ClipCache.empty() ? Palette::Muted : Palette::Value);
+
+        Shadow::Spacing({ 0.f, 2.f });
+        if (Shadow::TreeNode("Windows", Shadow::ShadowTreeNodeFlags_DefaultOpen | Shadow::ShadowTreeNodeFlags_Framed)) {
+            if (Shadow::BeginListBox("##WinList", { 0.f, 140.f })) {
+                const float lbInnerW = std::max(320.f, Shadow::GetWindowSize().x - Shadow::GetRightMargin() * 2.f);
+                const float cPos = lbInnerW * 0.36f;
+                const float cSize = lbInnerW * 0.56f;
+                const float cScr = lbInnerW * 0.74f;
+                const float cFlag = lbInnerW * 0.90f;
+
+                Shadow::TextColored(Palette::Label, "Name");
+                Shadow::SameLine(cPos);  Shadow::TextColored(Palette::Label, "Pos");
+                Shadow::SameLine(cSize); Shadow::TextColored(Palette::Label, "Size");
+                Shadow::SameLine(cScr);  Shadow::TextColored(Palette::Label, "Scroll");
+                Shadow::SameLine(cFlag); Shadow::TextColored(Palette::Label, "State");
+                Shadow::Separator();
+
                 for (size_t id : ctx->WindowDisplayOrder) {
                     const auto it = ctx->Windows.find(id);
                     if (it == ctx->Windows.end()) continue;
                     const auto& w = it->second;
-                    Shadow::Text(std::format("{}  ({:.0f},{:.0f}) {:.0f}x{:.0f} scr={:.0f}/{:.0f}",
-                        w.Name, w.Pos.x, w.Pos.y, w.Size.x, w.Size.y, w.ScrollY, w.ContentHeight));
+                    const bool isFocused = (id == ctx->FocusedWindowId);
+                    const bool isHovered = (id == ctx->HoveredWindowId);
+                    const Shadow::Color nameCol = isFocused ? Palette::Accent : (isHovered ? Palette::Section : Palette::Value);
+
+                    Shadow::TextColored(nameCol, w.Name);
+                    Shadow::SameLine(cPos);
+                    Shadow::TextColored(Palette::Value, std::format("{:.0f}, {:.0f}", w.Pos.x, w.Pos.y));
+                    Shadow::SameLine(cSize);
+                    Shadow::TextColored(Palette::Value, std::format("{:.0f} x {:.0f}", w.Size.x, w.Size.y));
+                    Shadow::SameLine(cScr);
+                    Shadow::TextColored(w.ScrollY > 0.f ? Palette::Accent : Palette::Muted, std::format("{:.0f} / {:.0f}", w.ScrollY, w.ContentHeight));
+                    Shadow::SameLine(cFlag);
+                    if (isFocused || isHovered) {
+                        Shadow::TextColored(isFocused ? Palette::Ok : Palette::Section,
+                            std::format("{}{}", isFocused ? "[F]" : "", isHovered ? "[H]" : ""));
+                    }
+                    else {
+                        Shadow::TextColored(Palette::Muted, "-");
+                    }
                 }
             }
             Shadow::EndListBox();
@@ -7963,12 +8223,15 @@ namespace Shadow_Test {
 
     inline void DrawAuxWindows(TestState& st, Shadow::GuiContext* ctx) {
         if (st.ShowFlagsWindow) {
-            Shadow::ShadowWindowFlags wf = Shadow::ShadowWindowFlags_None;
-            if (st.FlagNoResize) wf |= Shadow::ShadowWindowFlags_NoResize;
-            if (st.FlagNoMove) wf |= Shadow::ShadowWindowFlags_NoMove;
-            if (st.FlagNoScrollbar) wf |= Shadow::ShadowWindowFlags_NoScrollbar;
-            if (st.FlagNoTitleBar) wf |= Shadow::ShadowWindowFlags_NoTitleBar;
-            if (st.FlagNoMouseInputs) wf |= Shadow::ShadowWindowFlags_NoMouseInputs;
+            static const std::vector<FlagOption> kWindowFlags = {
+                { "NoResize",      Shadow::ShadowWindowFlags_NoResize },
+                { "NoMove",        Shadow::ShadowWindowFlags_NoMove },
+                { "NoScrollbar",   Shadow::ShadowWindowFlags_NoScrollbar },
+                { "NoTitleBar",    Shadow::ShadowWindowFlags_NoTitleBar },
+                { "NoMouseInputs", Shadow::ShadowWindowFlags_NoMouseInputs },
+            };
+
+            Shadow::ShadowWindowFlags wf = st.CustomWindowFlags;
             if (st.TitleAlign == 1) wf |= Shadow::ShadowWindowFlags_TextAlignCenter;
             else if (st.TitleAlign == 2) wf |= Shadow::ShadowWindowFlags_TextAlignRight;
 
@@ -7976,11 +8239,7 @@ namespace Shadow_Test {
             Shadow::SetNextWindowSize({ 280.f, 220.f }, Shadow::ShadowCond_Once);
             Shadow::SetNextWindowSizeConstraints({ 200.f, 150.f }, { 480.f, 400.f });
             if (Shadow::Begin("Window Flags Demo", wf)) {
-                Shadow::Checkbox("NoResize", &st.FlagNoResize);
-                Shadow::Checkbox("NoMove", &st.FlagNoMove);
-                Shadow::Checkbox("NoScrollbar", &st.FlagNoScrollbar);
-                Shadow::Checkbox("NoTitleBar", &st.FlagNoTitleBar);
-                Shadow::Checkbox("NoMouseInputs", &st.FlagNoMouseInputs);
+                DrawFlagsDropdown("Window Flags", &st.CustomWindowFlags, kWindowFlags);
                 Shadow::Combo("TitleAlign", &st.TitleAlign, { "Left", "Center", "Right" });
                 if (Shadow::Button("Close")) st.ShowFlagsWindow = false;
             }
@@ -8040,6 +8299,12 @@ namespace Shadow_Test {
 
         const Shadow::ShadowTexture effectiveTex = ResolveTestTexture(st, ctx, testTexture);
 
+        const float outerAlpha = Shadow::GetStyle().Alpha;
+        const bool pushedTestAlpha = (std::abs(st.TestAlpha - 1.0f) > 1e-4f);
+        if (pushedTestAlpha) {
+            Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, outerAlpha * st.TestAlpha);
+        }
+
         Shadow::SetNextWindowPos({ 60.f, 60.f }, Shadow::ShadowCond_Once);
         Shadow::SetNextWindowSize({ 800.f, 640.f }, Shadow::ShadowCond_Once);
 
@@ -8095,6 +8360,9 @@ namespace Shadow_Test {
         Shadow::End();
 
         DrawAuxWindows(st, ctx);
-    }
 
+        if (pushedTestAlpha) {
+            Shadow::PopStyleVar();
+        }
+    }
 }
