@@ -4617,7 +4617,12 @@ namespace Shadow_Test {
             Shadow::HotKey("DisHK", &disKey, &disActive, &disMode);
             {
                 const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
-                disC = { (mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f };
+                const std::string disLabel = (sb.Ctx->AssigningHotkey == &disKey) ? "[Press Key]" : std::format("[{}]", Shadow::GetKeyName(disKey));
+                const float disItemH = mx.y - mn.y;
+                const float disDotSize = std::max(st.HotkeyDotSizeMin, disItemH * st.HotkeyDotSizeRatio);
+                const float disBtnW = Shadow::MeasureTextSize(disLabel).x + st.FramePadding.x * 2.f;
+                const float disBtnRight = mx.x - disDotSize - st.ItemSpacing.x;
+                disC = { disBtnRight - disBtnW * 0.5f, (mn.y + mx.y) * 0.5f };
             }
             Shadow::EndDisabled();
 
@@ -4626,7 +4631,9 @@ namespace Shadow_Test {
             const auto nmn = Shadow::GetItemRectMin(), nmx = Shadow::GetItemRectMax();
             const float itemH = nmx.y - nmn.y;
             const float dotSize = std::max(st.HotkeyDotSizeMin, itemH * st.HotkeyDotSizeRatio);
-            noDotC = { nmx.x - 10.f, (nmn.y + nmx.y) * 0.5f };
+            const std::string noDotLabel = (sb.Ctx->AssigningHotkey == &noDotKey) ? "[Press Key]" : std::format("[{}]", Shadow::GetKeyName(noDotKey));
+            const float noDotBtnW = Shadow::MeasureTextSize(noDotLabel).x + st.FramePadding.x * 2.f;
+            noDotC = { nmx.x - noDotBtnW * 0.5f, (nmn.y + nmx.y) * 0.5f };
             foundUnexpectedDot = false;
             for (size_t i = beforeNoDot; i < sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size(); ++i) {
                 const auto& cmd = sb.Ctx->CurrentWindow->DrawList.CmdBuffer[i];
