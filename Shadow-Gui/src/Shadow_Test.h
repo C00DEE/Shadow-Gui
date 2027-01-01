@@ -3914,7 +3914,10 @@ namespace Shadow_Test {
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(420.f, st.WindowMinSize.x), std::max(360.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            const float titleBarH = std::max(st.TitleBarMinHeight, sb.Ctx->ItemHeight + st.TitleBarPaddingY);
+            const float winPadY = std::max(st.WindowPadding.y, Shadow::CalcRoundedCornerSafePadding(st.WindowRounding));
+            const float winH = std::max({ 360.f, st.WindowMinSize.y, titleBarH + winPadY * 2.f + 5.f * (sb.Ctx->ItemHeight + st.ItemSpacing.y) + 2.f * (24.f + st.ItemSpacing.y) + 16.f });
+            Shadow::SetNextWindowSize({ std::max(420.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("BasicWWin");
             btnRet = Shadow::Button("B");
             btnC = centerLast();
