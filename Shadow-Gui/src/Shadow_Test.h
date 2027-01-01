@@ -4106,6 +4106,7 @@ namespace Shadow_Test {
         Shadow::Vec2 utfC{}, autoC{}, sciC{}, blinkC{}, cenLongMin{}, cenLongMax{}, pwdMin{}, pwdMax{};
         bool sawBlinkCursor = false;
         bool selClippedOk = true;
+        bool sawCenSel = false;
 
         auto drawFrame = [&]() {
             Shadow::NewFrame();
@@ -4137,10 +4138,13 @@ namespace Shadow_Test {
             const size_t beforeCen = sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size();
             Shadow::InputText("##cl", cenLong, Shadow::ShadowInputTextFlags_NoName | Shadow::ShadowInputTextFlags_AlignCenter, { scrollBoxW, 0.f });
             cenLongMin = Shadow::GetItemRectMin(); cenLongMax = Shadow::GetItemRectMax();
-            for (size_t i = beforeCen; i < sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size(); ++i) {
+            sawCenSel = false;
+            for (size_t i = beforeCen + 1; i < sb.Ctx->CurrentWindow->DrawList.CmdBuffer.size(); ++i) {
                 const auto& cmd = sb.Ctx->CurrentWindow->DrawList.CmdBuffer[i];
-                if (cmd.type == Shadow::ShadowDrawCmdType::RectFilled && cmd.pos.y >= cenLongMin.y && cmd.pos.y <= cenLongMax.y &&
-                    cmd.size.x > st.InputTextCursorWidth + 1.f && cmd.size.x < (cenLongMax.x - cenLongMin.x - 0.5f)) {
+                if (cmd.type == Shadow::ShadowDrawCmdType::RectFilled &&
+                    std::abs(cmd.pos.y - (cenLongMin.y + st.InputTextSelectionPaddingY)) < 0.05f &&
+                    cmd.size.x > st.InputTextCursorWidth + 0.5f) {
+                    sawCenSel = true;
                     if (cmd.pos.x < cenLongMin.x - 0.5f || cmd.pos.x + cmd.size.x > cenLongMax.x + 0.5f) {
                         selClippedOk = false;
                     }
@@ -4200,7 +4204,7 @@ namespace Shadow_Test {
         Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, true);
         Shadow::AddKeyEvent(Shadow::ShadowKey_A, true); drawFrame(); Shadow::AddKeyEvent(Shadow::ShadowKey_A, false);
         Shadow::AddKeyEvent(Shadow::ShadowKey_LeftCtrl, false);
-        SHADOW_TEST_CHECK(r, selClippedOk);
+        SHADOW_TEST_CHECK(r, sawCenSel&& selClippedOk);
 
         const Shadow::Vec2 pwdC = { (pwdMin.x + pwdMax.x) * 0.5f, (pwdMin.y + pwdMax.y) * 0.5f };
         sb.ClickAt(pwdC); drawFrame(); sb.ReleaseAt(pwdC);
