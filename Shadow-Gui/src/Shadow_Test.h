@@ -6348,13 +6348,26 @@ namespace Shadow_Test {
             Shadow::SetNextWindowSize({ 420.f, 300.f }, Shadow::ShadowCond_Once);
             Shadow::Begin("IsoWin");
 
+            const auto& st = Shadow::GetStyle();
             Shadow::PushID(1);
             Shadow::Combo("Same", &c1, opts);
-            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); combo1C = { mx.x - 10.f, (mn.y + mx.y) * 0.5f }; }
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                const float triSize = (mx.y - mn.y) * st.ComboArrowSizeRatio;
+                combo1C = { mx.x - st.FramePadding.x - triSize * 0.5f, (mn.y + mx.y) * 0.5f };
+            }
             Shadow::ColorPicker("SameCP", &col1);
             { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); cp1C = { mx.x - (mx.y - mn.y) * 0.5f, (mn.y + mx.y) * 0.5f }; }
             Shadow::HotKey("SameHK", &k1, &act1, &m1);
-            { const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax(); hk1C = { mx.x - 36.f, (mn.y + mx.y) * 0.5f }; }
+            {
+                const auto mn = Shadow::GetItemRectMin(), mx = Shadow::GetItemRectMax();
+                const std::string hkLabel = (sb.Ctx->AssigningHotkey == &k1) ? "[Press Key]" : std::format("[{}]", Shadow::GetKeyName(k1));
+                const float itemH = mx.y - mn.y;
+                const float dotSize = std::max(st.HotkeyDotSizeMin, itemH * st.HotkeyDotSizeRatio);
+                const float btnW = Shadow::MeasureTextSize(hkLabel).x + st.FramePadding.x * 2.f;
+                const float btnRight = mx.x - dotSize - st.ItemSpacing.x;
+                hk1C = { btnRight - btnW * 0.5f, (mn.y + mx.y) * 0.5f };
+            }
             Shadow::PushID("Same"); popC1 = Shadow::GetID("##ComboPopup"); Shadow::PopID();
             Shadow::PushID("SameCP"); popCP1 = Shadow::GetID("##ColorPickerPopup"); Shadow::PopID();
             Shadow::PushID("SameHK"); popHK1 = Shadow::GetID("##HotkeyModePopup"); Shadow::PopID();
