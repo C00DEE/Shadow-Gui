@@ -6510,6 +6510,11 @@ namespace Shadow {
                 scrollX = std::clamp(scrollX, 0.f, maxScrollX);
                 ctx->MouseWheel = 0.f;
             }
+            if (ctx->DraggingTabBarScrollId == tabBarId) {
+                ctx->DraggingTabBarScrollId = 0;
+            }
+        }
+        else if (ctx->DraggingTabBarScrollId == tabBarId) {
             ctx->DraggingTabBarScrollId = 0;
         }
 

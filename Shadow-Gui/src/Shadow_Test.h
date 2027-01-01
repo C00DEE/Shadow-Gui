@@ -3442,6 +3442,102 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, sb.Ctx->ClipStack.empty());
     }
 
+    inline void Test_Reg_DualTabBarScrollDrag(TestRunner& r, Shadow::GuiContext* sharedCtx) {
+        TestSandbox sb(sharedCtx);
+        ScopedContext sc(sb.Ctx);
+
+        const auto& st = Shadow::GetStyle();
+        const float padX = std::max(st.WindowPadding.x, Shadow::CalcRoundedCornerSafePadding(st.WindowRounding));
+        const float minViewW = std::max(1.f, st.WindowMinSize.x - padX * 2.f);
+
+        std::vector<std::string> wideLabels;
+        float wideSumW = 0.f;
+        for (int i = 0; wideLabels.size() < 6 || wideSumW <= minViewW + 20.f; ++i) {
+            std::string lbl = std::format("WideTab_{}", i);
+            wideSumW += Shadow::MeasureTextSize(lbl).x + st.TabExtraWidth + st.TabBarTabSpacing;
+            wideLabels.push_back(std::move(lbl));
+        }
+        const float wideWinW = std::max(st.WindowMinSize.x, std::min(wideSumW * 0.5f, wideSumW - 16.f) + padX * 2.f);
+        const float narrowContentW =
+            Shadow::MeasureTextSize("A").x +
+            Shadow::MeasureTextSize("B").x +
+            (st.TabExtraWidth + st.TabBarTabSpacing) * 2.f;
+        const float narrowWinW = std::max(st.WindowMinSize.x, narrowContentW + padX * 2.f + 40.f);
+
+        Shadow::Vec2 wideOrigin{};
+        float wideViewW = 0.f;
+        bool wideNeedsScroll = false;
+        bool narrowNeedsScroll = false;
+
+        auto drawFrame = [&]() {
+            Shadow::NewFrame();
+            Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ wideWinW, std::max(180.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            Shadow::Begin("DualDragWide");
+            if (Shadow::BeginTabBar("ReproWide", Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
+                wideOrigin = sb.Ctx->TabBarOrigin;
+                wideViewW = sb.Ctx->TabBarViewWidth;
+                wideNeedsScroll = sb.Ctx->TabBarNeedsScrollbar;
+                for (const auto& lbl : wideLabels) {
+                    Shadow::BeginTabItem(lbl);
+                    Shadow::EndTabItem();
+                }
+            }
+            Shadow::EndTabBar();
+            Shadow::End();
+
+            // 紧随其后绘制不需要滚动条的 TabBar，验证不会清零前者的 DraggingTabBarScrollId
+            Shadow::SetNextWindowPos({ 20.f + wideWinW + 40.f, 20.f }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ narrowWinW, std::max(180.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            Shadow::Begin("DualDragNarrow");
+            if (Shadow::BeginTabBar("ReproNarrow", Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
+                narrowNeedsScroll = sb.Ctx->TabBarNeedsScrollbar;
+                Shadow::BeginTabItem("A");
+                Shadow::EndTabItem();
+                Shadow::BeginTabItem("B");
+                Shadow::EndTabItem();
+            }
+            Shadow::EndTabBar();
+            Shadow::End();
+
+            Shadow::Render();
+            sb.AdvanceTime();
+            };
+
+        const size_t wideId = Shadow::GetID("ReproWide");
+        drawFrame();
+        drawFrame();
+        SHADOW_TEST_CHECK_MSG(r, wideNeedsScroll, "ReproWide should need scrollbar");
+        SHADOW_TEST_CHECK_MSG(r, !narrowNeedsScroll, "ReproNarrow should not need scrollbar");
+
+        const float wideContentW = sb.Ctx->TabBarContentWidth[wideId];
+        const float thumbW = (wideContentW > 0.f)
+            ? std::min(wideViewW, std::max(st.ScrollbarThumbMinSize, (wideViewW / wideContentW) * wideViewW))
+            : wideViewW;
+        const Shadow::Vec2 thumbCenter = {
+            wideOrigin.x + thumbW * 0.5f,
+            wideOrigin.y + sb.Ctx->ItemHeight + 2.f + st.ScrollbarSize * 0.5f
+        };
+
+        // 按下左键拖拽滑块，同一帧经过 ReproNarrow 后仍必须保持拖拽状态
+        sb.ClickAt(thumbCenter);
+        drawFrame();
+        SHADOW_TEST_CHECK_MSG(r, sb.Ctx->DraggingTabBarScrollId == wideId,
+            std::format("drag cleared immediately: got={:X} exp={:X}", sb.Ctx->DraggingTabBarScrollId, wideId));
+
+        // 持续按住右拖，scrollX 应增加且拖拽状态保持
+        const Shadow::Vec2 dragTo = { thumbCenter.x + std::max(20.f, wideViewW * 0.4f), thumbCenter.y };
+        Shadow::AddMousePosEvent(dragTo.x, dragTo.y);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, sb.Ctx->DraggingTabBarScrollId == wideId);
+        SHADOW_TEST_CHECK(r, sb.Ctx->TabBarScrollX[wideId] > 0.f);
+
+        // 松开左键后清除拖拽状态
+        sb.ReleaseAt(dragTo);
+        drawFrame();
+        SHADOW_TEST_CHECK(r, sb.Ctx->DraggingTabBarScrollId == 0);
+    }
+
     inline std::vector<TestEntry>& GetTests() {
         static std::vector<TestEntry> s_Tests = {
             { "Core", "HashString",                   &Test_HashString },
@@ -3495,6 +3591,7 @@ namespace Shadow_Test {
             { "Reg",  "MenuBar Submenu RightAlign",   &Test_Reg_MenuBarSubmenuRightAlignBackpatch },
             { "Reg",  "Multi TabBar Width",           &Test_Reg_MultiTabBarWidth },
             { "Reg",  "Nested TabBar Isolation",      &Test_Reg_NestedTabBar },
+            { "Reg",  "Dual TabBar Scroll Drag",      &Test_Reg_DualTabBarScrollDrag },
             { "Reg",  "Popup ClickOutside",           &Test_Reg_PopupClickOutside },
             { "Reg",  "Nested Popup Close",           &Test_Reg_NestedPopupClose },
             { "Reg",  "Deep Nested Popup Stack",      &Test_Reg_DeepNestedPopupStack },
