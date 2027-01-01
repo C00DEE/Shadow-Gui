@@ -6612,7 +6612,9 @@ namespace Shadow {
             if (currentActiveTabId != id) {
                 ctx->FocusedSliderId = 0;
                 ctx->ActiveInputId = 0;
-                ctx->ScrollY = 0.f;
+                if (tabBar.IsTopLevelTabBar) {
+                    ctx->ScrollY = 0.f;
+                }
             }
             currentActiveTabId = id;
 

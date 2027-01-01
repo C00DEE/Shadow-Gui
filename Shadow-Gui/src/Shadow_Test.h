@@ -3325,7 +3325,7 @@ namespace Shadow_Test {
         float outerViewW = 0.f, innerViewW = 0.f;
         float outerContentStartY = 0.f, contentStartYAfterInner = 0.f;
         size_t outerIdAfterInner = 0;
-        Shadow::Vec2 innerOrigin{};
+        Shadow::Vec2 innerOrigin{}, inner2Origin{};
         std::array<bool, 4> foundOuterTab = { false, false, false, false };
         std::array<Shadow::Vec2, 4> outerTabTextPos{};
 
@@ -3354,6 +3354,7 @@ namespace Shadow_Test {
                         Shadow::EndTabBar();
 
                         if (Shadow::BeginTabBar("InnerTB_NoScroll", Shadow::ShadowTabBarFlags_NoScrollbar | Shadow::ShadowTabBarFlags_FittingPolicyScroll)) {
+                            inner2Origin = sb.Ctx->TabBarOrigin;
                             if (Shadow::BeginTabItem("One")) { Shadow::Text("1"); }
                             Shadow::EndTabItem();
                             if (Shadow::BeginTabItem("Two")) { Shadow::Text("2"); }
@@ -3400,6 +3401,9 @@ namespace Shadow_Test {
 
         const size_t winId = Shadow::GetID("NestedTBWin");
         const size_t outerId = Shadow::GetID("OuterTB");
+        const size_t inner1Id = Shadow::GetID("InnerTB_Scroll");
+        const size_t inner2Id = Shadow::GetID("InnerTB_NoScroll");
+        const auto& st = Shadow::GetStyle();
         drawFrame();
 
         // 1. 状态恢复与无 ID 污染
@@ -3435,7 +3439,32 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK_NEAR(r, outerOrigin.y, outerBaseY, 0.5f);
         SHADOW_TEST_CHECK_NEAR(r, innerOrigin.y, innerBaseY - 30.f, 0.5f);
 
-        // 6. 栈平衡
+        // 6. 切换嵌套 TabBar 的子标签不应重置主窗口 ScrollY
+        const float wS0 = sb.Ctx->TabWidthCache[Shadow::GetID("S0")];
+        const float wS1 = sb.Ctx->TabWidthCache[Shadow::GetID("S1")];
+        const Shadow::Vec2 s1Center = {
+            innerOrigin.x + wS0 + st.TabBarTabSpacing + wS1 * 0.5f,
+            innerOrigin.y + sb.Ctx->ItemHeight * 0.5f
+        };
+        sb.ClickAt(s1Center);
+        drawFrame();
+        sb.ReleaseAt(s1Center);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ActiveTabIdMap[inner1Id] == Shadow::GetID("S1"));
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, 30.f, 0.5f);
+
+        const float wOne = sb.Ctx->TabWidthCache[Shadow::GetID("One")];
+        const float wTwo = sb.Ctx->TabWidthCache[Shadow::GetID("Two")];
+        const Shadow::Vec2 twoCenter = {
+            inner2Origin.x + wOne + st.TabBarTabSpacing + wTwo * 0.5f,
+            inner2Origin.y + sb.Ctx->ItemHeight * 0.5f
+        };
+        sb.ClickAt(twoCenter);
+        drawFrame();
+        sb.ReleaseAt(twoCenter);
+        SHADOW_TEST_CHECK(r, sb.Ctx->ActiveTabIdMap[inner2Id] == Shadow::GetID("Two"));
+        SHADOW_TEST_CHECK_NEAR(r, sb.Ctx->Windows[winId].ScrollY, 30.f, 0.5f);
+
+        // 7. 栈平衡
         SHADOW_TEST_CHECK(r, sb.Ctx->TabBarStack == 0);
         SHADOW_TEST_CHECK(r, sb.Ctx->TabItemStack == 0);
         SHADOW_TEST_CHECK(r, sb.Ctx->TabBarStateStack.empty());
