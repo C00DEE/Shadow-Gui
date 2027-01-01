@@ -8041,7 +8041,7 @@ namespace Shadow_Test {
         const Shadow::ShadowTexture effectiveTex = ResolveTestTexture(st, ctx, testTexture);
 
         Shadow::SetNextWindowPos({ 60.f, 60.f }, Shadow::ShadowCond_Once);
-        Shadow::SetNextWindowSize({ 580.f, 520.f }, Shadow::ShadowCond_Once);
+        Shadow::SetNextWindowSize({ 800.f, 640.f }, Shadow::ShadowCond_Once);
 
         if (Shadow::Begin("Shadow Test Engine", Shadow::ShadowWindowFlags_MenuBar)) {
             if (Shadow::BeginMenuBar()) {
