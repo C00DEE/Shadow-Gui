@@ -2214,12 +2214,14 @@ namespace Shadow_Test {
         SHADOW_TEST_CHECK(r, !active && !activated && deactivated);
 
         // 逐一点击每个禁用控件验证均被拦截
+        bool anyDisBtnClick = false;
         for (const auto& pt : { disBtnCenter, disChkCenter, disSwCenter, disSelCenter }) {
             sb.ClickAt(pt);
             drawFrame();
+            anyDisBtnClick = anyDisBtnClick || disBtnClick;
             sb.ReleaseAt(pt);
         }
-        SHADOW_TEST_CHECK(r, !disBtnClick && !chk && !sw && !sel);
+        SHADOW_TEST_CHECK(r, !anyDisBtnClick && !chk && !sw && !sel);
     }
 
     inline void Test_LayoutSameLineIndentWrap(TestRunner& r, Shadow::GuiContext* sharedCtx) {
