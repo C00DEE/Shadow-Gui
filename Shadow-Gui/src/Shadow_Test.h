@@ -7344,6 +7344,7 @@ namespace Shadow_Test {
         // Style tab
         int ThemeIdx = 0;
         float TestAlpha = 1.0f;
+        float TestGlobalGamma = 1.0f;
         float TestGamma = 1.0f;
         bool UseOutline = false;
         bool UsePixelSnap = false;
@@ -7918,6 +7919,7 @@ namespace Shadow_Test {
         }
 
         Shadow::Slider("Alpha", &st.TestAlpha, 0.2f, 1.0f, 0.01f);
+        Shadow::Slider("Global Gamma", &st.TestGlobalGamma, 0.1f, 5.f, 0.01f);
         Shadow::Slider("WindowPadding X", &style.WindowPadding.x, 0.f, 32.f, 1.f);
         Shadow::Slider("FramePadding X", &style.FramePadding.x, 0.f, 20.f, 1.f);
         Shadow::Slider("ItemSpacing Y", &style.ItemSpacing.y, 0.f, 20.f, 1.f);
@@ -7942,7 +7944,7 @@ namespace Shadow_Test {
         Shadow::Checkbox("TextPixelSnap", &st.UsePixelSnap);
         Shadow::Slider("WrapWidth", &st.WrapWidth, 60.f, 400.f, 5.f);
 
-        Shadow::PushGamma(st.TestGamma);
+        Shadow::PushGamma(Shadow::GetCurrentGamma() * st.TestGamma);
         if (st.UseOutline) Shadow::PushTextOutline(Shadow::Color{ 0.f, 0.f, 0.f, 1.f });
         Shadow::PushTextPixelSnap(st.UsePixelSnap);
         Shadow::PushTextWrapPos(st.WrapWidth);
@@ -8305,6 +8307,12 @@ namespace Shadow_Test {
             Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, outerAlpha * st.TestAlpha);
         }
 
+        const float outerGamma = Shadow::GetCurrentGamma();
+        const bool pushedTestGamma = (std::abs(st.TestGlobalGamma - 1.0f) > 1e-4f);
+        if (pushedTestGamma) {
+            Shadow::PushGamma(outerGamma * st.TestGlobalGamma);
+        }
+
         Shadow::SetNextWindowPos({ 60.f, 60.f }, Shadow::ShadowCond_Once);
         Shadow::SetNextWindowSize({ 800.f, 640.f }, Shadow::ShadowCond_Once);
 
@@ -8361,6 +8369,9 @@ namespace Shadow_Test {
 
         DrawAuxWindows(st, ctx);
 
+        if (pushedTestGamma) {
+            Shadow::PopGamma();
+        }
         if (pushedTestAlpha) {
             Shadow::PopStyleVar();
         }
