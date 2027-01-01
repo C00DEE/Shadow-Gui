@@ -13,7 +13,7 @@
 #include "../../src/Shadow_Test.h"
 // #include "../../examples/legacy/Example.h"
 #include "../../examples/legacy/Example_Nav.h"
-#include "../../misc/fonts/CangErShuYuanTi_W03.h"
+// #include "../../misc/fonts/CangErShuYuanTi_W03.h"
 #include "../../misc/fonts/HarmonyOS_Sans_SC_Regular.h"
 #include "../../external/ezVMT/include/ezVMT.hpp"
 
@@ -312,8 +312,7 @@ namespace Hook {
             }
             */
 
-            Shadow::ShadowFont font1 = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 12);
-            Shadow::ShadowFont font2 = Shadow::LoadFontFromBuffer(g_Fonts::HarmonyOS_Sans_SC_Regular, sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular), 12);
+            Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(g_Fonts::HarmonyOS_Sans_SC_Regular, sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular), 14);
 
             // Shadow::StyleColorsOcean();
             // Shadow::PushFont(font, G_SIZE);
@@ -321,7 +320,7 @@ namespace Hook {
 
             Shadow::SetNextWindowPos({ 100.f, 100.f }, Shadow::ShadowCond_Once);
 
-            Shadow::PushFont(font2);
+            Shadow::PushFont(font);
             Shadow::PushTextPixelSnap(true);
             // Shadow::ShowDemoWindow();
             Shadow_Test::ShowTestWindow();
@@ -401,7 +400,7 @@ namespace Hook {
 
             Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, secondaryAlpha);
             if (secondaryAlpha > MIN_VISIBLE_ALPHA) {
-                Shadow::ShadowFont secFont = Shadow::LoadFontFromBuffer(g_Fonts::CangErShuYuanTi_W03, sizeof(g_Fonts::CangErShuYuanTi_W03), 14);
+                Shadow::ShadowFont secFont = Shadow::LoadFontFromBuffer(g_Fonts::HarmonyOS_Sans_SC_Regular, sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular), 14);
                 RenderSecondaryContextUI(secFont);
             }
             Shadow::PopStyleVar();

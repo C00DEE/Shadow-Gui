@@ -22,7 +22,8 @@
 #include "../../src/Shadow_Demo.h"
 #include "../../src/Shadow_Test.h"
 #include "../../examples/legacy/Example_Nav.h"
-#include "../../misc/fonts/CangErShuYuanTi_W03.h"
+// #include "../../misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../misc/fonts/HarmonyOS_Sans_SC_Regular.h"
 
 namespace VulkanHook {
     void LogDebug(const char* fmt, ...) {
@@ -942,8 +943,8 @@ namespace VulkanHook {
 
         if (g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
             Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(
-                g_Fonts::CangErShuYuanTi_W03,
-                sizeof(g_Fonts::CangErShuYuanTi_W03),
+                g_Fonts::HarmonyOS_Sans_SC_Regular,
+                sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular),
                 FONT_SIZE_DEFAULT
             );
             Shadow::PushFont(font);
@@ -990,8 +991,8 @@ namespace VulkanHook {
             Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, g_SecondaryAlpha);
             if (g_SecondaryAlpha > MIN_VISIBLE_ALPHA) {
                 Shadow::ShadowFont secFont = Shadow::LoadFontFromBuffer(
-                    g_Fonts::CangErShuYuanTi_W03,
-                    sizeof(g_Fonts::CangErShuYuanTi_W03),
+                    g_Fonts::HarmonyOS_Sans_SC_Regular,
+                    sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular),
                     FONT_SIZE_DEFAULT
                 );
                 RenderSecondaryContextUI(secFont);

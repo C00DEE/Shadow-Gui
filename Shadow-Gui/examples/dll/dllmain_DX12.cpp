@@ -10,7 +10,8 @@
 #include "../../src/Backend_DX12.h"
 #include "../../src/Shadow_Demo.h"
 #include "../../src/Shadow_Test.h"
-#include "../../misc/fonts/CangErShuYuanTi_W03.h"
+// #include "../../misc/fonts/CangErShuYuanTi_W03.h"
+#include "../../misc/fonts/HarmonyOS_Sans_SC_Regular.h"
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -90,7 +91,9 @@ namespace DX12Hook {
 
     void RenderSecondaryContextUI(Shadow::ShadowFont font) {
         Shadow::PushFont(font);
+        Shadow::PushTextPixelSnap(true);
         Shadow::ShowDemoWindow();
+        Shadow::PopTextPixelSnap();
         Shadow::PopFont();
     }
 
@@ -403,12 +406,12 @@ namespace DX12Hook {
 
             if (g_CurrentAlpha > MIN_VISIBLE_ALPHA) {
                 Shadow::ShadowFont font = Shadow::LoadFontFromBuffer(
-                    g_Fonts::CangErShuYuanTi_W03,
-                    sizeof(g_Fonts::CangErShuYuanTi_W03),
+                    g_Fonts::HarmonyOS_Sans_SC_Regular,
+                    sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular),
                     FONT_SIZE_DEFAULT
                 );
                 Shadow::PushFont(font);
-                Shadow::PushTextPixelSnap();
+                Shadow::PushTextPixelSnap(true);
 
                 // Shadow::ShowDemoWindow();
                 Shadow_Test::ShowTestWindow();
@@ -450,8 +453,8 @@ namespace DX12Hook {
                 Shadow::PushStyleVar(Shadow::GuiStyleVar_Alpha, g_SecondaryAlpha);
                 if (g_SecondaryAlpha > MIN_VISIBLE_ALPHA) {
                     Shadow::ShadowFont secFont = Shadow::LoadFontFromBuffer(
-                        g_Fonts::CangErShuYuanTi_W03,
-                        sizeof(g_Fonts::CangErShuYuanTi_W03),
+                        g_Fonts::HarmonyOS_Sans_SC_Regular,
+                        sizeof(g_Fonts::HarmonyOS_Sans_SC_Regular),
                         FONT_SIZE_DEFAULT
                     );
                     RenderSecondaryContextUI(secFont);
