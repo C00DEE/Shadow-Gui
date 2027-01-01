@@ -5141,12 +5141,22 @@ namespace Shadow_Test {
         Shadow::Vec2 lbPos{}, lbSize{};
         Shadow::Vec2 innerC{};
         bool inactiveLB = true;
+        bool clipMidEntered = false, clipPastEntered = false;
         int midClipStart = -1, midClipEnd = -1, emptyClipCalls = 0, endClipCalls = 0;
+
+        const float titleBarH = std::max(st.TitleBarMinHeight, sb.Ctx->ItemHeight + st.TitleBarPaddingY);
+        const float winPadY = std::max(st.WindowPadding.y, Shadow::CalcRoundedCornerSafePadding(st.WindowRounding));
+        const float autoLbH = sb.Ctx->ItemHeight * st.ListBoxDefaultHeightItems + st.ItemSpacing.y;
+        const float outerLbH = 120.f + st.ItemSpacing.y;
+        const float tabBarH = (sb.Ctx->ItemHeight + st.ItemSpacing.y + st.TabBarSeparatorHeight + st.WindowPadding.y)
+            + (sb.Ctx->ItemHeight + st.ItemSpacing.y);
+        const float clipBoxesH = (80.f + st.ItemSpacing.y) * 2.f;
+        const float winH = std::max(st.WindowMinSize.y, titleBarH + winPadY * 2.f + autoLbH + outerLbH + tabBarH + clipBoxesH + 32.f);
 
         auto drawFrame = [&]() {
             Shadow::NewFrame();
             Shadow::SetNextWindowPos({ 20.f, 20.f }, Shadow::ShadowCond_Once);
-            Shadow::SetNextWindowSize({ std::max(460.f, st.WindowMinSize.x), std::max(360.f, st.WindowMinSize.y) }, Shadow::ShadowCond_Once);
+            Shadow::SetNextWindowSize({ std::max(460.f, st.WindowMinSize.x), winH }, Shadow::ShadowCond_Once);
             Shadow::Begin("LBExtWin");
 
             // 空标签自动尺寸 ListBox
@@ -5185,7 +5195,9 @@ namespace Shadow_Test {
             Shadow::EndTabBar();
 
             // ListClipper: 0 项 / 中段滚动 / 滚到底部之外
+            clipMidEntered = false;
             if (Shadow::BeginListBox("##ClipMid", { 180.f, 80.f })) {
+                clipMidEntered = true;
                 Shadow::ListClipper emptyClip;
                 emptyClip.Begin(0, 20.f);
                 emptyClipCalls = 0;
@@ -5200,11 +5212,14 @@ namespace Shadow_Test {
             }
             Shadow::EndListBox();
 
+            clipPastEntered = false;
             if (Shadow::BeginListBox("##ClipPast", { 180.f, 80.f })) {
+                clipPastEntered = true;
                 Shadow::ListClipper pastClip;
                 pastClip.Begin(5, 20.f);
                 endClipCalls = 0;
                 while (pastClip.Step()) ++endClipCalls;
+                Shadow::Dummy({ 40.f, 600.f });
             }
             Shadow::EndListBox();
 
@@ -5220,14 +5235,14 @@ namespace Shadow_Test {
         drawFrame();
         SHADOW_TEST_CHECK_NEAR(r, autoSize.y, sb.Ctx->ItemHeight * st.ListBoxDefaultHeightItems, 0.5f);
         SHADOW_TEST_CHECK(r, !inactiveLB && sb.Ctx->ListBoxStack == 0 && sb.Ctx->ClipStack.empty() && sb.Ctx->StyleVarStack.empty());
-        SHADOW_TEST_CHECK(r, emptyClipCalls == 0);
+        SHADOW_TEST_CHECK(r, clipMidEntered && emptyClipCalls == 0);
 
         // 中段滚动 Clipper 裁剪校验
         sb.Ctx->ListBoxScrollY[clipMidId] = 1000.f;
         sb.Ctx->ListBoxScrollY[clipPastId] = 500.f;
         drawFrame();
-        SHADOW_TEST_CHECK(r, midClipStart > 0 && midClipEnd > midClipStart && midClipEnd < 200);
-        SHADOW_TEST_CHECK(r, endClipCalls == 0);
+        SHADOW_TEST_CHECK(r, clipMidEntered && midClipStart > 0 && midClipEnd > midClipStart && midClipEnd < 200);
+        SHADOW_TEST_CHECK(r, clipPastEntered && endClipCalls == 0);
 
         // 外层 ListBox 滚动条拖拽与内容收缩夹紧
         const float effRound = Shadow::CalcEffectiveRounding(st.ChildRounding, lbSize);
